@@ -19,6 +19,13 @@ delete process.env.TELEGRAM_ADMIN_CHAT_IDS;
 delete process.env.TEAM_IDS;
 delete process.env.PRIMARY_COLOR; delete process.env.SECONDARY_COLOR; delete process.env.ACCENT_COLOR;
 delete process.env.SITE_URL; delete process.env.SITE_ENABLED;
+
+// Logos kommen über safeFetchImage (eigene DNS-Prüfung, nicht fetch) — im Test scheitert es immer, gezählt wird.
+const logoAbrufe = vi.hoisted(() => [] as string[]);
+vi.mock('../lib/safeFetch', async importOriginal => ({
+  ...(await importOriginal<typeof import('../lib/safeFetch')>()),
+  safeFetchImage: async (url: string) => { logoAbrufe.push(url); throw new Error('HTTP 404 beim Laden des Bildes'); },
+}));
 delete process.env.SITE_OPERATOR; delete process.env.SITE_FEEDBACK_MAIL;
 
 const TEAM = '96254';
@@ -983,3 +990,19 @@ describe('Zahlen und Namen stimmen (Labels, maskierte Namen, Testspiele)', () =>
     expect(zeilen.join(' | ')).not.toContain('Höchster Sieg');
   });
 });
+
+describe('Logos, die es nicht gibt', () => {
+  it('fragt ein gescheitertes Logo erst nach einem Tag wieder — je Adresse, nicht je Takt', async () => {
+    trageTeamEin();
+    const tot = 'https://handball360.isquad.de/images/afiliacion_clubs/8466/square_x.jpg';
+    legeSpiel({ home_logo_url: tot, away_logo_url: tot });
+    quelle([spiel({ local: { id: 96254, name: 'HSG WÖLFE VOREIFEL', club: { logo: tot } }, visitor: { id: 96300, name: 'HV ERFTSTADT', club: { logo: tot } } })]);
+    logoAbrufe.length = 0;
+    await mod.syncHandballTeams(true);
+    // Beide Mannschaften tragen dieselbe Adresse: ein Abruf, danach gesperrt.
+    expect(logoAbrufe.filter(u => u === tot)).toHaveLength(1);
+    await mod.syncHandballTeams(true);
+    expect(logoAbrufe.filter(u => u === tot)).toHaveLength(1);
+  });
+});
+

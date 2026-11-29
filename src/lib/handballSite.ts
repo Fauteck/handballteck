@@ -907,7 +907,9 @@ function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now: Date):
     }
     const strafe = art === 'zeitstrafe' ? '<span class="strafe zeit">2′</span>Zeitstrafe'
       : art === 'verwarnung' ? '<span class="strafe gelb" aria-hidden="true"></span>Verwarnung'
-        : '<span class="strafe rot" aria-hidden="true"></span>Disqualifikation';
+        : art === 'disqualifikation' ? '<span class="strafe rot" aria-hidden="true"></span>Disqualifikation'
+          : art === 'auszeit' ? '<span class="strafe zeit">T</span>Auszeit'
+            : '<span class="strafe zeit">7m</span>Siebenmeter verworfen';
     return `<li class="karte${eigenes ? ' eigen' : ''}">${min} ${strafe}${wen}</li>`;
   }).reverse() : [];
   const mitStrafen = eintraege.length > toreZahl;

@@ -706,22 +706,26 @@ export interface HandballMatchEventItem {
 }
 
 /** Die Ereignisse, die der Live-Ticker zeigt. */
-export type HandballEventKind = 'tor' | 'zeitstrafe' | 'verwarnung' | 'disqualifikation';
+export type HandballEventKind = 'tor' | 'zeitstrafe' | 'verwarnung' | 'disqualifikation' | 'auszeit' | 'siebenmeter_fehlwurf';
 
 /**
- * Die Art eines Ereignisses aus dem Namen, den die Quelle führt. Die Namen
- * sind nicht dokumentiert und teils maschinell übersetzt (der Anpfiff heißt
- * „Startseite Teil"); deshalb deutsche, spanische und englische Muster.
- * Disqualifikation vor Zeitstrafe, weil „Ausschluss" in beiden vorkommen kann.
- * Null für alles andere (Anpfiff, Auszeit, Halbzeit …).
+ * Die Art eines Ereignisses aus dem Namen, den die Quelle führt. Am
+ * 29.11.2026 im Live-Spiel gesehen: „Zwei Minuten“, „Auszeit“, „Siebenmeter
+ * Fehlwurf“, dazu ohne Ticker-Zeile „Anpfiff“, „Halbzeit“, „Spieler
+ * aufgestellt“, „Offizieller hinzugefügt/entfernt“, „Schnelle Anmeldung“.
+ * Verwarnung und Disqualifikation kamen noch nicht vor; die Muster dafür
+ * decken deutsche, spanische und englische Schreibweisen ab.
+ * Disqualifikation vor Zeitstrafe, weil „Ausschluss“ in beiden vorkommen kann.
  */
 export function ereignisArt(t: RawEvent['event_type']): HandballEventKind | null {
   if (t?.is_goal === true) return 'tor';
   const name = (t?.name ?? '').toLowerCase();
   if (!name) return null;
   if (/disqual|descalific|rote? karte|tarjeta roja|red card|blaue? karte|tarjeta azul/.test(name)) return 'disqualifikation';
-  if (/zeitstrafe|2[\s-]*min|hinausstellung|ausschluss|exclus|suspens/.test(name)) return 'zeitstrafe';
+  if (/zeitstrafe|zwei minuten|2[\s-]*min|hinausstellung|ausschluss|exclus|suspens/.test(name)) return 'zeitstrafe';
   if (/verwarn|gelbe? karte|amonest|tarjeta amarilla|yellow|warning/.test(name)) return 'verwarnung';
+  if (/auszeit|time-?out|tiempo muerto/.test(name)) return 'auszeit';
+  if (/(siebenmeter|7\s*-?\s*m(eter)?)\b.*(fehl|verworfen|gehalten|vergeben)|penalty miss/.test(name)) return 'siebenmeter_fehlwurf';
   return null;
 }
 

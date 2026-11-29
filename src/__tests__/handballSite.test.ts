@@ -966,6 +966,8 @@ describe('Handball-Microsite', () => {
       { minute: 5, home: 1, away: 0, goal: false, kind: 'zeitstrafe', block: '1. Halbzeit', number: 11, is_home: false },
       { minute: 7, home: 1, away: 0, goal: false, kind: 'verwarnung', block: '1. Halbzeit', player_id: 'p7', number: 7, is_home: true },
       { minute: 9, home: 1, away: 0, goal: false, kind: 'disqualifikation', block: '1. Halbzeit', number: 4, is_home: false },
+      { minute: 10, home: 1, away: 0, goal: false, kind: 'auszeit', block: '1. Halbzeit', is_home: false },
+      { minute: 11, home: 1, away: 0, goal: false, kind: 'siebenmeter_fehlwurf', block: '1. Halbzeit', player_id: 'p7', number: 7, is_home: true },
     ];
     const aufstellung = [
       { playerId: 'p9', number: 9, isGoalkeeper: false, goals: 0, sevenMeterGoals: 0, sevenMeterAttempts: 0, twoMinutes: 2 },
@@ -984,6 +986,8 @@ describe('Handball-Microsite', () => {
       expect(html).toContain('<li class="karte eigen"><span class="min">7.</span> <span class="strafe gelb" aria-hidden="true"></span>Verwarnung');
       expect(html).toContain('(Pia Kraus)');
       expect(html).toContain('<span class="strafe rot" aria-hidden="true"></span>Disqualifikation für HV Erftstadt');
+      expect(html).toContain('<span class="strafe zeit">T</span>Auszeit für HV Erftstadt</li>');
+      expect(html).toMatch(/<li class="karte eigen"><span class="min">11\.<\/span> <span class="strafe zeit">7m<\/span>Siebenmeter verworfen für [^<]+ <span class="werfer">\(Pia Kraus\)<\/span><\/li>/);
       // Aufstellung nach Rückennummer, 7m als Treffer/Versuche, Zeitstrafen gezählt.
       // Drei Reiter, der Ticker ist gewählt; die Aufstellung steht im zweiten, Halle und Liga im dritten.
       expect(html).toContain('<input type="radio" class="reiter-wahl w-ticker" name="reiter-m3" id="reiter-ticker-m3" checked><label for="reiter-ticker-m3">Ticker</label>');

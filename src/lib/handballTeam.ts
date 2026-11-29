@@ -172,6 +172,7 @@ export function __resetHandballBackoffForTests(): void {
   backoff.reset();
   lastError = null;
   letzterFehlerStatus = 'transient_error';
+  logoGescheitert.clear();
 }
 
 export function getHandballHealth(): { lastError: string | null } {
@@ -941,8 +942,21 @@ function logoQuelle(teamId: string): string {
   return vereinsLogoTeam() ?? teamId;
 }
 
+/**
+ * Bildadressen, die zuletzt scheiterten (404, falscher Typ, Leitung), mit dem
+ * Zeitpunkt. Ohne diese Sperre fragte jeder Takt (im Live-Betrieb alle 20
+ * Sekunden) dieselben fehlenden Logos erneut, schrieb je eine Warnung und
+ * verbrauchte die zehn Plätze je Lauf. Nach einem Tag wird wieder gefragt;
+ * je Adresse, weil mehrere Mannschaften eines Vereins dieselbe tragen. Ein
+ * Neustart leert die Sperre — dann gibt es einen Versuch mehr.
+ */
+const LOGO_SPERRE_MS = 24 * 60 * 60 * 1000;
+const logoGescheitert = new Map<string, number>();
+
 async function logoHolen(teamId: string, url: string | null): Promise<number> {
   if (!url || !logoFehlt(teamId, url)) return 0;
+  const gescheitert = logoGescheitert.get(url);
+  if (gescheitert !== undefined && Date.now() - gescheitert < LOGO_SPERRE_MS) return 0;
   try {
     const bild = await safeFetchImage(url, {
       allowHost: u => HANDBALL_LOGO_HOSTS.includes(u.hostname),
@@ -954,8 +968,10 @@ async function logoHolen(teamId: string, url: string | null): Promise<number> {
       .values({ team_id: teamId, source_url: url, mime_type: klein.mimeType, image: klein.buffer, fetched_at: now })
       .onConflictDoUpdate({ target: handball_team_logo.team_id, set: { source_url: url, mime_type: klein.mimeType, image: klein.buffer, fetched_at: now } })
       .run();
+    logoGescheitert.delete(url);
   } catch (err) {
-    serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Logo für Team ${teamId} nicht abrufbar`);
+    logoGescheitert.set(url, Date.now());
+    serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Logo für Team ${teamId} nicht abrufbar (nächster Versuch in 24 Stunden)`);
   }
   return 1;
 }
