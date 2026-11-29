@@ -854,7 +854,7 @@ function werfer(e: { player_id?: string | null; number?: number | null }, eigene
 }
 
 /**
- * Die eigene Aufstellung im laufenden Spiel, aufklappbar: Nummer, Name, Tore,
+ * Die eigene Aufstellung im laufenden Spiel (Reiter „Aufstellung“): Nummer, Name, Tore,
  * 7m (Treffer/Versuche) und Zeitstrafen. Namen aus dem Kader; ohne Eintrag
  * bleibt die Nummer. Sortiert nach Rückennummer.
  */
@@ -864,9 +864,7 @@ function aufstellungHtml(spieler: HandballLiveSpieler[], namen: Map<string, stri
     const sieben = p.sevenMeterAttempts > 0 ? `${p.sevenMeterGoals}/${p.sevenMeterAttempts}` : '–';
     return `<tr><td class="nr">${p.number}</td><td>${h(name)}${p.isGoalkeeper ? ' <span class="muted small">TW</span>' : ''}</td><td class="z">${p.goals || '–'}</td><td class="z">${sieben}</td><td class="z">${p.twoMinutes > 0 ? `${p.twoMinutes}×` : '–'}</td></tr>`;
   }).join('');
-  return `<details class="more aufstellung"><summary>Aufstellung und Statistik</summary>
-    <table class="livekader"><thead><tr><th class="nr">Nr.</th><th>Name</th><th class="z">Tore</th><th class="z">7m</th><th class="z">2 Min.</th></tr></thead><tbody>${zeilen}</tbody></table>
-  </details>`;
+  return `<table class="livekader" aria-label="Aufstellung und Statistik"><thead><tr><th class="nr">Nr.</th><th>Name</th><th class="z">Tore</th><th class="z">7m</th><th class="z">2 Min.</th></tr></thead><tbody>${zeilen}</tbody></table>`;
 }
 
 /** Die Steuerung der Live-Meldungen: Vibration an oder aus — gilt nur für dieses Gerät, das Skript blendet sie ein. */
@@ -918,6 +916,27 @@ function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now: Date):
   const aeltere = eintraege.slice(TICKER_SICHTBAR);
   const aufstellung = live?.aufstellung && live.aufstellung.length > 0 ? aufstellungHtml(live.aufstellung, namen) : '';
   const vorMin = live ? Math.max(0, Math.round((now.getTime() - Date.parse(live.fetched_at)) / 60000)) : null;
+  const routen = routenLinks(m);
+  // Drei Reiter ohne Skript: je ein Radioknopf vor den Feldern, der Stil zeigt das gewählte.
+  // Die IDs tragen die Spiel-ID, damit `app.js` die Wahl über die 30-s-Aktualisierung rettet.
+  const rid = (art: string) => `reiter-${art}-${m.match_id.replace(/[^\w-]/g, '')}`;
+  const reiter = [
+    { art: 'ticker', titel: 'Ticker' },
+    { art: 'kader', titel: 'Aufstellung' },
+    { art: 'info', titel: 'Spielinfo' },
+  ].map((r, i) => `<input type="radio" class="reiter-wahl w-${r.art}" name="reiter-${h(m.match_id)}" id="${rid(r.art)}"${i === 0 ? ' checked' : ''}><label for="${rid(r.art)}">${r.titel}</label>`).join('');
+  const tickerFeld = tore
+    ? `<ol class="livetore" aria-label="${mitStrafen ? 'Letzte Ereignisse' : 'Letzte Tore'}">${tore}</ol>
+    ${aeltere.length > 0 ? `<details class="more ticker"><summary>${mitStrafen ? `Alle ${eintraege.length} Ereignisse` : `Alle ${eintraege.length} Tore`}</summary><ol class="livetore" aria-label="${mitStrafen ? 'Frühere Ereignisse' : 'Frühere Tore'}">${aeltere.join('')}</ol></details>` : ''}`
+    : '<p class="muted small">Noch kein Tor. Der Ticker füllt sich, sobald handball.net Ereignisse meldet.</p>';
+  const kaderFeld = aufstellung || '<p class="muted small">Die Aufstellung kommt, sobald handball.net sie meldet.</p>';
+  const infoFeld = `<ul class="lines spielinfo">
+      <li><span class="lbl">Anwurf</span> ${h(ZEIT.format(start))} Uhr · ${m.is_home ? 'Heimspiel' : 'Auswärts'}</li>
+      ${hz ? `<li><span class="lbl">Halbzeit</span> ${h(hz.replace('Halbzeit ', ''))}</li>` : ''}
+      <li><span class="lbl">Wettbewerb</span> ${h(m.competition_name)}${m.round ? `, ${m.round}. Spieltag` : ''}</li>
+      ${halle ? `<li><span class="lbl">Halle</span> ${ico('pin')} ${h(halle)}</li>` : ''}
+    </ul>
+    ${routen.length > 0 ? `<div class="row" style="margin-top:var(--space-3)">${routen.map(r => `<a class="btn ghost" href="${h(r.href)}" target="_blank" rel="noopener noreferrer">${ico('route')} ${h(r.label)}</a>`).join('')}</div>` : ''}`;
   return `<section class="card dark next live s-next" id="naechstes">
   <h2>Läuft gerade <span class="badge live">Live</span></h2>
   <div class="livestand" aria-label="Spielstand" data-stand="${heim !== null && gast !== null ? stand : ''}" data-heim="${m.is_home ? '1' : '0'}">
@@ -927,12 +946,13 @@ function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now: Date):
   </div>
   <div class="info">
     <span>${uhr ? h(uhr) : 'Anwurf war um ' + h(ZEIT.format(start)) + ' Uhr'}${hz ? ` · ${h(hz)}` : ''}</span>
-    <span>${m.is_home ? 'Heimspiel' : 'Auswärts'}${halle ? ` · ${ico('pin')} ${h(halle)}` : ''}</span>
-    <span class="muted small">${h(m.competition_name)}${m.round ? `, ${m.round}. Spieltag` : ''}</span>
   </div>
-  ${tore ? `<ol class="livetore" aria-label="${mitStrafen ? 'Letzte Ereignisse' : 'Letzte Tore'}">${tore}</ol>` : ''}
-  ${aeltere.length > 0 ? `<details class="more ticker"><summary>${mitStrafen ? `Alle ${eintraege.length} Ereignisse` : `Alle ${eintraege.length} Tore`}</summary><ol class="livetore" aria-label="${mitStrafen ? 'Frühere Ereignisse' : 'Frühere Tore'}">${aeltere.join('')}</ol></details>` : ''}
-  ${aufstellung}
+  <div class="reiter" role="group" aria-label="Ansicht">
+    ${reiter}
+    <div class="reiter-feld f-ticker">${tickerFeld}</div>
+    <div class="reiter-feld f-kader">${kaderFeld}</div>
+    <div class="reiter-feld f-info">${infoFeld}</div>
+  </div>
   <p class="muted small" style="margin:10px 0 0">${vorMin !== null ? (vorMin < 1 ? 'Stand gerade eben' : `Stand vor ${vorMin} Min.`) : 'Der Zwischenstand kommt, sobald handball.net ihn liefert'} · die Seite aktualisiert sich selbst · Quelle: <a href="${h(m.url)}" target="_blank" rel="noopener noreferrer">handball.net</a></p>
   <div class="row" style="margin-top:14px">
     ${VIBRATION_KNOPF}

@@ -985,7 +985,12 @@ describe('Handball-Microsite', () => {
       expect(html).toContain('(Pia Kraus)');
       expect(html).toContain('<span class="strafe rot" aria-hidden="true"></span>Disqualifikation für HV Erftstadt');
       // Aufstellung nach Rückennummer, 7m als Treffer/Versuche, Zeitstrafen gezählt.
-      expect(html).toContain('<summary>Aufstellung und Statistik</summary>');
+      // Drei Reiter, der Ticker ist gewählt; die Aufstellung steht im zweiten, Halle und Liga im dritten.
+      expect(html).toContain('<input type="radio" class="reiter-wahl w-ticker" name="reiter-m3" id="reiter-ticker-m3" checked><label for="reiter-ticker-m3">Ticker</label>');
+      expect(html).toContain('<label for="reiter-kader-m3">Aufstellung</label>');
+      expect(html).toContain('<label for="reiter-info-m3">Spielinfo</label>');
+      expect(html).toMatch(/<div class="reiter-feld f-kader"><table class="livekader" aria-label="Aufstellung und Statistik">/);
+      expect(html).toMatch(/<div class="reiter-feld f-info"><ul class="lines spielinfo">[\s\S]*<span class="lbl">Wettbewerb<\/span>/);
       expect(html).toContain('<td class="nr">7</td><td>Pia Kraus</td><td class="z">4</td><td class="z">2/3</td><td class="z">–</td>');
       expect(html).toContain('<td class="nr">9</td><td>–</td><td class="z">–</td><td class="z">–</td><td class="z">2×</td>');
       expect(html.indexOf('<td class="nr">1</td>')).toBeLessThan(html.indexOf('<td class="nr">7</td>'));

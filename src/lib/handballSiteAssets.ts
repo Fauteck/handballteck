@@ -130,8 +130,16 @@ main.wrap{display:grid;gap:var(--space-5);padding-top:18px;grid-template-columns
 .livetore .strafe.gelb{width:.7em;height:1em;background:#f2c200;clip-path:inset(0 round 2px)}
 .livetore .strafe.rot{width:.7em;height:1em;background:#d8343a;clip-path:inset(0 round 2px)}
 .livetore .strafe.zeit{font-size:var(--fs-xs);font-weight:700;padding:0 var(--space-1);border:1px solid currentColor;border-radius:var(--r-sm);vertical-align:1px}
-details.aufstellung{margin-top:var(--space-15)}
-.livekader{width:100%;border-collapse:collapse;margin-top:var(--space-2);font-size:var(--fs-sm)}
+.reiter{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-top:var(--space-4);position:relative}
+.reiter-wahl{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
+.reiter>label{display:inline-flex;align-items:center;min-height:44px;padding:0 var(--space-4);border-radius:var(--r-pill);border:1px solid var(--glass-line);font-size:var(--fs-sm);font-weight:600;color:var(--on-dark-2);cursor:pointer}
+.reiter-wahl:checked+label{background:var(--glass-2);color:var(--on-dark);border-color:var(--on-dark)}
+.reiter-wahl:focus-visible+label{outline:2px solid var(--on-dark);outline-offset:2px}
+.reiter-feld{display:none;flex-basis:100%;order:10}
+.reiter-feld>.livetore:first-child{margin-top:var(--space-1)}
+.w-ticker:checked~.f-ticker,.w-kader:checked~.f-kader,.w-info:checked~.f-info{display:block}
+.spielinfo .lbl{display:inline-block;min-width:6.5em;opacity:.7}
+.livekader{width:100%;border-collapse:collapse;margin-top:var(--space-1);font-size:var(--fs-sm)}
 .livekader th,.livekader td{padding:var(--space-1) var(--space-15);text-align:left;border-bottom:1px solid rgba(255,255,255,.12)}
 .livekader .nr{width:2.6em;opacity:.8}
 .livekader .z{text-align:right;white-space:nowrap}
@@ -1108,7 +1116,8 @@ export const SITE_APP_JS = `(function () {
           var doc = new DOMParser().parseFromString(html, 'text/html');
           torHinweis(staende(document), staende(doc));
           var tickerOffen = !!document.querySelector('#naechstes details.ticker[open]');
-          var aufstellungOffen = !!document.querySelector('#naechstes details.aufstellung[open]');
+          var reiterWahl = document.querySelector('#naechstes input.reiter-wahl:checked');
+          var reiterId = reiterWahl ? reiterWahl.id : null;
           var saisonOffen = !!document.querySelector('#saison[open]');
           // Mannschaftsseite: Spiel, Letztes, Tabelle; Startseite: Läuft gerade, Heim- und Auswärtsspiele, Stand.
           ['naechstes', 'letztes', 'tabelle', 'live', 'heute', 'heimspiele', 'auswaertsspiele', 'letztes-wochenende', 'stand'].forEach(function (id) {
@@ -1121,8 +1130,8 @@ export const SITE_APP_JS = `(function () {
           klappenAnwenden();
           var ticker = document.querySelector('#naechstes details.ticker');
           if (ticker && tickerOffen) ticker.open = true;
-          var aufstellung = document.querySelector('#naechstes details.aufstellung');
-          if (aufstellung && aufstellungOffen) aufstellung.open = true;
+          var reiterNeu = reiterId ? document.getElementById(reiterId) : null;
+          if (reiterNeu) reiterNeu.checked = true;
           var saison = document.querySelector('details#saison');
           if (saison && saisonOffen) saison.open = true;
           var kopfNeu = doc.querySelector('.hero .stats');
