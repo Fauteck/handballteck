@@ -118,26 +118,34 @@ main.wrap{display:grid;gap:var(--space-5);padding-top:18px;grid-template-columns
 .small{font-size:var(--fs-sm)}
 .next .info{display:grid;gap:var(--space-1);margin-top:12px;font-size:var(--fs-base)}
 .next .info b{font-family:'Barlow Condensed',sans-serif;font-size:var(--fs-lg);font-weight:700;text-transform:uppercase}
-.live .livestand{display:grid;grid-template-columns:1fr auto 1fr;gap:var(--space-3);align-items:center;margin-top:12px;text-align:center}
-.live .livestand .seite{font-family:'Barlow Condensed',sans-serif;font-weight:600;font-size:var(--fs-md);text-transform:uppercase;line-height:1.15;overflow-wrap:anywhere}
-.live .tore-gross{font-family:'Barlow Condensed',sans-serif;font-size:var(--fs-3xl);font-weight:700;line-height:1}
+.live .livestand,.fazit .livestand{display:grid;grid-template-columns:1fr auto 1fr;gap:var(--space-3);align-items:center;margin-top:12px;text-align:center}
+.live .livestand .seite,.fazit .livestand .seite{font-family:'Barlow Condensed',sans-serif;font-weight:600;font-size:var(--fs-md);text-transform:uppercase;line-height:1.15;overflow-wrap:anywhere}
+.live .tore-gross,.fazit .tore-gross{font-family:'Barlow Condensed',sans-serif;font-size:var(--fs-3xl);font-weight:700;line-height:1}
 .livetore{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:var(--space-1);font-size:var(--fs-base)}
 .livetore .min{display:inline-block;min-width:2.4em;opacity:.7}
 .livetore .werfer{opacity:.8}
 .livetore li.eigen{font-weight:600}
 .livetore li.karte{font-weight:400;opacity:.9}
+.livetore li.phase{font-weight:600;opacity:.75;border-top:1px solid var(--glass-line);padding-top:var(--space-1);text-transform:uppercase;font-size:var(--fs-sm)}
 .livetore .strafe{display:inline-block;vertical-align:-2px;margin-right:var(--space-15)}
 .livetore .strafe.gelb{width:.7em;height:1em;background:#f2c200;clip-path:inset(0 round 2px)}
 .livetore .strafe.rot{width:.7em;height:1em;background:#d8343a;clip-path:inset(0 round 2px)}
 .livetore .strafe.zeit{font-size:var(--fs-xs);font-weight:700;padding:0 var(--space-1);border:1px solid currentColor;border-radius:var(--r-sm);vertical-align:1px}
-.reiter{display:flex;flex-wrap:wrap;gap:var(--space-2);margin-top:var(--space-4);position:relative}
+.reiter{margin-top:var(--space-4);position:relative}
+.reiter-leiste{display:flex;flex-wrap:wrap;gap:var(--space-2)}
 .reiter-wahl{position:absolute;opacity:0;width:1px;height:1px;margin:0;pointer-events:none}
-.reiter>label{display:inline-flex;align-items:center;min-height:44px;padding:0 var(--space-4);border-radius:var(--r-pill);border:1px solid var(--glass-line);font-size:var(--fs-sm);font-weight:600;color:var(--on-dark-2);cursor:pointer}
+.reiter-leiste label{display:inline-flex;align-items:center;min-height:44px;padding:0 var(--space-4);border-radius:var(--r-pill);border:1px solid var(--glass-line);font-size:var(--fs-sm);font-weight:600;color:var(--on-dark-2);cursor:pointer}
 .reiter-wahl:checked+label{background:var(--glass-2);color:var(--on-dark);border-color:var(--on-dark)}
 .reiter-wahl:focus-visible+label{outline:2px solid var(--on-dark);outline-offset:2px}
-.reiter-feld{display:none;flex-basis:100%;order:10}
-.reiter-feld>.livetore:first-child{margin-top:var(--space-1)}
-.w-ticker:checked~.f-ticker,.w-kader:checked~.f-kader,.w-info:checked~.f-info{display:block}
+.reiter-feld{display:none;margin-top:var(--space-2)}
+.reiter:has(.w-ticker:checked) .f-ticker,.reiter:has(.w-kader:checked) .f-kader,.reiter:has(.w-info:checked) .f-info,.reiter:has(.w-fazit:checked) .f-fazit{display:block}
+.filterknopf{margin-bottom:var(--space-1)}
+.nur-tore .livetore li.karte,.nur-tore .livetore li.phase{display:none}
+.livetore .hinweis{display:inline-block;margin-left:var(--space-1);padding:0 var(--space-1);border-radius:var(--r-sm);background:var(--glass-2);font-size:var(--fs-xs);font-weight:700;text-transform:uppercase;vertical-align:1px}
+.zahl{margin:var(--space-2) 0 0;font-weight:700}
+.zahl::before{content:"";display:inline-block;width:.6em;height:.6em;margin-right:var(--space-15);border-radius:50%;background:var(--win)}
+.zahl.unter::before{background:var(--loss)}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
 .spielinfo .lbl{display:inline-block;min-width:6.5em;opacity:.7}
 .livekader{width:100%;border-collapse:collapse;margin-top:var(--space-1);font-size:var(--fs-sm)}
 .livekader th,.livekader td{padding:var(--space-1) var(--space-15);text-align:left;border-bottom:1px solid rgba(255,255,255,.12)}
@@ -149,6 +157,11 @@ main.wrap{display:grid;gap:var(--space-5);padding-top:18px;grid-template-columns
 #live .plan li{position:relative;cursor:pointer}
 #live .plan a.titel::after{content:"";position:absolute;inset:0}
 #live .plan .stumm{position:relative;z-index:1}
+#live .plan .letztes-ereignis{font-size:var(--fs-sm);opacity:.85;margin-top:var(--space-05)}
+@media (min-width:900px){#live .plan.mehrere{grid-template-columns:1fr 1fr;column-gap:var(--space-6)}}
+.vorabkader{list-style:none;margin:var(--space-2) 0 0;padding:0;columns:2}
+.vorabkader .nr{display:inline-block;min-width:2em;opacity:.7}
+.beste .lbl{opacity:.7;margin-right:var(--space-15)}
 .result .stand{font-family:'Barlow Condensed',sans-serif;font-size:var(--fs-2xl);font-weight:700;line-height:1}
 table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
 th,td{padding:8px 6px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
@@ -1105,7 +1118,36 @@ export const SITE_APP_JS = `(function () {
       }).observe(document.body);
     }
     var liveAus = false;
-    var liveTakt = setInterval(function () { liveHolen(); }, 30000);
+    var liveTakt = setInterval(function () { liveHolen(); }, 15000);
+    // Die Spieluhr zählt zwischen zwei Abrufen weiter — höchstens bis data-uhr-max Sekunden nach dem letzten Ereignis.
+    var uhrTakt = setInterval(function () {
+      document.querySelectorAll('[data-uhr]').forEach(function (el) {
+        var basis = Number(el.getAttribute('data-uhr')), seit = Number(el.getAttribute('data-uhr-seit')), max = Number(el.getAttribute('data-uhr-max'));
+        if (!isFinite(basis) || !isFinite(seit)) return;
+        var weiter = Math.max(0, Math.min(max, (Date.now() - seit) / 1000));
+        var sek = Math.floor(basis + weiter);
+        el.textContent = (weiter > 0 ? 'ca. ' : '') + Math.floor(sek / 60) + ':' + String(sek % 60).padStart(2, '0') + ' Min.';
+      });
+    }, 1000);
+    // „Nur Tore“: blendet Strafen, Auszeiten und Trennzeilen aus; gemerkt je Gerät.
+    var filterAnwenden = function () {
+      var an = merkLesen('hb-nur-tore') === '1';
+      var box = document.getElementById('naechstes');
+      if (box) box.classList.toggle('nur-tore', an);
+      document.querySelectorAll('[data-tickerfilter]').forEach(function (b) { b.hidden = false; b.setAttribute('aria-pressed', an ? 'true' : 'false'); b.textContent = an ? 'Alle Ereignisse' : 'Nur Tore'; });
+    };
+    document.addEventListener('click', function (ev) {
+      var b = ev.target && ev.target.closest ? ev.target.closest('[data-tickerfilter]') : null;
+      if (!b) return;
+      merkSchreiben('hb-nur-tore', merkLesen('hb-nur-tore') === '1' ? null : '1');
+      filterAnwenden();
+    });
+    filterAnwenden();
+    // Neue Ereignisse für Screenreader: eine feste Ansage-Zeile außerhalb der Box, die bei jedem Abruf ersetzt wird.
+    var ansage = document.getElementById('live-ansage');
+    if (!ansage) { ansage = document.createElement('p'); ansage.id = 'live-ansage'; ansage.className = 'sr-only'; ansage.setAttribute('aria-live', 'polite'); document.body.appendChild(ansage); }
+    var ansageText = function () { var b = document.getElementById('naechstes'); return b ? b.getAttribute('data-ansage') || '' : ''; };
+    var letzteAnsage = ansageText();
     function liveHolen() {
       if (liveAus || document.hidden || !imBild) return;
       // Bedingt nachfragen: Ohne neuen Stand antwortet der Server mit 304 statt der ganzen Seite (PRF-1-002).
@@ -1132,6 +1174,10 @@ export const SITE_APP_JS = `(function () {
           if (ticker && tickerOffen) ticker.open = true;
           var reiterNeu = reiterId ? document.getElementById(reiterId) : null;
           if (reiterNeu) reiterNeu.checked = true;
+          filterAnwenden();
+          var neueAnsage = ansageText();
+          if (neueAnsage && neueAnsage !== letzteAnsage) ansage.textContent = neueAnsage;
+          letzteAnsage = neueAnsage;
           var saison = document.querySelector('details#saison');
           if (saison && saisonOffen) saison.open = true;
           var kopfNeu = doc.querySelector('.hero .stats');
@@ -1143,7 +1189,7 @@ export const SITE_APP_JS = `(function () {
           countdown();
           steuerungAnwenden();
           titelSetzen();
-          if (!doc.body.hasAttribute('data-live')) { document.body.removeAttribute('data-live'); liveAus = true; clearInterval(liveTakt); titelSetzen(); }
+          if (!doc.body.hasAttribute('data-live')) { document.body.removeAttribute('data-live'); liveAus = true; clearInterval(liveTakt); clearInterval(uhrTakt); titelSetzen(); }
         })
         .catch(function () {});
     }

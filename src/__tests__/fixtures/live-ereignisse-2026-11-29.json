@@ -1,0 +1,18 @@
+{
+  "quelle": "Nachgebaut nach dem Live-Spiel Pulheimer SC – Wölfe U23 am 29.11.2026: die Ereignisnamen stehen so im Log der Dev-Instanz, Aufbau der Felder wie in RawEvent. Kein Mitschnitt der Antwort selbst.",
+  "data": [
+    { "minute": "00:00", "block": " 1. Halbzeit", "event_type": { "id": 40, "name": "Spieler aufgestellt", "is_goal": false } },
+    { "minute": "00:00", "block": " 1. Halbzeit", "event_type": { "id": 41, "name": "Offizieller hinzugefügt", "is_goal": false } },
+    { "minute": "00:00", "block": " 1. Halbzeit", "event_type": { "id": 2, "name": "Anpfiff", "is_goal": false } },
+    { "minute": "01:12", "global_minute": 1.2, "block": " 1. Halbzeit", "event_type": { "id": 1, "name": "Tor", "is_goal": true }, "score": { "local": 1, "visitor": 0 }, "player": { "id": "p44", "number": 44 }, "is_home": true },
+    { "minute": "02:30", "global_minute": 2.5, "block": " 1. Halbzeit", "event_type": { "id": 1, "name": "Tor", "is_goal": true }, "score": { "local": 1, "visitor": 1 }, "player": { "id": "p-heinemann", "number": 7 }, "is_home": false },
+    { "minute": "05:00", "global_minute": 5, "block": " 1. Halbzeit", "event_type": { "id": 9, "name": "Zwei Minuten", "is_goal": false }, "player": { "id": "p-centner", "number": 11 }, "is_home": false },
+    { "minute": "06:10", "global_minute": 6.17, "block": " 1. Halbzeit", "event_type": { "id": 12, "name": "Siebenmeter Fehlwurf", "is_goal": false }, "player": { "id": "p-boehnert", "number": 23 }, "is_home": false },
+    { "minute": "08:00", "global_minute": 8, "block": " 1. Halbzeit", "event_type": { "id": 14, "name": "Auszeit", "is_goal": false }, "is_home": true },
+    { "minute": "30:00", "global_minute": 30, "block": " 1. Halbzeit", "event_type": { "id": 3, "name": "Halbzeit", "is_goal": false }, "score": { "local": 1, "visitor": 1 } },
+    { "minute": "00:00", "global_minute": 30, "block": " 2. Halbzeit", "event_type": { "id": 2, "name": "Anpfiff", "is_goal": false } },
+    { "minute": "00:40", "global_minute": 30.67, "block": " 2. Halbzeit", "event_type": { "id": 1, "name": "Tor", "is_goal": true }, "score": { "local": 1, "visitor": 2 }, "player": { "id": "p-klotz", "number": 9 }, "is_home": false },
+    { "minute": "01:00", "global_minute": 31, "block": " 2. Halbzeit", "event_type": { "id": 42, "name": "Offizieller entfernt", "is_goal": false } },
+    { "minute": "01:05", "global_minute": 31.08, "block": " 2. Halbzeit", "event_type": { "id": 43, "name": "Schnelle Anmeldung", "is_goal": false } }
+  ]
+}

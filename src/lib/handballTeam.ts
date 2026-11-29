@@ -172,6 +172,7 @@ export function __resetHandballBackoffForTests(): void {
   backoff.reset();
   lastError = null;
   letzterFehlerStatus = 'transient_error';
+  logoGescheitert.clear();
 }
 
 export function getHandballHealth(): { lastError: string | null } {
@@ -686,33 +687,54 @@ function liveAufstellung(lineup: HandballLineup, teamId: string): HandballLiveSp
  */
 async function liveStandHolen(teamId: string): Promise<number> {
   const jetzt = Date.now();
-  const laufend = db.select().from(handball_team_match).where(eq(handball_team_match.team_id, teamId)).all()
-    .filter(r => laeuftGerade(r.status, r.starts_at, jetzt));
+  const zeilen = db.select().from(handball_team_match).where(eq(handball_team_match.team_id, teamId)).all();
+  const laufend = zeilen.filter(r => laeuftGerade(r.status, r.starts_at, jetzt));
+  // Kurz vor dem Anwurf (Live-Vorlauf) nur die Aufstellung — die Karte „Nächstes Spiel“ zeigt sie schon.
+  const gleich = zeilen.filter(r => r.status === 'scheduled' && Date.parse(r.starts_at) > jetzt && Date.parse(r.starts_at) - jetzt <= LIVE_VORLAUF_MS);
   let fetched = 0;
+  const vorherAus = (r: typeof handball_team_match.$inferSelect): { aufstellung?: HandballLiveSpieler[] | null; aufstellung_at?: string | null; minute?: string | null; uhr_seit?: string | null } => {
+    try { return r.live_payload ? JSON.parse(r.live_payload) : {}; } catch { return {}; }
+  };
+  const aufstellungHolen = async (r: typeof handball_team_match.$inferSelect, vorher: ReturnType<typeof vorherAus>) => {
+    let aufstellung = vorher.aufstellung ?? null;
+    let aufstellungAt = vorher.aufstellung_at ?? null;
+    if (!aufstellungAt || jetzt - Date.parse(aufstellungAt) >= LIVE_AUFSTELLUNG_ALLE_MS) {
+      fetched++;
+      try {
+        aufstellung = liveAufstellung(await fetchLineups(r.match_id), teamId) ?? aufstellung;
+        aufstellungAt = new Date().toISOString();
+      } catch (err) {
+        serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Live-Aufstellung für Spiel ${r.match_id} nicht abrufbar`);
+      }
+    }
+    return { aufstellung, aufstellungAt };
+  };
+  for (const r of gleich) {
+    const { aufstellung, aufstellungAt } = await aufstellungHolen(r, vorherAus(r));
+    db.update(handball_team_match)
+      .set({ live_payload: JSON.stringify({ home: null, away: null, minute: null, block: null, halftime: null, items: [], aufstellung, aufstellung_at: aufstellungAt, fetched_at: new Date().toISOString() }) })
+      .where(eq(handball_team_match.id, r.id)).run();
+  }
   for (const r of laufend) {
     fetched++;
     try {
-      const { unbekannt, ...stand } = await fetchMatchLive(r.match_id);
+      const { unbekannt, torArten, ...stand } = await fetchMatchLive(r.match_id);
       for (const name of unbekannt) {
         if (unbekannteEreignisse.has(name)) continue;
         unbekannteEreignisse.add(name);
         serviceLog.info(`[handball] Ereignis ohne Zuordnung im Live-Ticker: „${name}“`);
       }
-      let vorher: { aufstellung?: HandballLiveSpieler[] | null; aufstellung_at?: string | null } = {};
-      try { vorher = r.live_payload ? JSON.parse(r.live_payload) : {}; } catch { vorher = {}; }
-      let aufstellung = vorher.aufstellung ?? null;
-      let aufstellungAt = vorher.aufstellung_at ?? null;
-      if (!aufstellungAt || jetzt - Date.parse(aufstellungAt) >= LIVE_AUFSTELLUNG_ALLE_MS) {
-        fetched++;
-        try {
-          aufstellung = liveAufstellung(await fetchLineups(r.match_id), teamId) ?? aufstellung;
-          aufstellungAt = new Date().toISOString();
-        } catch (err) {
-          serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Live-Aufstellung für Spiel ${r.match_id} nicht abrufbar`);
-        }
+      for (const name of torArten) {
+        if (unbekannteEreignisse.has(`tor:${name}`)) continue;
+        unbekannteEreignisse.add(`tor:${name}`);
+        serviceLog.info(`[handball] Tor-Art im Live-Ticker: „${name}“`);
       }
+      const vorher = vorherAus(r);
+      const { aufstellung, aufstellungAt } = await aufstellungHolen(r, vorher);
+      // Die Spieluhr der Quelle steht zwischen zwei Ereignissen still; die Seite zählt ab hier weiter.
+      const uhrSeit = stand.minute && stand.minute === vorher.minute && vorher.uhr_seit ? vorher.uhr_seit : new Date().toISOString();
       db.update(handball_team_match)
-        .set({ live_payload: JSON.stringify({ ...stand, aufstellung, aufstellung_at: aufstellungAt, fetched_at: new Date().toISOString() }) })
+        .set({ live_payload: JSON.stringify({ ...stand, aufstellung, aufstellung_at: aufstellungAt, uhr_seit: uhrSeit, fetched_at: new Date().toISOString() }) })
         .where(eq(handball_team_match.id, r.id)).run();
     } catch (err) {
       serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Zwischenstand für Spiel ${r.match_id} nicht abrufbar`);
@@ -941,8 +963,21 @@ function logoQuelle(teamId: string): string {
   return vereinsLogoTeam() ?? teamId;
 }
 
+/**
+ * Bildadressen, die zuletzt scheiterten (404, falscher Typ, Leitung), mit dem
+ * Zeitpunkt. Ohne diese Sperre fragte jeder Takt (im Live-Betrieb alle 20
+ * Sekunden) dieselben fehlenden Logos erneut, schrieb je eine Warnung und
+ * verbrauchte die zehn Plätze je Lauf. Nach einem Tag wird wieder gefragt;
+ * je Adresse, weil mehrere Mannschaften eines Vereins dieselbe tragen. Ein
+ * Neustart leert die Sperre — dann gibt es einen Versuch mehr.
+ */
+const LOGO_SPERRE_MS = 24 * 60 * 60 * 1000;
+const logoGescheitert = new Map<string, number>();
+
 async function logoHolen(teamId: string, url: string | null): Promise<number> {
   if (!url || !logoFehlt(teamId, url)) return 0;
+  const gescheitert = logoGescheitert.get(url);
+  if (gescheitert !== undefined && Date.now() - gescheitert < LOGO_SPERRE_MS) return 0;
   try {
     const bild = await safeFetchImage(url, {
       allowHost: u => HANDBALL_LOGO_HOSTS.includes(u.hostname),
@@ -954,8 +989,10 @@ async function logoHolen(teamId: string, url: string | null): Promise<number> {
       .values({ team_id: teamId, source_url: url, mime_type: klein.mimeType, image: klein.buffer, fetched_at: now })
       .onConflictDoUpdate({ target: handball_team_logo.team_id, set: { source_url: url, mime_type: klein.mimeType, image: klein.buffer, fetched_at: now } })
       .run();
+    logoGescheitert.delete(url);
   } catch (err) {
-    serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Logo für Team ${teamId} nicht abrufbar`);
+    logoGescheitert.set(url, Date.now());
+    serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Logo für Team ${teamId} nicht abrufbar (nächster Versuch in 24 Stunden)`);
   }
   return 1;
 }

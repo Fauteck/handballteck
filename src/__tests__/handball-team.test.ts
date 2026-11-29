@@ -19,6 +19,13 @@ delete process.env.TELEGRAM_ADMIN_CHAT_IDS;
 delete process.env.TEAM_IDS;
 delete process.env.PRIMARY_COLOR; delete process.env.SECONDARY_COLOR; delete process.env.ACCENT_COLOR;
 delete process.env.SITE_URL; delete process.env.SITE_ENABLED;
+
+// Logos kommen über safeFetchImage (eigene DNS-Prüfung, nicht fetch) — im Test scheitert es immer, gezählt wird.
+const logoAbrufe = vi.hoisted(() => [] as string[]);
+vi.mock('../lib/safeFetch', async importOriginal => ({
+  ...(await importOriginal<typeof import('../lib/safeFetch')>()),
+  safeFetchImage: async (url: string) => { logoAbrufe.push(url); throw new Error('HTTP 404 beim Laden des Bildes'); },
+}));
 delete process.env.SITE_OPERATOR; delete process.env.SITE_FEEDBACK_MAIL;
 
 const TEAM = '96254';
@@ -930,13 +937,33 @@ describe('Gruppen, Vereinsname und Live-Stand', () => {
     const m = mod.handballOverview().teams[0].next_match!;
     expect(m.is_live).toBe(true);
     expect(m.live).toMatchObject({ home: 4, away: 3, minute: '08:40', block: '1. Halbzeit' });
-    // Tore und die Zeitstrafe; der Anpfiff zählt nicht. Die Strafe trägt den Stand, der gerade galt.
-    expect(m.live!.items.map(e => [e.kind, e.home, e.away])).toEqual([['tor', 1, 0], ['zeitstrafe', 1, 0], ['tor', 4, 3]]);
+    // Anpfiff, Tore und die Zeitstrafe. Die Strafe trägt den Stand, der gerade galt.
+    expect(m.live!.items.map(e => [e.kind, e.home, e.away])).toEqual([['anpfiff', 0, 0], ['tor', 1, 0], ['zeitstrafe', 1, 0], ['tor', 4, 3]]);
     expect(m.live!.aufstellung).toEqual([{ playerId: 'p-lieck', number: 25, isGoalkeeper: false, goals: 3, sevenMeterGoals: 1, sevenMeterAttempts: 2, twoMinutes: 1 }]);
     // Die Aufstellung kommt höchstens alle zwei Minuten, der Stand in jedem Takt.
+    const uhrSeit = m.live!.uhr_seit;
+    expect(uhrSeit).toEqual(expect.any(String));
     await mod.syncHandballTeams();
     expect(f.mock.calls.filter(c => String(c[0]).includes('/lineups'))).toHaveLength(1);
-    expect(mod.handballOverview().teams[0].next_match!.live!.aufstellung).toHaveLength(1);
+    const danach = mod.handballOverview().teams[0].next_match!.live!;
+    expect(danach.aufstellung).toHaveLength(1);
+    // Dieselbe Minute der Quelle: Die Uhr zählt vom ersten Sehen weiter, nicht vom letzten Abruf.
+    expect(danach.uhr_seit).toBe(uhrSeit);
+  });
+
+  it('holt kurz vor dem Anwurf schon die Aufstellung, aber noch keinen Zwischenstand', async () => {
+    trageTeamEin();
+    legeSpiel({ starts_at: new Date(Date.now() + 3 * 60 * 1000).toISOString() });
+    const f = quelle([spiel({ id: 'm1', date: quellzeit(Date.now() + 3 * 60 * 1000) })]);
+    const davor = f.getMockImplementation()!;
+    f.mockImplementation((url: string) => String(url).includes('/lineups')
+      ? Promise.resolve(antwort({ data: { local: { team: { id: 96254, name: 'HSG WÖLFE VOREIFEL' }, players: [{ player: { id: 'p-lieck' }, number: 25 }], staff: [] }, visitor: { team: { id: 96300, name: 'HV ERFTSTADT' }, players: [], staff: [] } } }))
+      : davor(url));
+    await mod.syncHandballTeams();
+    const m = mod.handballOverview().teams[0].next_match!;
+    expect(m.is_live).toBe(false);
+    expect(m.vorab_aufstellung).toEqual([expect.objectContaining({ playerId: 'p-lieck', number: 25 })]);
+    expect(f.mock.calls.filter(c => String(c[0]).includes('/events'))).toHaveLength(0);
   });
 });
 
@@ -983,3 +1010,19 @@ describe('Zahlen und Namen stimmen (Labels, maskierte Namen, Testspiele)', () =>
     expect(zeilen.join(' | ')).not.toContain('Höchster Sieg');
   });
 });
+
+describe('Logos, die es nicht gibt', () => {
+  it('fragt ein gescheitertes Logo erst nach einem Tag wieder — je Adresse, nicht je Takt', async () => {
+    trageTeamEin();
+    const tot = 'https://handball360.isquad.de/images/afiliacion_clubs/8466/square_x.jpg';
+    legeSpiel({ home_logo_url: tot, away_logo_url: tot });
+    quelle([spiel({ local: { id: 96254, name: 'HSG WÖLFE VOREIFEL', club: { logo: tot } }, visitor: { id: 96300, name: 'HV ERFTSTADT', club: { logo: tot } } })]);
+    logoAbrufe.length = 0;
+    await mod.syncHandballTeams(true);
+    // Beide Mannschaften tragen dieselbe Adresse: ein Abruf, danach gesperrt.
+    expect(logoAbrufe.filter(u => u === tot)).toHaveLength(1);
+    await mod.syncHandballTeams(true);
+    expect(logoAbrufe.filter(u => u === tot)).toHaveLength(1);
+  });
+});
+
