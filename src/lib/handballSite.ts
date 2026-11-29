@@ -901,6 +901,11 @@ function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now: Date):
     const eigenes = fuerHeim !== null && fuerHeim === m.is_home;
     const min = `<span class="min">${e.minute !== null ? `${Math.max(1, Math.ceil(e.minute))}.` : '–'}</span>`;
     const wen = `${fuer ? ` für ${h(fuer)}` : ''}${wer ? ` <span class="werfer">(${h(wer)})</span>` : ''}`;
+    if (art === 'anpfiff' || art === 'halbzeit') {
+      const zweite = /^2\./.test(e.block);
+      const text = art === 'halbzeit' ? `Halbzeit · <b>${e.home}:${e.away}</b>` : zweite ? 'Anpfiff 2. Halbzeit' : 'Anpfiff';
+      return `<li class="phase">${min} ${text}</li>`;
+    }
     if (art === 'tor') {
       toreZahl++;
       return `<li${eigenes ? ' class="eigen"' : ''}>${min} Tor${wen} · <b>${e.home}:${e.away}</b></li>`;

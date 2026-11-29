@@ -962,12 +962,15 @@ describe('Handball-Microsite', () => {
   it('zeigt im Live-Ticker Strafen, die Aufstellung mit Statistik und handball.net nur als Textlink', async () => {
     const id = `${TEAM}:m3`;
     const items = [
+      { minute: 0, home: 0, away: 0, goal: false, kind: 'anpfiff', block: '1. Halbzeit' },
       { minute: 2, home: 1, away: 0, goal: true, kind: 'tor', block: '1. Halbzeit', is_home: true },
       { minute: 5, home: 1, away: 0, goal: false, kind: 'zeitstrafe', block: '1. Halbzeit', number: 11, is_home: false },
       { minute: 7, home: 1, away: 0, goal: false, kind: 'verwarnung', block: '1. Halbzeit', player_id: 'p7', number: 7, is_home: true },
       { minute: 9, home: 1, away: 0, goal: false, kind: 'disqualifikation', block: '1. Halbzeit', number: 4, is_home: false },
       { minute: 10, home: 1, away: 0, goal: false, kind: 'auszeit', block: '1. Halbzeit', is_home: false },
       { minute: 11, home: 1, away: 0, goal: false, kind: 'siebenmeter_fehlwurf', block: '1. Halbzeit', player_id: 'p7', number: 7, is_home: true },
+      { minute: 30, home: 1, away: 0, goal: false, kind: 'halbzeit', block: '1. Halbzeit' },
+      { minute: 30, home: 1, away: 0, goal: false, kind: 'anpfiff', block: '2. Halbzeit' },
     ];
     const aufstellung = [
       { playerId: 'p9', number: 9, isGoalkeeper: false, goals: 0, sevenMeterGoals: 0, sevenMeterAttempts: 0, twoMinutes: 2 },
@@ -987,6 +990,10 @@ describe('Handball-Microsite', () => {
       expect(html).toContain('(Pia Kraus)');
       expect(html).toContain('<span class="strafe rot" aria-hidden="true"></span>Disqualifikation für HV Erftstadt');
       expect(html).toContain('<span class="strafe zeit">T</span>Auszeit für HV Erftstadt</li>');
+      // Trennzeilen: Anpfiff je Halbzeit, die Pause mit Stand.
+      expect(html).toContain('<li class="phase"><span class="min">30.</span> Anpfiff 2. Halbzeit</li>');
+      expect(html).toContain('<li class="phase"><span class="min">30.</span> Halbzeit · <b>1:0</b></li>');
+      expect(html).toContain('<li class="phase"><span class="min">1.</span> Anpfiff</li>');
       expect(html).toMatch(/<li class="karte eigen"><span class="min">11\.<\/span> <span class="strafe zeit">7m<\/span>Siebenmeter verworfen für [^<]+ <span class="werfer">\(Pia Kraus\)<\/span><\/li>/);
       // Aufstellung nach Rückennummer, 7m als Treffer/Versuche, Zeitstrafen gezählt.
       // Drei Reiter, der Ticker ist gewählt; die Aufstellung steht im zweiten, Halle und Liga im dritten.

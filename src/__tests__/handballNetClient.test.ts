@@ -337,7 +337,10 @@ describe('Torfolge', () => {
     expect(art('Zwei Minuten')).toBe('zeitstrafe');
     expect(art('Auszeit')).toBe('auszeit');
     expect(art('Siebenmeter Fehlwurf')).toBe('siebenmeter_fehlwurf');
-    for (const ohne of ['Startseite Teil', 'Anpfiff', 'Halbzeit', 'Spieler aufgestellt', 'Offizieller hinzugefügt', 'Offizieller entfernt', 'Schnelle Anmeldung']) expect(art(ohne)).toBeNull();
+    expect(art('Anpfiff')).toBe('anpfiff');
+    expect(art('Startseite Teil')).toBe('anpfiff');
+    expect(art('Halbzeit')).toBe('halbzeit');
+    for (const ohne of ['Spieler aufgestellt', 'Offizieller hinzugefügt', 'Offizieller entfernt', 'Schnelle Anmeldung']) expect(art(ohne)).toBeNull();
     const stand = liveStandAus([
       { minute: '00:00', block: ' 1. Halbzeit', event_type: { name: 'Startseite Teil' } },
       tor(' 1. Halbzeit', 1, 0),
@@ -346,9 +349,9 @@ describe('Torfolge', () => {
       { minute: '05:30', block: ' 1. Halbzeit', event_type: { name: 'Spieler aufgestellt' } },
       tor(' 1. Halbzeit', 1, 1),
     ]);
-    expect(stand.items.map(e => [e.kind, `${e.home}:${e.away}`, e.goal])).toEqual([['tor', '1:0', true], ['verwarnung', '1:0', false], ['auszeit', '1:0', false], ['tor', '1:1', true]]);
-    expect(stand.items[1]).toMatchObject({ number: 7, player_id: 'p1', is_home: false });
-    expect(stand.unbekannt).toEqual(['Startseite Teil', 'Spieler aufgestellt']);
+    expect(stand.items.map(e => [e.kind, `${e.home}:${e.away}`, e.goal])).toEqual([['anpfiff', '0:0', false], ['tor', '1:0', true], ['verwarnung', '1:0', false], ['auszeit', '1:0', false], ['tor', '1:1', true]]);
+    expect(stand.items[2]).toMatchObject({ number: 7, player_id: 'p1', is_home: false });
+    expect(stand.unbekannt).toEqual(['Spieler aufgestellt']);
   });
 
 });

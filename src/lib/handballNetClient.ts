@@ -706,12 +706,12 @@ export interface HandballMatchEventItem {
 }
 
 /** Die Ereignisse, die der Live-Ticker zeigt. */
-export type HandballEventKind = 'tor' | 'zeitstrafe' | 'verwarnung' | 'disqualifikation' | 'auszeit' | 'siebenmeter_fehlwurf';
+export type HandballEventKind = 'tor' | 'zeitstrafe' | 'verwarnung' | 'disqualifikation' | 'auszeit' | 'siebenmeter_fehlwurf' | 'anpfiff' | 'halbzeit';
 
 /**
  * Die Art eines Ereignisses aus dem Namen, den die Quelle führt. Am
  * 29.11.2026 im Live-Spiel gesehen: „Zwei Minuten“, „Auszeit“, „Siebenmeter
- * Fehlwurf“, dazu ohne Ticker-Zeile „Anpfiff“, „Halbzeit“, „Spieler
+ * Fehlwurf“, „Anpfiff“, „Halbzeit“, dazu ohne Ticker-Zeile „Spieler
  * aufgestellt“, „Offizieller hinzugefügt/entfernt“, „Schnelle Anmeldung“.
  * Verwarnung und Disqualifikation kamen noch nicht vor; die Muster dafür
  * decken deutsche, spanische und englische Schreibweisen ab.
@@ -726,6 +726,9 @@ export function ereignisArt(t: RawEvent['event_type']): HandballEventKind | null
   if (/verwarn|gelbe? karte|amonest|tarjeta amarilla|yellow|warning/.test(name)) return 'verwarnung';
   if (/auszeit|time-?out|tiempo muerto/.test(name)) return 'auszeit';
   if (/(siebenmeter|7\s*-?\s*m(eter)?)\b.*(fehl|verworfen|gehalten|vergeben)|penalty miss/.test(name)) return 'siebenmeter_fehlwurf';
+  // Trennzeilen: „Anpfiff“ (früher „Startseite Teil“) für jede Halbzeit, „Halbzeit“ für die Pause.
+  if (/^(anpfiff|startseite teil|inicio)/.test(name)) return 'anpfiff';
+  if (/^(halbzeit|descanso|half-?time)$/.test(name)) return 'halbzeit';
   return null;
 }
 

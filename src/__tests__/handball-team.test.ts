@@ -937,8 +937,8 @@ describe('Gruppen, Vereinsname und Live-Stand', () => {
     const m = mod.handballOverview().teams[0].next_match!;
     expect(m.is_live).toBe(true);
     expect(m.live).toMatchObject({ home: 4, away: 3, minute: '08:40', block: '1. Halbzeit' });
-    // Tore und die Zeitstrafe; der Anpfiff zählt nicht. Die Strafe trägt den Stand, der gerade galt.
-    expect(m.live!.items.map(e => [e.kind, e.home, e.away])).toEqual([['tor', 1, 0], ['zeitstrafe', 1, 0], ['tor', 4, 3]]);
+    // Anpfiff, Tore und die Zeitstrafe. Die Strafe trägt den Stand, der gerade galt.
+    expect(m.live!.items.map(e => [e.kind, e.home, e.away])).toEqual([['anpfiff', 0, 0], ['tor', 1, 0], ['zeitstrafe', 1, 0], ['tor', 4, 3]]);
     expect(m.live!.aufstellung).toEqual([{ playerId: 'p-lieck', number: 25, isGoalkeeper: false, goals: 3, sevenMeterGoals: 1, sevenMeterAttempts: 2, twoMinutes: 1 }]);
     // Die Aufstellung kommt höchstens alle zwei Minuten, der Stand in jedem Takt.
     await mod.syncHandballTeams();

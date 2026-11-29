@@ -126,6 +126,7 @@ main.wrap{display:grid;gap:var(--space-5);padding-top:18px;grid-template-columns
 .livetore .werfer{opacity:.8}
 .livetore li.eigen{font-weight:600}
 .livetore li.karte{font-weight:400;opacity:.9}
+.livetore li.phase{font-weight:600;opacity:.75;border-top:1px solid var(--glass-line);padding-top:var(--space-1);text-transform:uppercase;font-size:var(--fs-sm)}
 .livetore .strafe{display:inline-block;vertical-align:-2px;margin-right:var(--space-15)}
 .livetore .strafe.gelb{width:.7em;height:1em;background:#f2c200;clip-path:inset(0 round 2px)}
 .livetore .strafe.rot{width:.7em;height:1em;background:#d8343a;clip-path:inset(0 round 2px)}
