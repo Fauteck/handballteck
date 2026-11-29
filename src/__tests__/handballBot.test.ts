@@ -185,7 +185,9 @@ beforeEach(async () => {
   bot.__resetHandballBotForTests();
   const { __resetHandballTokenForTests } = await import('../lib/handballNetClient');
   __resetHandballTokenForTests();
-  global.fetch = ORIGINAL_FETCH;
+  // Kein echtes Netz im Test: Ein Abruf, den kein Test vorsieht, scheitert sofort statt
+  // je nach Umgebung bei handball.net zu landen (in CI langsam bis zum Timeout).
+  global.fetch = vi.fn().mockRejectedValue(new Error('Kein Netz im Test')) as unknown as typeof fetch;
   konfigurationLeeren();
   dbRef.delete(schemaRef.handball_bot_instance).run();
   dbRef.delete(schemaRef.handball_team_match).run();
