@@ -1007,6 +1007,9 @@ describe('Handball-Microsite', () => {
       expect(html.indexOf('<td class="nr">1</td>')).toBeLessThan(html.indexOf('<td class="nr">7</td>'));
       // handball.net nur noch als Quelle im Text, kein Knopf.
       expect(html).not.toContain('Live auf handball.net');
+      // Route nur noch über Google Maps.
+      expect(html).not.toContain('openstreetmap');
+      expect(html).toContain('Google Maps</a>');
       expect(html).toMatch(/die Seite aktualisiert sich selbst · Quelle: <a href="[^"]+" target="_blank" rel="noopener noreferrer">handball\.net<\/a>/);
     } finally {
       db.delete(schema.handball_roster).where(eq(schema.handball_roster.id, `${TEAM}:p7`)).run();

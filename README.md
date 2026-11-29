@@ -283,7 +283,6 @@ the CSP allows only `'self'`). A host with several roles lists them comma separa
 | `www.facebook.com` | Link | Share target | Share dialog of the page |
 | `www.linkedin.com` | Link | Share target | Share dialog of the page |
 | `www.google.com` | Link | Route to the venue (Google Maps) | Match page, bot |
-| `www.openstreetmap.org` | Link | Route to the venue | Match page, bot |
 | `www.w3.org` | Identifier | SVG namespace of the images | Image rendering |
 
 Not in the table, on purpose:

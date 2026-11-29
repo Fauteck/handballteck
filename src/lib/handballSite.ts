@@ -156,14 +156,12 @@ export function statusWort(m: HandballMatchView): string | null {
   }
 }
 
+/** Der Weg zur Halle: Google Maps, mit Koordinaten als Ziel, sonst mit der Anschrift als Suche. */
 export function routenLinks(m: HandballMatchView): Array<{ label: string; href: string }> {
-  const ziel = m.venue_lat !== null && m.venue_lon !== null
-    ? { g: `https://www.google.com/maps/dir/?api=1&destination=${m.venue_lat},${m.venue_lon}`, o: `https://www.openstreetmap.org/?mlat=${m.venue_lat}&mlon=${m.venue_lon}#map=16/${m.venue_lat}/${m.venue_lon}` }
-    : m.venue_address
-      ? { g: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.venue_address)}`, o: `https://www.openstreetmap.org/search?query=${encodeURIComponent(m.venue_address)}` }
-      : null;
-  if (!ziel) return [];
-  return [{ label: 'Google Maps', href: ziel.g }, { label: 'OpenStreetMap', href: ziel.o }];
+  const href = m.venue_lat !== null && m.venue_lon !== null
+    ? `https://www.google.com/maps/dir/?api=1&destination=${m.venue_lat},${m.venue_lon}`
+    : m.venue_address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.venue_address)}` : null;
+  return href ? [{ label: 'Google Maps', href }] : [];
 }
 
 function eigeneZeile(team: HandballTeamView): HandballStandingRow | null {
