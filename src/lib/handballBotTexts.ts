@@ -163,19 +163,20 @@ function routenKnopf(m: HandballMatchView): { text: string; url: string } | null
 }
 
 /**
- * Die Spielseite der Microsite (`<Wurzel>/<Team-ID>/spiel/<Spiel>`) — dort
- * läuft der Live-Ticker. Null, solange die Microsite nicht freigegeben ist
- * oder die Spiel-ID nicht in die Route passt.
+ * Die Mannschaftsseite der Microsite, gesprungen auf „Nächstes Spiel“
+ * (`<Wurzel>/<Team-ID>/#naechstes`) — dort steht vor dem Anwurf das Spiel
+ * und währenddessen der Live-Ticker, der sich selbst aktualisiert. Null,
+ * solange die Microsite nicht freigegeben ist.
  */
-export function liveSeiteUrl(teamId: string, m: HandballMatchView): string | null {
-  if (!siteEnabled() || !/^[\w-]{1,64}$/.test(m.match_id)) return null;
+export function liveSeiteUrl(teamId: string): string | null {
+  if (!siteEnabled()) return null;
   const wurzel = siteUrl() ?? publicUrl();
-  return `${wurzel}/${encodeURIComponent(teamId)}/spiel/${encodeURIComponent(m.match_id)}`;
+  return `${wurzel}/${encodeURIComponent(teamId)}/#naechstes`;
 }
 
 /** Route und Live-Seite in einer Zeile — was davon da ist. */
 function routeUndLive(teamId: string, m: HandballMatchView): InlineKeyboard['inline_keyboard'] {
-  const live = liveSeiteUrl(teamId, m);
+  const live = liveSeiteUrl(teamId);
   const zeile = [routenKnopf(m), live ? { text: '⏱ Live-Seite', url: live } : null].filter((k): k is { text: string; url: string } => k !== null);
   return zeile.length > 0 ? [zeile] : [];
 }

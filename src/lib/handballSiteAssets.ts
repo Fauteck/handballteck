@@ -125,6 +125,17 @@ main.wrap{display:grid;gap:var(--space-5);padding-top:18px;grid-template-columns
 .livetore .min{display:inline-block;min-width:2.4em;opacity:.7}
 .livetore .werfer{opacity:.8}
 .livetore li.eigen{font-weight:600}
+.livetore li.karte{font-weight:400;opacity:.9}
+.livetore .strafe{display:inline-block;vertical-align:-2px;margin-right:var(--space-15)}
+.livetore .strafe.gelb{width:.7em;height:1em;background:#f2c200;clip-path:inset(0 round 2px)}
+.livetore .strafe.rot{width:.7em;height:1em;background:#d8343a;clip-path:inset(0 round 2px)}
+.livetore .strafe.zeit{font-size:var(--fs-xs);font-weight:700;padding:0 var(--space-1);border:1px solid currentColor;border-radius:var(--r-sm);vertical-align:1px}
+details.aufstellung{margin-top:var(--space-15)}
+.livekader{width:100%;border-collapse:collapse;margin-top:var(--space-2);font-size:var(--fs-sm)}
+.livekader th,.livekader td{padding:var(--space-1) var(--space-15);text-align:left;border-bottom:1px solid rgba(255,255,255,.12)}
+.livekader .nr{width:2.6em;opacity:.8}
+.livekader .z{text-align:right;white-space:nowrap}
+.livekader th{font-weight:600;opacity:.8}
 .plan .stumm{display:inline-flex;align-items:center;gap:var(--space-15);min-height:44px;margin-top:6px;padding:4px 12px;border-radius:var(--r-pill);border:1px solid currentColor;background:transparent;color:inherit;font:inherit;font-size:var(--fs-sm);cursor:pointer;opacity:.85}
 .plan .stumm[aria-pressed="false"]{opacity:.55}
 #live .plan li{position:relative;cursor:pointer}
@@ -1097,6 +1108,7 @@ export const SITE_APP_JS = `(function () {
           var doc = new DOMParser().parseFromString(html, 'text/html');
           torHinweis(staende(document), staende(doc));
           var tickerOffen = !!document.querySelector('#naechstes details.ticker[open]');
+          var aufstellungOffen = !!document.querySelector('#naechstes details.aufstellung[open]');
           var saisonOffen = !!document.querySelector('#saison[open]');
           // Mannschaftsseite: Spiel, Letztes, Tabelle; Startseite: Läuft gerade, Heim- und Auswärtsspiele, Stand.
           ['naechstes', 'letztes', 'tabelle', 'live', 'heute', 'heimspiele', 'auswaertsspiele', 'letztes-wochenende', 'stand'].forEach(function (id) {
@@ -1109,6 +1121,8 @@ export const SITE_APP_JS = `(function () {
           klappenAnwenden();
           var ticker = document.querySelector('#naechstes details.ticker');
           if (ticker && tickerOffen) ticker.open = true;
+          var aufstellung = document.querySelector('#naechstes details.aufstellung');
+          if (aufstellung && aufstellungOffen) aufstellung.open = true;
           var saison = document.querySelector('details#saison');
           if (saison && saisonOffen) saison.open = true;
           var kopfNeu = doc.querySelector('.hero .stats');

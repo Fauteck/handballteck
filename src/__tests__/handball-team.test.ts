@@ -946,15 +946,25 @@ describe('Gruppen, Vereinsname und Live-Stand', () => {
     const davor = f.getMockImplementation()!;
     f.mockImplementation((url: string) => String(url).includes('/events')
       ? Promise.resolve(antwort({ data: [
+        { minute: '00:00', block: ' 1. Halbzeit', event_type: { name: 'Startseite Teil', is_goal: false } },
         { minute: '03:10', block: ' 1. Halbzeit', event_type: { name: 'Tor', is_goal: true }, score: { local: 1, visitor: 0 } },
+        { minute: '05:00', block: ' 1. Halbzeit', event_type: { name: '2 Minuten', is_goal: false }, player: { id: 'p-lieck', number: 25 }, is_home: true },
         { minute: '08:40', block: ' 1. Halbzeit', event_type: { name: 'Tor', is_goal: true }, score: { local: 4, visitor: 3 } },
       ] }))
-      : davor(url));
+      : String(url).includes('/lineups')
+        ? Promise.resolve(antwort({ data: { local: { team: { id: 96254, name: 'HSG WÖLFE VOREIFEL' }, players: [{ player: { id: 'p-lieck' }, number: 25, goals: 3, seven_meter_goals: 1, seven_meter_attempts: 2, two_minutes: 1 }], staff: [] }, visitor: { team: { id: 96300, name: 'HV ERFTSTADT' }, players: [], staff: [] } } }))
+        : davor(url));
     await mod.syncHandballTeams();
     const m = mod.handballOverview().teams[0].next_match!;
     expect(m.is_live).toBe(true);
     expect(m.live).toMatchObject({ home: 4, away: 3, minute: '08:40', block: '1. Halbzeit' });
-    expect(m.live!.items).toHaveLength(2);
+    // Tore und die Zeitstrafe; der Anpfiff zählt nicht. Die Strafe trägt den Stand, der gerade galt.
+    expect(m.live!.items.map(e => [e.kind, e.home, e.away])).toEqual([['tor', 1, 0], ['zeitstrafe', 1, 0], ['tor', 4, 3]]);
+    expect(m.live!.aufstellung).toEqual([{ playerId: 'p-lieck', number: 25, isGoalkeeper: false, goals: 3, sevenMeterGoals: 1, sevenMeterAttempts: 2, twoMinutes: 1 }]);
+    // Die Aufstellung kommt höchstens alle zwei Minuten, der Stand in jedem Takt.
+    await mod.syncHandballTeams();
+    expect(f.mock.calls.filter(c => String(c[0]).includes('/lineups'))).toHaveLength(1);
+    expect(mod.handballOverview().teams[0].next_match!.live!.aufstellung).toHaveLength(1);
   });
 });
 

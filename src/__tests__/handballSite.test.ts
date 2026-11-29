@@ -959,6 +959,45 @@ describe('Handball-Microsite', () => {
     }
   });
 
+  it('zeigt im Live-Ticker Strafen, die Aufstellung mit Statistik und handball.net nur als Textlink', async () => {
+    const id = `${TEAM}:m3`;
+    const items = [
+      { minute: 2, home: 1, away: 0, goal: true, kind: 'tor', block: '1. Halbzeit', is_home: true },
+      { minute: 5, home: 1, away: 0, goal: false, kind: 'zeitstrafe', block: '1. Halbzeit', number: 11, is_home: false },
+      { minute: 7, home: 1, away: 0, goal: false, kind: 'verwarnung', block: '1. Halbzeit', player_id: 'p7', number: 7, is_home: true },
+      { minute: 9, home: 1, away: 0, goal: false, kind: 'disqualifikation', block: '1. Halbzeit', number: 4, is_home: false },
+    ];
+    const aufstellung = [
+      { playerId: 'p9', number: 9, isGoalkeeper: false, goals: 0, sevenMeterGoals: 0, sevenMeterAttempts: 0, twoMinutes: 2 },
+      { playerId: 'p7', number: 7, isGoalkeeper: false, goals: 4, sevenMeterGoals: 2, sevenMeterAttempts: 3, twoMinutes: 0 },
+      { playerId: 'p1', number: 1, isGoalkeeper: true, goals: 0, sevenMeterGoals: 0, sevenMeterAttempts: 0, twoMinutes: 0 },
+    ];
+    db.insert(schema.handball_roster).values({ id: `${TEAM}:p7`, team_id: TEAM, player_id: 'p7', first_name: 'Pia', last_name: 'Kraus', number: 7, role: 'player', season_id: 2627, updated_at: new Date().toISOString() }).run();
+    db.update(schema.handball_team_match).set({
+      starts_at: new Date(Date.now() - 12 * 60 * 1000).toISOString(),
+      live_payload: JSON.stringify({ fetched_at: new Date().toISOString(), home: 1, away: 0, minute: '09:10', block: '1. Halbzeit', halftime: null, items, aufstellung, aufstellung_at: new Date().toISOString() }),
+    }).where(eq(schema.handball_team_match.id, id)).run();
+    try {
+      const html = (await get(`/${TEAM}/`)).body;
+      expect(html).toContain('aria-label="Letzte Ereignisse"');
+      expect(html).toContain('<span class="strafe zeit">2′</span>Zeitstrafe für HV Erftstadt <span class="werfer">(Nr. 11)</span>');
+      expect(html).toContain('<li class="karte eigen"><span class="min">7.</span> <span class="strafe gelb" aria-hidden="true"></span>Verwarnung');
+      expect(html).toContain('(Pia Kraus)');
+      expect(html).toContain('<span class="strafe rot" aria-hidden="true"></span>Disqualifikation für HV Erftstadt');
+      // Aufstellung nach Rückennummer, 7m als Treffer/Versuche, Zeitstrafen gezählt.
+      expect(html).toContain('<summary>Aufstellung und Statistik</summary>');
+      expect(html).toContain('<td class="nr">7</td><td>Pia Kraus</td><td class="z">4</td><td class="z">2/3</td><td class="z">–</td>');
+      expect(html).toContain('<td class="nr">9</td><td>–</td><td class="z">–</td><td class="z">–</td><td class="z">2×</td>');
+      expect(html.indexOf('<td class="nr">1</td>')).toBeLessThan(html.indexOf('<td class="nr">7</td>'));
+      // handball.net nur noch als Quelle im Text, kein Knopf.
+      expect(html).not.toContain('Live auf handball.net');
+      expect(html).toMatch(/die Seite aktualisiert sich selbst · Quelle: <a href="[^"]+" target="_blank" rel="noopener noreferrer">handball\.net<\/a>/);
+    } finally {
+      db.delete(schema.handball_roster).where(eq(schema.handball_roster.id, `${TEAM}:p7`)).run();
+      db.update(schema.handball_team_match).set({ starts_at: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(), live_payload: null }).where(eq(schema.handball_team_match.id, id)).run();
+    }
+  });
+
   it('nennt im Live-Ticker den Werfer: eigene mit Namen aus dem Kader, Gegner mit Rückennummer', async () => {
     const id = `${TEAM}:m3`;
     const items = [

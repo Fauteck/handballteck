@@ -701,6 +701,28 @@ export interface HandballMatchEventItem {
   number?: number | null;
   /** Gehört das Ereignis der Heimmannschaft? null, wenn die Quelle es nicht sagt. */
   is_home?: boolean | null;
+  /** Was passiert ist — fehlt bei älteren gespeicherten Ständen (dann zählt `goal`). */
+  kind?: HandballEventKind;
+}
+
+/** Die Ereignisse, die der Live-Ticker zeigt. */
+export type HandballEventKind = 'tor' | 'zeitstrafe' | 'verwarnung' | 'disqualifikation';
+
+/**
+ * Die Art eines Ereignisses aus dem Namen, den die Quelle führt. Die Namen
+ * sind nicht dokumentiert und teils maschinell übersetzt (der Anpfiff heißt
+ * „Startseite Teil"); deshalb deutsche, spanische und englische Muster.
+ * Disqualifikation vor Zeitstrafe, weil „Ausschluss" in beiden vorkommen kann.
+ * Null für alles andere (Anpfiff, Auszeit, Halbzeit …).
+ */
+export function ereignisArt(t: RawEvent['event_type']): HandballEventKind | null {
+  if (t?.is_goal === true) return 'tor';
+  const name = (t?.name ?? '').toLowerCase();
+  if (!name) return null;
+  if (/disqual|descalific|rote? karte|tarjeta roja|red card|blaue? karte|tarjeta azul/.test(name)) return 'disqualifikation';
+  if (/zeitstrafe|2[\s-]*min|hinausstellung|ausschluss|exclus|suspens/.test(name)) return 'zeitstrafe';
+  if (/verwarn|gelbe? karte|amonest|tarjeta amarilla|yellow|warning/.test(name)) return 'verwarnung';
+  return null;
 }
 
 /** Die rohe Torfolge in die Liste für den Spielverlauf bringen — nur Ereignisse mit Stand. */
@@ -732,8 +754,19 @@ export async function fetchMatchEventList(matchId: string): Promise<HandballMatc
   return torfolgeAus(body.data ?? []);
 }
 
-/** Wie viele Tore die Live-Ansicht vorhält — genug für ein ganzes Spiel, damit der Ticker den ganzen Verlauf zeigen kann. */
-const LIVE_TORE_MAX = 150;
+/** Wie viele Ereignisse die Live-Ansicht vorhält — genug für ein ganzes Spiel mit Strafen, damit der Ticker den ganzen Verlauf zeigen kann. */
+const LIVE_EREIGNISSE_MAX = 200;
+
+/** Ein Spieler der eigenen Aufstellung mit seiner Statistik im laufenden Spiel. */
+export interface HandballLiveSpieler {
+  playerId: string;
+  number: number;
+  isGoalkeeper: boolean;
+  goals: number;
+  sevenMeterGoals: number;
+  sevenMeterAttempts: number;
+  twoMinutes: number;
+}
 
 /**
  * Der Zwischenstand eines laufenden Spiels für die Live-Ansicht der Seite:
@@ -747,23 +780,65 @@ export interface HandballLiveState {
   minute: string | null;
   block: string | null;
   halftime: { home: number; away: number } | null;
+  /** Tore, Zeitstrafen, Verwarnungen und Disqualifikationen, älteste zuerst. */
   items: HandballMatchEventItem[];
+  /** Die eigene Aufstellung mit Statistik — der Live-Takt holt sie seltener als den Stand. */
+  aufstellung?: HandballLiveSpieler[] | null;
+  /** Wann die Aufstellung geholt wurde (ISO, UTC). */
+  aufstellung_at?: string | null;
 }
 
-export function liveStandAus(events: RawEvent[]): HandballLiveState {
+/**
+ * Tore und Karten in der Reihenfolge der Quelle. Ein Tor braucht den Stand
+ * danach; eine Strafe trägt den Stand, der gerade gilt, ob die Quelle ihn
+ * mitschickt oder nicht.
+ */
+export function liveEreignisseAus(events: RawEvent[]): { items: HandballMatchEventItem[]; unbekannt: string[] } {
+  const items: HandballMatchEventItem[] = [];
+  const unbekannt = new Set<string>();
+  let stand = { home: 0, away: 0 };
+  for (const e of events) {
+    const mitStand = !!e.score && typeof e.score.local === 'number' && typeof e.score.visitor === 'number';
+    if (mitStand) stand = { home: e.score!.local as number, away: e.score!.visitor as number };
+    const art = ereignisArt(e.event_type);
+    if (art === null) {
+      if (e.event_type?.name) unbekannt.add(e.event_type.name);
+      continue;
+    }
+    if (art === 'tor' && !mitStand) continue;
+    const block = (e.block ?? '').trim();
+    items.push({
+      minute: spielminute(e, block),
+      home: stand.home,
+      away: stand.away,
+      goal: art === 'tor',
+      kind: art,
+      block,
+      player_id: e.player?.id !== null && e.player?.id !== undefined && e.player.id !== '' ? String(e.player.id) : null,
+      number: e.player?.number !== null && e.player?.number !== undefined && e.player.number !== '' && Number.isFinite(Number(e.player.number)) ? Number(e.player.number) : null,
+      is_home: typeof e.is_home === 'boolean' ? e.is_home : null,
+    });
+  }
+  return { items: items.slice(-LIVE_EREIGNISSE_MAX), unbekannt: [...unbekannt] };
+}
+
+/** Der Zwischenstand; `unbekannt` nennt Ereignisnamen ohne Zuordnung — zum Loggen, nicht zum Speichern. */
+export function liveStandAus(events: RawEvent[]): HandballLiveState & { unbekannt: string[] } {
   const k = halbzeitAus(events);
+  const { items, unbekannt } = liveEreignisseAus(events);
   return {
     home: k.latest?.home ?? null,
     away: k.latest?.away ?? null,
     minute: k.latestMinute,
     block: k.latestBlock,
     halftime: k.halftime,
-    items: torfolgeAus(events).filter(e => e.goal).slice(-LIVE_TORE_MAX),
+    items,
+    unbekannt,
   };
 }
 
 /** Der Zwischenstand eines Spiels — ein Aufruf, den nur der Live-Takt macht. */
-export async function fetchMatchLive(matchId: string): Promise<HandballLiveState> {
+export async function fetchMatchLive(matchId: string): Promise<HandballLiveState & { unbekannt: string[] }> {
   const body = await hnFetch<{ data?: RawEvent[] }>(`/api/new/matches/${encodeURIComponent(matchId)}/events`);
   return liveStandAus(body.data ?? []);
 }

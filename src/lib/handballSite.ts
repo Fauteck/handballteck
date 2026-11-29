@@ -50,7 +50,7 @@ import { bildMarke } from './handballBotImages';
 import { bildTabelle, bildKader, bildSpiel, bildVerlauf, bildTorjaeger, bildSaison, endstandBild, textSaison, alsKlartext, icsKalender } from './handballBot';
 import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
 import { paarungMitStand, ausgangWort } from './handballBotTexts';
-import type { HandballStandingRow } from './handballNetClient';
+import type { HandballStandingRow, HandballLiveSpieler } from './handballNetClient';
 import { siteCss, inhaltsHash, SITE_SW_JS, SITE_APP_JS, SITE_THEME_JS } from './handballSiteAssets';
 import { hatGruppenbild, portraits } from './clubdesk';
 
@@ -853,6 +853,22 @@ function werfer(e: { player_id?: string | null; number?: number | null }, eigene
   return e.number !== null && e.number !== undefined ? `Nr. ${e.number}` : null;
 }
 
+/**
+ * Die eigene Aufstellung im laufenden Spiel, aufklappbar: Nummer, Name, Tore,
+ * 7m (Treffer/Versuche) und Zeitstrafen. Namen aus dem Kader; ohne Eintrag
+ * bleibt die Nummer. Sortiert nach Rückennummer.
+ */
+function aufstellungHtml(spieler: HandballLiveSpieler[], namen: Map<string, string>): string {
+  const zeilen = spieler.slice().sort((a, b) => a.number - b.number).map(p => {
+    const name = namen.get(p.playerId) ?? '–';
+    const sieben = p.sevenMeterAttempts > 0 ? `${p.sevenMeterGoals}/${p.sevenMeterAttempts}` : '–';
+    return `<tr><td class="nr">${p.number}</td><td>${h(name)}${p.isGoalkeeper ? ' <span class="muted small">TW</span>' : ''}</td><td class="z">${p.goals || '–'}</td><td class="z">${sieben}</td><td class="z">${p.twoMinutes > 0 ? `${p.twoMinutes}×` : '–'}</td></tr>`;
+  }).join('');
+  return `<details class="more aufstellung"><summary>Aufstellung und Statistik</summary>
+    <table class="livekader"><thead><tr><th class="nr">Nr.</th><th>Name</th><th class="z">Tore</th><th class="z">7m</th><th class="z">2 Min.</th></tr></thead><tbody>${zeilen}</tbody></table>
+  </details>`;
+}
+
 /** Die Steuerung der Live-Meldungen: Vibration an oder aus — gilt nur für dieses Gerät, das Skript blendet sie ein. */
 export const VIBRATION_KNOPF = `<button type="button" class="btn ghost" data-vibration aria-pressed="true" hidden><span data-an>${ico('vibrate')} Vibration an</span><span data-aus hidden>${ico('vibrateOff')} Vibration aus</span></button>`;
 
@@ -874,19 +890,33 @@ function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now: Date):
   const hz = live?.halftime ? `Halbzeit ${live.halftime.home}:${live.halftime.away}` : '';
   const halle = [m.venue_name, m.venue_address].filter(Boolean).join(', ');
   const namen = new Map(rosterFor(team.team_id).map(r => [r.playerId, r.name] as const));
-  // Wem das Tor gehört, sagt die Quelle (is_home); ältere Stände ohne das Feld verrät der Stand davor.
+  // Wem das Ereignis gehört, sagt die Quelle (is_home); bei älteren Ständen ohne das Feld verrät der Stand davor das Tor.
   let davor = { home: 0, away: 0 };
+  let toreZahl = 0;
   const eintraege = live ? live.items.map(e => {
-    const fuerHeim = typeof e.is_home === 'boolean' ? e.is_home : e.home > davor.home ? true : e.away > davor.away ? false : null;
+    const art = e.kind ?? (e.goal ? 'tor' : null);
+    const fuerHeim = typeof e.is_home === 'boolean' ? e.is_home
+      : art === 'tor' ? (e.home > davor.home ? true : e.away > davor.away ? false : null) : null;
     davor = { home: e.home, away: e.away };
     const fuer = fuerHeim === null ? null : fuerHeim ? m.home_name : m.away_name;
     const wer = fuerHeim === null ? null : werfer(e, fuerHeim === m.is_home, namen);
     const eigenes = fuerHeim !== null && fuerHeim === m.is_home;
-    return `<li${eigenes ? ' class="eigen"' : ''}><span class="min">${e.minute !== null ? `${Math.max(1, Math.ceil(e.minute))}.` : '–'}</span> Tor${fuer ? ` für ${h(fuer)}` : ''}${wer ? ` <span class="werfer">(${h(wer)})</span>` : ''} · <b>${e.home}:${e.away}</b></li>`;
+    const min = `<span class="min">${e.minute !== null ? `${Math.max(1, Math.ceil(e.minute))}.` : '–'}</span>`;
+    const wen = `${fuer ? ` für ${h(fuer)}` : ''}${wer ? ` <span class="werfer">(${h(wer)})</span>` : ''}`;
+    if (art === 'tor') {
+      toreZahl++;
+      return `<li${eigenes ? ' class="eigen"' : ''}>${min} Tor${wen} · <b>${e.home}:${e.away}</b></li>`;
+    }
+    const strafe = art === 'zeitstrafe' ? '<span class="strafe zeit">2′</span>Zeitstrafe'
+      : art === 'verwarnung' ? '<span class="strafe gelb" aria-hidden="true"></span>Verwarnung'
+        : '<span class="strafe rot" aria-hidden="true"></span>Disqualifikation';
+    return `<li class="karte${eigenes ? ' eigen' : ''}">${min} ${strafe}${wen}</li>`;
   }).reverse() : [];
+  const mitStrafen = eintraege.length > toreZahl;
   const TICKER_SICHTBAR = 6;
   const tore = eintraege.slice(0, TICKER_SICHTBAR).join('');
   const aeltere = eintraege.slice(TICKER_SICHTBAR);
+  const aufstellung = live?.aufstellung && live.aufstellung.length > 0 ? aufstellungHtml(live.aufstellung, namen) : '';
   const vorMin = live ? Math.max(0, Math.round((now.getTime() - Date.parse(live.fetched_at)) / 60000)) : null;
   return `<section class="card dark next live s-next" id="naechstes">
   <h2>Läuft gerade <span class="badge live">Live</span></h2>
@@ -900,11 +930,11 @@ function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now: Date):
     <span>${m.is_home ? 'Heimspiel' : 'Auswärts'}${halle ? ` · ${ico('pin')} ${h(halle)}` : ''}</span>
     <span class="muted small">${h(m.competition_name)}${m.round ? `, ${m.round}. Spieltag` : ''}</span>
   </div>
-  ${tore ? `<ol class="livetore" aria-label="Letzte Tore">${tore}</ol>` : ''}
-  ${aeltere.length > 0 ? `<details class="more ticker"><summary>Alle ${eintraege.length} Tore</summary><ol class="livetore" aria-label="Frühere Tore">${aeltere.join('')}</ol></details>` : ''}
-  <p class="muted small" style="margin:10px 0 0">${vorMin !== null ? (vorMin < 1 ? 'Stand gerade eben' : `Stand vor ${vorMin} Min.`) : 'Der Zwischenstand kommt, sobald handball.net ihn liefert'} · die Seite aktualisiert sich selbst.</p>
+  ${tore ? `<ol class="livetore" aria-label="${mitStrafen ? 'Letzte Ereignisse' : 'Letzte Tore'}">${tore}</ol>` : ''}
+  ${aeltere.length > 0 ? `<details class="more ticker"><summary>${mitStrafen ? `Alle ${eintraege.length} Ereignisse` : `Alle ${eintraege.length} Tore`}</summary><ol class="livetore" aria-label="${mitStrafen ? 'Frühere Ereignisse' : 'Frühere Tore'}">${aeltere.join('')}</ol></details>` : ''}
+  ${aufstellung}
+  <p class="muted small" style="margin:10px 0 0">${vorMin !== null ? (vorMin < 1 ? 'Stand gerade eben' : `Stand vor ${vorMin} Min.`) : 'Der Zwischenstand kommt, sobald handball.net ihn liefert'} · die Seite aktualisiert sich selbst · Quelle: <a href="${h(m.url)}" target="_blank" rel="noopener noreferrer">handball.net</a></p>
   <div class="row" style="margin-top:14px">
-    <a class="btn ghost" href="${h(m.url)}" target="_blank" rel="noopener noreferrer">Live auf handball.net</a>
     ${VIBRATION_KNOPF}
   </div>
 </section>`;

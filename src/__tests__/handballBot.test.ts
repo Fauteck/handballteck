@@ -565,7 +565,7 @@ describe('Zweite Runde: Halbzeit, Bericht, Verlegung, Route, Steckbrief', () => 
     const kb = gesendet[0].keyboard as { inline_keyboard: Array<Array<{ text: string; url: string }>> };
     expect(kb.inline_keyboard[0][0].url).toContain('google.com/maps/dir/?api=1&destination=50.6464842%2C6.831915');
     // Neben der Route die Live-Seite der Microsite — kein OpenStreetMap mehr.
-    expect(kb.inline_keyboard[0][1]).toEqual({ text: '⏱ Live-Seite', url: expect.stringMatching(/\/spiel\/m1$/) });
+    expect(kb.inline_keyboard[0][1]).toEqual({ text: '⏱ Live-Seite', url: expect.stringMatching(new RegExp(`/${TEAM}/#naechstes$`)) });
     expect(JSON.stringify(kb)).not.toContain('openstreetmap.org');
     // Ohne Koordinaten: die Anschrift als Ziel.
     const { handballOverview } = await import('../lib/handballSicht');

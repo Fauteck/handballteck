@@ -52,6 +52,8 @@ import {
   type HandballLineupSide,
   type HandballMatchEvents,
   type HandballMatchEventItem,
+  type HandballLineup,
+  type HandballLiveSpieler,
 } from './handballNetClient';
 import type { HandballPalette } from './handballTableImage';
 import { meldeBetreiber, entwarnung } from './alerts';
@@ -673,11 +675,27 @@ async function torfolgenNachholen(teamId: string): Promise<number> {
   return fetched;
 }
 
+/** Wie oft der Live-Takt die Aufstellung mit Statistik holt — seltener als den Stand, ein Aufruf mehr je Spiel. */
+const LIVE_AUFSTELLUNG_ALLE_MS = 2 * 60 * 1000;
+/** Ereignisnamen ohne Zuordnung, die schon im Log stehen — je Name einmal je Prozess. */
+const unbekannteEreignisse = new Set<string>();
+
+/** Die eigene Seite einer Aufstellung als knappe Liste für die Live-Ansicht. */
+function liveAufstellung(lineup: HandballLineup, teamId: string): HandballLiveSpieler[] | null {
+  const seite = lineup.home.teamId === teamId ? lineup.home : lineup.away.teamId === teamId ? lineup.away : null;
+  if (!seite) return null;
+  return seite.players.map(p => ({
+    playerId: p.playerId, number: p.number, isGoalkeeper: p.isGoalkeeper, goals: p.goals,
+    sevenMeterGoals: p.sevenMeterGoals, sevenMeterAttempts: p.sevenMeterAttempts, twoMinutes: p.twoMinutes,
+  }));
+}
+
 /**
  * Den Zwischenstand der laufenden Spiele einer Mannschaft holen und am Spiel
  * ablegen — die Live-Ansicht der Seite liest ihn aus der Datenbank, eine
  * öffentliche Seite löst keinen Abruf aus. Ein Aufruf je laufendem Spiel und
- * Takt; scheitert er, bleibt der vorige Stand stehen.
+ * Takt, dazu alle zwei Minuten die Aufstellung mit Statistik; scheitert ein
+ * Aufruf, bleibt der vorige Stand stehen.
  */
 async function liveStandHolen(teamId: string): Promise<number> {
   const jetzt = Date.now();
@@ -687,9 +705,27 @@ async function liveStandHolen(teamId: string): Promise<number> {
   for (const r of laufend) {
     fetched++;
     try {
-      const stand = await fetchMatchLive(r.match_id);
+      const { unbekannt, ...stand } = await fetchMatchLive(r.match_id);
+      for (const name of unbekannt) {
+        if (unbekannteEreignisse.has(name)) continue;
+        unbekannteEreignisse.add(name);
+        serviceLog.info(`[handball] Ereignis ohne Zuordnung im Live-Ticker: „${name}“`);
+      }
+      let vorher: { aufstellung?: HandballLiveSpieler[] | null; aufstellung_at?: string | null } = {};
+      try { vorher = r.live_payload ? JSON.parse(r.live_payload) : {}; } catch { vorher = {}; }
+      let aufstellung = vorher.aufstellung ?? null;
+      let aufstellungAt = vorher.aufstellung_at ?? null;
+      if (!aufstellungAt || jetzt - Date.parse(aufstellungAt) >= LIVE_AUFSTELLUNG_ALLE_MS) {
+        fetched++;
+        try {
+          aufstellung = liveAufstellung(await fetchLineups(r.match_id), teamId) ?? aufstellung;
+          aufstellungAt = new Date().toISOString();
+        } catch (err) {
+          serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Live-Aufstellung für Spiel ${r.match_id} nicht abrufbar`);
+        }
+      }
       db.update(handball_team_match)
-        .set({ live_payload: JSON.stringify({ ...stand, fetched_at: new Date().toISOString() }) })
+        .set({ live_payload: JSON.stringify({ ...stand, aufstellung, aufstellung_at: aufstellungAt, fetched_at: new Date().toISOString() }) })
         .where(eq(handball_team_match.id, r.id)).run();
     } catch (err) {
       serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Zwischenstand für Spiel ${r.match_id} nicht abrufbar`);
