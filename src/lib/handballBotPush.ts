@@ -10,7 +10,7 @@ import { type HandballBotDeps, DEFAULT_DEPS, protokollAufraeumen, rundsenden, fu
 import { isHandballBotEnabled, listSubscribers, CHANGE_MAX_AGE_MS, verfolgt, GRUSS_ABSTAND_ZUR_ANKUENDIGUNG_MS, LINEUP_FROM_MS, LINEUP_UNTIL_MS, HALFTIME_FROM_MS, HALFTIME_UNTIL_MS, RATED_MAX_AGE_MS, RESULT_MAX_AGE_MS, REPORT_UNTIL_MS, REPORT_FROM_MS } from './handballBotBasis';
 import { handballOverview, aktuellesSpiel } from './handballSicht';
 import { changesFor, opponentFormFor, merkeAnwurfSchaetzung, setzeHalbzeit, playerStats, storeLineup, setzeBericht, saisonVorbei } from './handballTeam';
-import { textAenderung, routenTastatur, gegnerId, textAnkuendigung, ankuendigungTastatur, halleAlsOrt, spieltagsGrussFaellig, textSpieltag, eigeneSeite, textAufstellung, textHalbzeit, textEndstand, endstandTastatur, namenAus, tabellenBewegung, textBericht, berichtTastatur, textSaison } from './handballBotTexts';
+import { textAenderung, routenTastatur, gegnerId, textAnkuendigung, ankuendigungTastatur, spielTastatur, spieltagsGrussFaellig, textSpieltag, eigeneSeite, textAufstellung, textHalbzeit, textEndstand, endstandTastatur, namenAus, tabellenBewegung, textBericht, berichtTastatur, textSaison } from './handballBotTexts';
 import { type HandballMatch, fetchTeamMatches, fetchLineups, fetchMatchEvents, type HandballLineupSide, fetchMatchReport } from './handballNetClient';
 import { serviceLog } from './serviceLogger';
 import { type EndstandKarteExtras, endstandBild, endstandAnimation, bildSaison } from './handballBotImages';
@@ -91,21 +91,13 @@ export async function pushHandballBot(now = new Date(), deps: HandballBotDeps = 
           }
           merke(key);
           try {
-            await deps.send(abo.chatId, text, ankuendigungTastatur(m));
+            await deps.send(abo.chatId, text, ankuendigungTastatur(team.team_id, m));
             n++;
             protokolliere(abo.chatId, 'ankuendigung', true);
           } catch (err) {
             protokolliere(abo.chatId, 'ankuendigung', false, err);
             zustellungGescheitert(abo.chatId, err);
             continue;
-          }
-          // Direkt darunter die Halle als Ort — still, weil die Ankündigung
-          // schon geklingelt hat. Nach bestem Bemühen: Die Ankündigung steht.
-          const ort = halleAlsOrt(m);
-          if (ort && deps.sendVenue) {
-            try { await deps.sendVenue(abo.chatId, ort); } catch (err) {
-              serviceLog.warn({ chat: abo.chatId, err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Halle als Ort nicht zustellbar');
-            }
           }
         }
         if (n > 0) { out.messages++; out.recipients += n; }
@@ -126,7 +118,7 @@ export async function pushHandballBot(now = new Date(), deps: HandballBotDeps = 
           if (ankuendigungAb !== null && ankuendigungAb - jetzt < GRUSS_ABSTAND_ZUR_ANKUENDIGUNG_MS) continue;
           merke(key);
           try {
-            await deps.send(abo.chatId, text, routenTastatur(m));
+            await deps.send(abo.chatId, text, spielTastatur(team.team_id, m));
             n++;
             protokolliere(abo.chatId, 'ankuendigung', true);
           } catch (err) {

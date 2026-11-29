@@ -49,7 +49,8 @@
  *
  * Sechste Runde (27.09.2026, Telegram-Funktionen): Admin-Befehle nur im Menü
  * der Admin-Chats, „schickt ein Foto …" während ein Bild entsteht, die Halle
- * als Ort unter der Ankündigung und hinter „📍 Halle", der Inline-Modus
+ * als Ort hinter `/halle` (unter der Ankündigung seit 29.11.2026 stattdessen
+ * der Knopf zur Live-Seite), der Inline-Modus
  * (`@bot tab` in jedem Chat, Bilder über signierte Links), Konfetti zum Sieg
  * im Privatchat und Beschreibung/Kurzbeschreibung aus dem Stand.
  *
@@ -390,7 +391,7 @@ async function spieleSenden(chatId: string, teams: HandballTeamView[], deps: Han
     zeigeAktivitaet(chatId, 'upload_photo', deps);
     try {
       const png = await svgAlsPng(await bildSpiel(m));
-      await deps.sendPhoto(chatId, png, text.length <= CAPTION_MAX_CHARS ? text : text.split('\n\n')[0], 'spiel.png', spielTastatur(m));
+      await deps.sendPhoto(chatId, png, text.length <= CAPTION_MAX_CHARS ? text : text.split('\n\n')[0], 'spiel.png', spielTastatur(team.team_id, m));
       return;
     } catch (err) {
       serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Spiel-Karte fehlgeschlagen — Textfassung');

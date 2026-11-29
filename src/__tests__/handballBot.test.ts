@@ -564,7 +564,9 @@ describe('Zweite Runde: Halbzeit, Bericht, Verlegung, Route, Steckbrief', () => 
     expect(text).toContain('Hinspiel: 30:22 (A)');
     const kb = gesendet[0].keyboard as { inline_keyboard: Array<Array<{ text: string; url: string }>> };
     expect(kb.inline_keyboard[0][0].url).toContain('google.com/maps/dir/?api=1&destination=50.6464842%2C6.831915');
-    expect(kb.inline_keyboard[0][1].url).toContain('openstreetmap.org');
+    // Neben der Route die Live-Seite der Microsite — kein OpenStreetMap mehr.
+    expect(kb.inline_keyboard[0][1]).toEqual({ text: '⏱ Live-Seite', url: expect.stringMatching(/\/spiel\/m1$/) });
+    expect(JSON.stringify(kb)).not.toContain('openstreetmap.org');
     // Ohne Koordinaten: die Anschrift als Ziel.
     const { handballOverview } = await import('../lib/handballSicht');
     const m = { ...handballOverview().teams[0].matches.find(x => x.match_id === 'm1')!, venue_lat: null, venue_lon: null };
@@ -1488,7 +1490,7 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
     expect(an4712.text).toContain('Zeile 1\nZeile 2');
   });
 
-  it('schickt die Halle als Ort unter der Ankündigung und hinter dem Knopf „📍 Halle"', async () => {
+  it('schickt unter der Ankündigung keinen Ort und keinen Halle-Knopf mehr — /halle bleibt', async () => {
     abonniere();
     legeSpiel({ starts_at: new Date(Date.now() + 50 * 60 * 1000).toISOString(), venue_lat: 50.6464842, venue_lon: 6.831915 });
     quelle({});
@@ -1497,19 +1499,22 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
     const mitOrt = { ...deps, sendVenue: vi.fn(async (chatId: string, venue: object) => { orte.push({ chatId, venue: venue as Record<string, unknown> }); }) };
     await bot.pushHandballBot(new Date(), mitOrt);
     expect(gesendet).toHaveLength(1);
-    expect(orte).toEqual([{ chatId: '4711', venue: { latitude: 50.6464842, longitude: 6.831915, title: 'Sporthalle Heimerzheim', address: 'Schulstrasse 1, 53913 Swisttal' } }]);
+    expect(orte).toEqual([]);
     const kb = gesendet[0].keyboard as { inline_keyboard: Array<Array<{ text: string; callback_data?: string; url?: string }>> };
     expect(kb.inline_keyboard[0][0].url).toContain('google.com/maps');
-    expect(kb.inline_keyboard.flat().find(b => b.text === '📍 Halle')?.callback_data).toBe('cmd:halle:m1');
-    await bot.handleHandballUpdate({ update_id: 77, callback_query: { id: 'cb', from: { id: 4711 }, data: 'cmd:halle:m1', message: { message_id: 1, chat: { id: 4711, type: 'private' } } } }, mitOrt);
-    expect(orte).toHaveLength(2);
-    // Ohne Koordinaten kein Knopf und kein Ort; /halle nennt dann die Anschrift.
+    expect(kb.inline_keyboard.flat().map(b => b.text)).toEqual(['🗺 Route (Google Maps)', '⏱ Live-Seite', '👥 Kader', '📊 Tabelle', '📈 Saison']);
+    // Der Befehl /halle schickt die Halle weiter als Ort.
+    await bot.handleHandballUpdate(update('/halle'), mitOrt);
+    expect(orte).toEqual([{ chatId: '4711', venue: { latitude: 50.6464842, longitude: 6.831915, title: 'Sporthalle Heimerzheim', address: 'Schulstrasse 1, 53913 Swisttal' } }]);
+    // Ohne Microsite kein Live-Knopf.
     const { handballOverview } = await import('../lib/handballSicht');
-    const m = { ...handballOverview().teams[0].matches[0], venue_lat: null, venue_lon: null };
-    expect(JSON.stringify(bot.ankuendigungTastatur(m))).not.toContain('cmd:halle');
+    const m = handballOverview().teams[0].matches[0];
+    process.env.SITE_ENABLED = 'false';
+    try { expect(JSON.stringify(bot.ankuendigungTastatur(TEAM, m))).not.toContain('Live-Seite'); } finally { delete process.env.SITE_ENABLED; }
+    // Ohne Koordinaten nennt /halle die Anschrift.
     dbRef.update(schemaRef.handball_team_match).set({ venue_lat: null, venue_lon: null }).run();
     await bot.handleHandballUpdate(update('/halle'), mitOrt);
-    expect(orte).toHaveLength(2);
+    expect(orte).toHaveLength(1);
     expect(gesendet[gesendet.length - 1].text).toContain('📍 Sporthalle Heimerzheim, Schulstrasse 1');
   });
 
