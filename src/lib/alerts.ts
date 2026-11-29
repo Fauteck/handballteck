@@ -8,7 +8,7 @@
  * derselbe Text ein zweites Mal wird verschluckt, ein anderer Text (neue
  * Ursache) geht raus, und `entwarnung` schließt den Fall — beim nächsten
  * Fehler kommt die Meldung wieder. Ohne Bot-Token oder Admin-Chat bleibt es
- * beim Log; der Fehler steht ohnehin in `/api/health` und in `/status`.
+ * beim Log; der Fehler steht ohnehin auf der Einstellungsseite und in `/status`.
  */
 import { adminChatIds, botToken } from '../config';
 import { sendMessage, escapeHtml } from './telegramClient';

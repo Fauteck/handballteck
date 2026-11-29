@@ -1,9 +1,9 @@
 # CLAUDE.md — Handballteck
 
 Handballteck follows one club's handball teams from handball.net: public microsite,
-Telegram bot, browser push, calendar subscription, RSS feed, and a token-protected
-API for the Todoteck cockpit. It was carved out of
-[Todoteck](https://github.com/Fauteck/todo) on 2026-09-28.
+Telegram bot, browser push, calendar subscription and RSS feed. It was carved out of
+[Todoteck](https://github.com/Fauteck/todo) on 2026-09-28; since 2026-11-29 there is
+no interface to Todoteck any more (the former `/api/*` is gone).
 
 ## Where knowledge lives
 
@@ -34,15 +34,12 @@ decisions go to the wiki.
   A new variable goes into `.env.example` with its default in the same change; if it
   can be edited on the page it also goes into `src/lib/settingsRegistry.ts` (the guard
   test `settings.test.ts` keeps registry, `.env.example` and README together). Secrets
-  (`TELEGRAM_BOT_TOKEN`, `API_TOKEN`, `VAPID_*`) and what is needed before the database
+  (`TELEGRAM_BOT_TOKEN`, `VAPID_*`) and what is needed before the database
   opens (`PORT`, `DATA_DIR`, `DATABASE_PATH`, `TRUST_PROXY`, `PUBLIC_URL`, …) stay
   environment only.
 - **No secrets in the repo.** Tokens come from `.env`, which is never committed.
 - **Schema changes only via a new file in `drizzle/`** (`NNNN_name.sql`, idempotent:
   `CREATE TABLE IF NOT EXISTS`, guarded `ALTER`). The runner applies each file once.
-- **`/api/*` is a contract** with Todoteck (`apps/api/src/lib/handballService.ts`,
-  `apps/web/src/hooks/useHandball.ts` there). Change its shape in both repos together,
-  and keep old fields until Todoteck no longer reads them.
 - **Images only by manual dispatch** of `.github/workflows/publish.yml`. Never add an
   automatic trigger; new checks go as steps into its `quality` job, not into a second
   workflow. The tag follows the branch: a feature branch builds `:dev` (test instance on

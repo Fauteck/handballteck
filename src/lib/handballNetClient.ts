@@ -121,7 +121,7 @@ async function fetchClientToken(force = false): Promise<string> {
   return token;
 }
 
-/** Zähler seit dem Start — für `/healthz` und `/api/health`: Wie viele Abrufe, wie viele gescheitert, wann zuletzt einer gelang. */
+/** Zähler seit dem Start — für `/healthz` und die Einstellungsseite: Wie viele Abrufe, wie viele gescheitert, wann zuletzt einer gelang. */
 const zaehler = { requests: 0, failures: 0, lastOkAt: null as string | null };
 
 export function getHandballNetStats(): { requests: number; failures: number; last_ok_at: string | null } {
@@ -841,54 +841,6 @@ export function liveStandAus(events: RawEvent[]): HandballLiveState & { unbekann
 export async function fetchMatchLive(matchId: string): Promise<HandballLiveState & { unbekannt: string[] }> {
   const body = await hnFetch<{ data?: RawEvent[] }>(`/api/new/matches/${encodeURIComponent(matchId)}/events`);
   return liveStandAus(body.data ?? []);
-}
-
-/**
- * Den Spielbericht der Quelle (`chronicle`, HTML mit h1/h2/p) in Telegram-
- * taugliche Absätze bringen: Zwischenüberschriften als „## …", Absätze durch
- * Leerzeilen getrennt, alle anderen Tags weg, Entities aufgelöst. Die h1
- * („Spielbericht: A vs. B") entfällt — der Bot setzt seine eigene Kopfzeile.
- */
-export function chronicleToText(html: string): string {
-  const entity = (t: string) => t
-    .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)));
-  const bloecke: string[] = [];
-  const re = /<(h1|h2|h3|p|li)[^>]*>([\s\S]*?)<\/\1>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(html)) !== null) {
-    const tag = m[1].toLowerCase();
-    const inhalt = entity(m[2].replace(/<[^>]+>/g, '')).replace(/\s+/g, ' ').trim();
-    if (!inhalt) continue;
-    if (tag === 'h1') continue;
-    // Zwischenüberschriften als „## …" — gespeichert als Text, der Bot setzt sie fett.
-    bloecke.push(tag === 'h2' || tag === 'h3' ? `## ${inhalt}` : inhalt);
-  }
-  if (bloecke.length === 0) {
-    const nackt = entity(html.replace(/<[^>]+>/g, ' ')).replace(/\s+/g, ' ').trim();
-    return nackt;
-  }
-  return bloecke.join('\n\n');
-}
-
-interface RawAdditionalInfo { chronicle?: string | null }
-
-/**
- * Der Spielbericht — ein von der Quelle geschriebener Text in ganzen Sätzen
- * (`additional-info[].chronicle`). Er erscheint irgendwann nach dem Abpfiff;
- * wann genau, sagt die Seite nicht (am 26.09.2026 stand er zwei Stunden
- * danach). Fehlt er noch, kommt null — kein Fehlschlag.
- */
-export async function fetchMatchReport(matchId: string): Promise<string | null> {
-  const body = await hnFetch<{ data?: RawAdditionalInfo[] | RawAdditionalInfo | null }>(
-    `/api/new/matches/${encodeURIComponent(matchId)}/additional-info`,
-  );
-  const eintraege = Array.isArray(body.data) ? body.data : body.data ? [body.data] : [];
-  const html = eintraege.map(e => (typeof e?.chronicle === 'string' ? e.chronicle.trim() : '')).find(Boolean);
-  if (!html) return null;
-  const text = chronicleToText(html);
-  return text.length > 0 ? text : null;
 }
 
 export interface HandballRosterEntry {

@@ -43,6 +43,5 @@
 ## Repo-spezifisch
 
 - [ ] `npm run typecheck` und `npm test` grün
-- [ ] `/api/*`-Vertrag unverändert oder Todoteck im selben Zug angepasst (alte Felder bleiben)
 - [ ] Neue Migration als `drizzle/NNNN_name.sql`, idempotent
 - [ ] Öffentliche Route: Rate-Limit und Begründung vorhanden, kein Inline-JavaScript (CSP)

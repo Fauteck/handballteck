@@ -22,7 +22,7 @@ import {
   fetchStandingsWithHistory,
   klassifiziereHandballFehler,
   __resetHandballTokenForTests, __resetHandballNetStatsForTests, getHandballNetStats,
-  halbzeitAus, chronicleToText, fetchMatchReport, torfolgeAus, ereignisArt, liveStandAus,
+  halbzeitAus, torfolgeAus, ereignisArt, liveStandAus,
 } from '../lib/handballNetClient';
 
 const ORIGINAL_FETCH = global.fetch;
@@ -295,7 +295,7 @@ describe('Tabelle', () => {
   });
 });
 
-describe('Torfolge und Spielbericht', () => {
+describe('Torfolge', () => {
   const tor = (block: string, local: number, visitor: number, name = 'Tor') => ({ block, event_type: { name, is_goal: true }, score: { local, visitor } });
 
   it('liest den Halbzeitstand erst, wenn die zweite Halbzeit begonnen hat', () => {
@@ -345,20 +345,4 @@ describe('Torfolge und Spielbericht', () => {
     expect(stand.unbekannt).toEqual(['Startseite Teil', 'Auszeit']);
   });
 
-  it('macht aus dem HTML-Bericht Absätze mit „## "-Zwischenüberschriften, ohne die h1', () => {
-    const text = chronicleToText('<h1>Spielbericht: A vs. B</h1>\n<h2>Erste Halbzeit</h2>\n<p>Das Spiel begann <b>schnell</b> &amp; laut.</p><p>Zweiter Absatz.</p>');
-    expect(text).toBe('## Erste Halbzeit\n\nDas Spiel begann schnell & laut.\n\nZweiter Absatz.');
-    expect(chronicleToText('nur Text &lt;ohne&gt; Tags')).toBe('nur Text <ohne> Tags');
-  });
-
-  it('holt den Bericht aus additional-info und gibt null, solange keiner da ist', async () => {
-    let chronicle: string | null = null;
-    global.fetch = vi.fn().mockImplementation((url: string) => {
-      if (!String(url).includes('/api/new/')) return Promise.resolve(antwort(SEITE));
-      return Promise.resolve(antwort({ data: [{ chronicle }] }));
-    }) as unknown as typeof fetch;
-    expect(await fetchMatchReport('577132')).toBeNull();
-    chronicle = '<h2>Erste Halbzeit</h2><p>Los.</p>';
-    expect(await fetchMatchReport('577132')).toBe('## Erste Halbzeit\n\nLos.');
-  });
 });

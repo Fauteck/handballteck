@@ -1,8 +1,7 @@
 /**
  * Der HTTP-Server — für Besucher ohne Anmeldung, ohne Sitzungen, ohne Cookies. Drei
- * öffentliche Flächen (Microsite, Telegram-Webhook, Inline-Bilder) und eine
- * mit Token (`/api/*` für das Todoteck-Cockpit), dazu `/healthz` für den
- * Container-Healthcheck.
+ * öffentliche Flächen (Microsite, Telegram-Webhook, Inline-Bilder), dazu
+ * `/healthz` für den Container-Healthcheck.
  *
  * Dazu kommt die Einstellungsseite `/settings` (Konto aus der Umgebung, siehe
  * `routes/settings.ts`) — aus, solange `ADMIN_PASSWORD` fehlt.
@@ -17,7 +16,6 @@ import rateLimit from '@fastify/rate-limit';
 import { trustProxy, version, adminPort, siteFrameAncestors } from './config';
 import { siteRoutes } from './routes/site';
 import { telegramRoutes } from './routes/telegram';
-import { apiRoutes } from './routes/api';
 import { settingsRoutes } from './routes/settings';
 import { ladeEinstellungen } from './lib/settingsStore';
 import { setServiceLogger } from './lib/serviceLogger';
@@ -45,7 +43,7 @@ export function logUrl(url: string): string {
 export const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()';
 
 /** Was sich auch mit `SITE_FRAME_ANCESTORS` nie einbetten lässt: Einstellungsseite, API, Webhook. */
-const NIE_IM_RAHMEN = /^\/(settings|api|telegram)(\/|\?|$)/;
+const NIE_IM_RAHMEN = /^\/(settings|telegram)(\/|\?|$)/;
 
 export async function buildServer(opts: { logger?: boolean | object; onRoute?: (route: RouteOptions) => void; adminOnly?: boolean } = {}): Promise<FastifyInstance> {
   // Die auf der Einstellungsseite gespeicherten Werte gehen der Umgebung vor.
@@ -138,7 +136,7 @@ export async function buildServer(opts: { logger?: boolean | object; onRoute?: (
   fastify.get('/healthz', { logLevel: 'warn', config: { rateLimit: false } }, async (_request, reply) => {
     // `ok` bleibt wahr, solange der Prozess antwortet — ein Ausfall der Quelle ist
     // kein Grund, den Container neu zu starten. Wer ihn überwachen will, liest
-    // `sync` (ohne Fehlertext; der steht nur hinter dem Token in /api/health).
+    // `sync` (ohne Fehlertext; den zeigt nur die Einstellungsseite).
     const snapshot = getBackoffSnapshot('handball', 'team');
     const letzter = snapshot?.lastSuccessAt ?? null;
     return reply.header('Cache-Control', 'no-store').send({
@@ -156,7 +154,6 @@ export async function buildServer(opts: { logger?: boolean | object; onRoute?: (
     return reply.header('Content-Type', 'text/plain; charset=utf-8').send('User-agent: *\nDisallow: /\n');
   });
 
-  await fastify.register(apiRoutes);
   await fastify.register(telegramRoutes);
   // Mit ADMIN_PORT hängt die Einstellungsseite nur am eigenen Anschluss.
   if (adminPort() === null) await fastify.register(settingsRoutes);

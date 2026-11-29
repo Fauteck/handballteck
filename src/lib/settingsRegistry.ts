@@ -214,7 +214,6 @@ export const GRUPPEN: Record<Gruppe, string> = {
  */
 export const STATUS_GEHEIMNISSE: readonly { key: string; label: string; hinweis: string }[] = [
   { key: 'TELEGRAM_BOT_TOKEN', label: 'Bot-Token', hinweis: 'Aus dem BotFather. Bleibt vorerst in der Umgebung; der Wechsel auf die Seite ist vorbereitet.' },
-  { key: 'API_TOKEN', label: 'API-Token', hinweis: 'Für das Todoteck-Cockpit — wird dort und hier gleichzeitig geändert, deshalb nur in der Umgebung.' },
   { key: 'VAPID_PRIVATE_KEY', label: 'Web-Push-Schlüssel (VAPID)', hinweis: 'Ein Wechsel macht alle Browser-Anmeldungen ungültig; nur in der Umgebung.' },
 ];
 

@@ -53,7 +53,7 @@ Push-Nachrichten.
 7. **DNS** beim Anbieter von `woelfe-voreifel.de`: `A`-Eintrag `app` → `217.160.74.3`
    (TTL 300). Ohne ihn bekommt Caddy kein Zertifikat.
 8. **Probelauf mit leerem `data/` und ohne Bot:** In `.env` `SITE_DOMAIN`, `ACME_EMAIL`,
-   `PUBLIC_URL`, `TEAM_IDS` und ein beliebiges `API_TOKEN` setzen, `TELEGRAM_BOT_TOKEN`
+   `PUBLIC_URL` und `TEAM_IDS` setzen, `TELEGRAM_BOT_TOKEN`
    **leer** lassen. Dann:
    ```bash
    docker compose up -d && docker compose logs -f

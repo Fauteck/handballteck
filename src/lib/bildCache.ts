@@ -163,7 +163,7 @@ export function leereBildCache(): void {
   belegt = 0;
 }
 
-/** Nur für Tests und `/api/health`: wie viel der Speicher gerade hält. */
+/** Nur für Tests: wie viel der Speicher gerade hält. */
 export function bildCacheStand(): { bilder: number; bytes: number } {
   return { bilder: eintraege.size, bytes: belegt };
 }

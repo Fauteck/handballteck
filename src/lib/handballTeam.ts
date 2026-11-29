@@ -21,9 +21,7 @@
  *   nicht die Tabelle von gestern zeigt.
  *
  * Die Meldungen an Menschen gehen von hier aus über den Telegram-Bot
- * (lib/handballBot.ts) und die Microsite (lib/handballSitePush.ts); Todoteck
- * liest dieselbe Sicht über `GET /api/overview` und meldet seinen Nutzern
- * selbst. Die Spalten `notified_upcoming`/`notified_result` sind geblieben,
+ * (lib/handballBot.ts) und die Microsite (lib/handballSitePush.ts). Die Spalten `notified_upcoming`/`notified_result` sind geblieben,
  * damit ein Import aus Todoteck eins zu eins geht — gesetzt werden sie hier
  * nicht mehr.
  */
@@ -41,7 +39,6 @@ import {
   fetchStandingsWithHistory,
   fetchRoster,
   fetchLineups,
-  fetchMatchReport,
   fetchMatchEventList,
   fetchMatchLive,
   HANDBALL_LOGO_HOSTS,
@@ -162,10 +159,6 @@ const LOGO_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const LOGOS_JE_LAUF = 10;
 /** Torfolgen beendeter Spiele je Takt — ein Aufruf je Spiel, einmalig (auch eine leere Antwort wird gespeichert). */
 const TORFOLGEN_JE_LAUF = 3;
-/** Spielberichte je Tageslauf und Mannschaft — für Spiele, deren Endstand der Bot nie meldete (kein Bot, Ausfall). */
-const BERICHTE_JE_TAGESLAUF = 3;
-/** Ein Bericht wird nur so lange nachgefragt — was nach 30 Tagen nicht da ist, kommt nicht mehr. */
-const BERICHT_NACHFRAGEN_BIS_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Für die Dienste-Karte: Fehler-Serie und Backoff unter `getBackoffSnapshot('handball', 'team')`. */
 const backoff = new KeyedBackoff(DEFAULT_LOG_THRESHOLD, 'handball');
@@ -623,12 +616,6 @@ export function setzeHalbzeit(teamId: string, matchId: string, home: number, awa
     .where(eq(handball_team_match.id, `${teamId}:${matchId}`)).run();
 }
 
-/** Spielbericht am Spiel ablegen — für `/api` (Todoteck); Bot und Seite zeigen ihn nicht. */
-export function setzeBericht(teamId: string, matchId: string, text: string): void {
-  db.update(handball_team_match).set({ report_text: text })
-    .where(eq(handball_team_match.id, `${teamId}:${matchId}`)).run();
-}
-
 /** Torfolge am Spiel ablegen — `[]` heißt ausdrücklich „geholt, es gibt keine". */
 export function setzeTorfolge(teamId: string, matchId: string, events: HandballMatchEventItem[]): void {
   db.update(handball_team_match).set({ events_payload: JSON.stringify(events) })
@@ -729,33 +716,6 @@ async function liveStandHolen(teamId: string): Promise<number> {
         .where(eq(handball_team_match.id, r.id)).run();
     } catch (err) {
       serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Zwischenstand für Spiel ${r.match_id} nicht abrufbar`);
-    }
-  }
-  return fetched;
-}
-
-/**
- * Spielberichte nachholen, einmal je Tageslauf: Der Bot holt den Bericht nur
- * zu Spielen, deren Endstand er selbst gemeldet hat (§5) — ohne Bot oder
- * nach einem Ausfall bliebe die Microsite ohne. Nur Spiele der letzten 30
- * Tage, höchstens drei je Lauf; ein Spiel ohne Bericht bei der Quelle kostet
- * damit einen Aufruf am Tag, dreißig Tage lang, dann Ruhe.
- */
-async function berichteNachholen(teamId: string, now = Date.now()): Promise<number> {
-  const offen = db.select().from(handball_team_match)
-    .where(and(eq(handball_team_match.team_id, teamId), eq(handball_team_match.status, 'finished'))).all()
-    .filter(r => !r.report_text && now - Date.parse(r.starts_at) < BERICHT_NACHFRAGEN_BIS_MS && now - Date.parse(r.starts_at) > 75 * 60 * 1000)
-    .sort((a, b) => b.starts_at.localeCompare(a.starts_at))
-    .slice(0, BERICHTE_JE_TAGESLAUF);
-  let fetched = 0;
-  for (const r of offen) {
-    try {
-      const text = await fetchMatchReport(r.match_id);
-      fetched++;
-      if (text) setzeBericht(teamId, r.match_id, text);
-    } catch (err) {
-      fetched++;
-      serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Spielbericht für Spiel ${r.match_id} nicht abrufbar`);
     }
   }
   return fetched;
@@ -1227,7 +1187,7 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
   if (teams.length === 0) return { status: 'not_configured', teams: 0, fetched: 0 };
   // PRF-2-006: Nach einem 403 (30 min) oder Ausfall (10 min) fragt der Takt handball.net nicht
   // erneut — vorher wiederholte jeder Takt den Abruf, im Live-Fenster jede Minute. Ein Lauf von
-  // Hand (`force`: /api/sync, Knopf der Einstellungsseite) geht trotzdem raus. Gemeldet wird der Fehler des
+  // Hand (`force`: Knopf der Einstellungsseite) geht trotzdem raus. Gemeldet wird der Fehler des
   // letzten Laufs; die Form der Antwort bleibt (Vertrag mit Todoteck).
   const wartezeit = force ? 0 : backoff.remainingBackoffMs(BACKOFF_KEY);
   if (wartezeit > 0) {
@@ -1272,7 +1232,6 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
         fetched += await tabellenHolen(teamId, tabellenSchon);
         fetched += await kaderHolen(teamId, saison.id);
         fetched += await gegnerSpielplanHolen(teamId, saison.id, gegnerSchon);
-        fetched += await berichteNachholen(teamId, jetzt);
       }
     }
 

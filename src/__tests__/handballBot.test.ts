@@ -1569,7 +1569,6 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
     await bot.handleHandballUpdate(update('/status', 4711), deps);
     expect(gesendet[0].text).toContain('bei Telegram: zeigt auf dev.example');
     expect(gesendet[0].text).toContain('Inline-Modus: an');
-    expect(bot.getHandballBotHealth().error).toContain('zeigt auf dev.example');
   });
 
   it('pflegt Beschreibung und Kurzbeschreibung aus dem Stand — nur bei Änderung, abschaltbar', async () => {
