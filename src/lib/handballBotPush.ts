@@ -1,17 +1,17 @@
 /**
  * Die Meldungen des Bots von sich aus: Ankündigung, Aufstellung, Halbzeit,
- * Endstand, Bericht, Verlegung und Saisonbilanz — je Lauf des Takts einmal
+ * Endstand, Verlegung und Saisonbilanz — je Lauf des Takts einmal
  * geprüft und an die Abonnenten verteilt. Aus `handballBot.ts` gelöst
  * (ARC-3-001); Zustellung und Protokoll bleiben dort, weil auch `/rundruf`
  * sie braucht.
  */
 
 import { type HandballBotDeps, DEFAULT_DEPS, protokollAufraeumen, rundsenden, fuerTeam, ALLE, ankuendigungFaelligAb, protokolliere, zustellungGescheitert, NUR_ALLES, halbzeitTastatur, KONFETTI_EFFECT_ID, rundsendenBild, anAlle, mitEffekt, merke as merkeInDb, merkerLaden } from './handballBot';
-import { isHandballBotEnabled, listSubscribers, CHANGE_MAX_AGE_MS, verfolgt, GRUSS_ABSTAND_ZUR_ANKUENDIGUNG_MS, LINEUP_FROM_MS, LINEUP_UNTIL_MS, HALFTIME_FROM_MS, HALFTIME_UNTIL_MS, RATED_MAX_AGE_MS, RESULT_MAX_AGE_MS, REPORT_UNTIL_MS, REPORT_FROM_MS } from './handballBotBasis';
+import { isHandballBotEnabled, listSubscribers, CHANGE_MAX_AGE_MS, verfolgt, GRUSS_ABSTAND_ZUR_ANKUENDIGUNG_MS, LINEUP_FROM_MS, LINEUP_UNTIL_MS, HALFTIME_FROM_MS, HALFTIME_UNTIL_MS, RATED_MAX_AGE_MS, RESULT_MAX_AGE_MS } from './handballBotBasis';
 import { handballOverview, aktuellesSpiel } from './handballSicht';
-import { changesFor, opponentFormFor, merkeAnwurfSchaetzung, setzeHalbzeit, playerStats, storeLineup, setzeBericht, saisonVorbei } from './handballTeam';
-import { textAenderung, routenTastatur, gegnerId, textAnkuendigung, ankuendigungTastatur, halleAlsOrt, spieltagsGrussFaellig, textSpieltag, eigeneSeite, textAufstellung, textHalbzeit, textEndstand, endstandTastatur, namenAus, tabellenBewegung, textBericht, berichtTastatur, textSaison } from './handballBotTexts';
-import { type HandballMatch, fetchTeamMatches, fetchLineups, fetchMatchEvents, type HandballLineupSide, fetchMatchReport } from './handballNetClient';
+import { changesFor, opponentFormFor, merkeAnwurfSchaetzung, setzeHalbzeit, playerStats, storeLineup, saisonVorbei } from './handballTeam';
+import { textAenderung, routenTastatur, gegnerId, textAnkuendigung, ankuendigungTastatur, spielTastatur, spieltagsGrussFaellig, textSpieltag, eigeneSeite, textAufstellung, textHalbzeit, textEndstand, endstandTastatur, namenAus, tabellenBewegung, textSaison } from './handballBotTexts';
+import { type HandballMatch, fetchTeamMatches, fetchLineups, fetchMatchEvents, type HandballLineupSide } from './handballNetClient';
 import { serviceLog } from './serviceLogger';
 import { type EndstandKarteExtras, endstandBild, endstandAnimation, bildSaison } from './handballBotImages';
 import { svgAlsPng } from './bildCache';
@@ -19,7 +19,7 @@ import { svgAlsPng } from './bildCache';
 export interface HandballBotPushResult {
   messages: number;
   recipients: number;
-  /** Aufrufe nach handball.net aus dem Bot heraus: Aufstellung, Torfolge, Spielbericht, Gegner-Spielplan. */
+  /** Aufrufe nach handball.net aus dem Bot heraus: Aufstellung, Torfolge, Gegner-Spielplan. */
   fetches: number;
 }
 
@@ -91,21 +91,13 @@ export async function pushHandballBot(now = new Date(), deps: HandballBotDeps = 
           }
           merke(key);
           try {
-            await deps.send(abo.chatId, text, ankuendigungTastatur(m));
+            await deps.send(abo.chatId, text, ankuendigungTastatur(team.team_id, m));
             n++;
             protokolliere(abo.chatId, 'ankuendigung', true);
           } catch (err) {
             protokolliere(abo.chatId, 'ankuendigung', false, err);
             zustellungGescheitert(abo.chatId, err);
             continue;
-          }
-          // Direkt darunter die Halle als Ort — still, weil die Ankündigung
-          // schon geklingelt hat. Nach bestem Bemühen: Die Ankündigung steht.
-          const ort = halleAlsOrt(m);
-          if (ort && deps.sendVenue) {
-            try { await deps.sendVenue(abo.chatId, ort); } catch (err) {
-              serviceLog.warn({ chat: abo.chatId, err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Halle als Ort nicht zustellbar');
-            }
           }
         }
         if (n > 0) { out.messages++; out.recipients += n; }
@@ -126,7 +118,7 @@ export async function pushHandballBot(now = new Date(), deps: HandballBotDeps = 
           if (ankuendigungAb !== null && ankuendigungAb - jetzt < GRUSS_ABSTAND_ZUR_ANKUENDIGUNG_MS) continue;
           merke(key);
           try {
-            await deps.send(abo.chatId, text, routenTastatur(m));
+            await deps.send(abo.chatId, text, spielTastatur(team.team_id, m));
             n++;
             protokolliere(abo.chatId, 'ankuendigung', true);
           } catch (err) {
@@ -236,31 +228,7 @@ export async function pushHandballBot(now = new Date(), deps: HandballBotDeps = 
             try { await deps.react(z.chatId, z.messageId, '🏆'); } catch { /* Telegram kennt das Emoji nicht oder der Chat erlaubt keine Reaktionen */ }
           }
         }
-        // Der Spielbericht folgt nur auf einen Endstand, der wirklich rausging.
         merke(schluessel('result-sent'));
-      }
-
-      // --- Spielbericht ---
-      // Nur nach einem gemeldeten Endstand, im Fenster; der Text der Quelle
-      // kommt irgendwann nach dem Abpfiff, und `/bericht` liest ihn danach aus
-      // der Datenbank.
-      if (m.status === 'finished' && schonGeschickt(schluessel('result-sent')) && !schonGeschickt(schluessel('report'))) {
-        if (jetzt - start > REPORT_UNTIL_MS) {
-          merke(schluessel('report'));
-        } else if (jetzt - start >= REPORT_FROM_MS) {
-          try {
-            const text = m.report_text ?? await fetchMatchReport(m.match_id);
-            if (!m.report_text) out.fetches++;
-            if (text) {
-              merke(schluessel('report'));
-              setzeBericht(team.team_id, m.match_id, text);
-              const n = await rundsenden(textBericht(team, { ...m, report_text: text }, 'kurz'), deps, berichtTastatur(m, true), fuerTeam(team.team_id, ALLE), 'bericht');
-              out.messages++; out.recipients += n;
-            }
-          } catch (err) {
-            serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Spielbericht nicht abrufbar');
-          }
-        }
       }
     }
 

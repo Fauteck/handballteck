@@ -17,7 +17,7 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import qrcode from 'qrcode-generator';
-import { adminUser, adminPassword, adminPort, publicUrl, siteUrl, sitePreviewToken, botToken, apiToken, configOverride, teamIds } from '../config';
+import { adminUser, adminPassword, adminPort, publicUrl, siteUrl, sitePreviewToken, botToken, configOverride, teamIds } from '../config';
 import { EINSTELLUNGEN, GRUPPEN, STATUS_GEHEIMNISSE, findeEinstellung } from '../lib/settingsRegistry';
 import { speichere, protokoll, protokollAnzahl, alsEnvBlock, quelleVon, wirksamerText, syncJetzt, type Aenderung } from '../lib/settingsStore';
 import { settingsHtml, SETTINGS_JS, SETTINGS_SW } from '../lib/settingsPage';
@@ -291,7 +291,6 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
       }),
       geheimnisse: STATUS_GEHEIMNISSE.map(g => {
         const herkunft = g.key === 'TELEGRAM_BOT_TOKEN' ? (botToken() !== null ? 'aus der Umgebung' : null)
-          : g.key === 'API_TOKEN' ? (apiToken() !== null ? 'aus der Umgebung' : null)
           : vapidHerkunft();
         return { key: g.key, label: g.label, hinweis: g.hinweis, gesetzt: herkunft !== null, herkunft };
       }),

@@ -3,11 +3,11 @@
  *
  * Der Takt ist ein einfacher Zeitgeber statt Todotecks Sync-Kern: ein Job,
  * keine Laufhistorie in einer Tabelle — was der Lauf tat, steht im Log und
- * in `/api/health`. Ein Lauf, der noch läuft, wird nicht überholt.
+ * auf der Einstellungsseite. Ein Lauf, der noch läuft, wird nicht überholt.
  */
 import { runMigrations } from './db/migrate';
 import { buildServer } from './server';
-import { port, teamIds, publicUrl, importTodoteckDb, apiToken, adminPort, adminPassword, ADMIN_PASSWORD_MIN } from './config';
+import { port, teamIds, publicUrl, importTodoteckDb, adminPort, adminPassword, ADMIN_PASSWORD_MIN } from './config';
 import { beiAenderung, setzeSyncAktion } from './lib/settingsStore';
 import { importTodoteck } from './import/todoteck';
 import { syncHandballTeams, naechsterAbstandMs } from './lib/handballTeam';
@@ -76,9 +76,6 @@ async function main(): Promise<void> {
       fastify.log.error({ err: err instanceof Error ? err.message : String(err) }, 'Übernahme aus Todoteck gescheitert');
     }
   }
-  // SEC-3-003: Der Token ist das einzige Schloss vor /api/* — ein kurzer lässt sich durchprobieren.
-  const token = apiToken();
-  if (token && token.length < 32) fastify.log.warn(`API_TOKEN hat nur ${token.length} Zeichen — mindestens 32 nehmen (openssl rand -hex 32).`);
   // Einstellungsseite: ein Lauf auf Knopfdruck, und nach Änderungen an Mannschaften oder Quellen sofort.
   setzeSyncAktion(() => einTakt(true));
   beiAenderung(keys => {

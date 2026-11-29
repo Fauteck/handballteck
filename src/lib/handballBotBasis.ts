@@ -37,14 +37,6 @@ export const RATED_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
  */
 export const HALFTIME_FROM_MS = 27 * 60 * 1000;
 export const HALFTIME_UNTIL_MS = 60 * 60 * 1000;
-/**
- * Fenster für den Spielbericht: Die Quelle schreibt ihn irgendwann nach dem
- * Abpfiff (am 26.09.2026 stand er zwei Stunden nach Anwurf). Gesehen wird ab
- * 75 Minuten nach Anwurf je Takt, bis acht Stunden danach — höchstens 27
- * Blicke für ein Spiel am Samstagnachmittag.
- */
-export const REPORT_FROM_MS = 75 * 60 * 1000;
-export const REPORT_UNTIL_MS = 8 * 60 * 60 * 1000;
 /** Eine Verlegung, die der Abruf vor mehr als einem Tag gesehen hat, wird nur gemerkt (erster Lauf mit Abonnenten). */
 export const CHANGE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** So viel Abstand muss zwischen Spieltagsgruß und Ankündigung liegen, sonst entfällt der Gruß. */
@@ -60,7 +52,6 @@ const BOT_COMMANDS: BotCommand[] = [
   { command: 'saison', description: 'Die Saisonbilanz mit Tabellenplatz-Verlauf' },
   { command: 'saisonkarte', description: 'Die Saisonbilanz als Karte' },
   { command: 'rekorde', description: 'Die Rekorde der Saison' },
-  { command: 'bericht', description: 'Der Spielbericht zum letzten Spiel' },
   { command: 'live', description: 'Zwischenstand, wenn ein Spiel läuft' },
   { command: 'kalender', description: 'Alle Spiele als Kalenderdatei' },
   { command: 'halle', description: 'Die Halle des nächsten Spiels als Ort' },
@@ -485,69 +476,6 @@ export function handballWebhookBefund(now = Date.now()): HandballWebhookBefund {
   if (info.pending_update_count > WEBHOOK_STAU) warnungen.push(`${info.pending_update_count} Updates warten bei Telegram`);
   const gelb = warnungen.length > 0 ? warnungen.join(' · ') : null;
   return { rot: null, gelb, zeile: gelb ? `stimmt, aber: ${gelb}` : 'stimmt' };
-}
-
-export interface HandballBotHealth {
-  configured: boolean;
-  /** Rot: Webhook fehlt oder alle Zustellungen der letzten 24 Stunden scheiterten. */
-  error: string | null;
-  /** Gelb: mehr als 10 % der Zustellungen der letzten 7 Tage gescheitert — die Zahl der gescheiterten. */
-  failed7d: number;
-  delivered7d: number;
-  /** Jüngste gelungene Zustellung. */
-  lastOk: string | null;
-  detail: string | null;
-}
-
-/** Ab diesem Anteil gescheiterter Zustellungen in sieben Tagen ist der Bot gelb. */
-const BOT_WARN_ANTEIL = 0.1;
-
-/**
- * Die Dienste-Zeile des Bots (`handball_bot` in `GET /sync/health`):
- * - nicht eingerichtet ohne Token;
- * - rot, wenn der Webhook für diese Instanz nicht registriert ist oder die
- *   letzte Registrierung scheiterte, oder wenn **jede** Zustellung der
- *   letzten 24 Stunden scheiterte (mindestens eine);
- * - gelb, wenn in sieben Tagen mehr als 10 % der Zustellungen scheiterten;
- * - seit 27.09.2026 dazu, was Telegram über den Webhook sagt
- *   (`handballWebhookBefund`): rot, wenn er leer ist oder auf eine andere
- *   Adresse zeigt; gelb bei einem Zustellfehler in 24 Stunden oder einem
- *   Stau — der gelbe Text steht in `detail`;
- * - sonst grün.
- * Liest nur Datenbank und Prozesszustand; die Auskunft von Telegram holt
- * vorher `refreshHandballWebhookInfo` (höchstens alle zehn Minuten).
- */
-export function getHandballBotHealth(now = new Date()): HandballBotHealth {
-  if (!isHandballBotEnabled()) return { configured: false, error: null, failed7d: 0, delivered7d: 0, lastOk: null, detail: null };
-  const tag = 24 * 60 * 60 * 1000;
-  const zeilen = db.select().from(handball_bot_delivery)
-    .where(gte(handball_bot_delivery.sent_at, new Date(now.getTime() - 7 * tag).toISOString())).all();
-  const ok7 = zeilen.filter(z => z.ok === 1).length;
-  const fehl7 = zeilen.length - ok7;
-  const letzte24 = zeilen.filter(z => z.sent_at >= new Date(now.getTime() - tag).toISOString());
-  const lastOk = zeilen.filter(z => z.ok === 1).map(z => z.sent_at).sort().at(-1) ?? null;
-  const state = botRegistrationState();
-  let error: string | null = null;
-  if (!state.registeredHere) {
-    error = 'Webhook nicht für diese Instanz registriert.';
-  } else if (webhookZustand && !webhookZustand.ok) {
-    error = `Webhook-Registrierung gescheitert: ${webhookZustand.error ?? 'unbekannt'}`;
-  } else if (letzte24.length > 0 && letzte24.every(z => z.ok === 0)) {
-    error = `Alle ${letzte24.length} Zustellungen der letzten 24 Stunden gescheitert: ${letzte24.map(z => z.detail).filter(Boolean).at(-1) ?? 'unbekannt'}`;
-  }
-  const befund = state.registeredHere ? handballWebhookBefund(now.getTime()) : null;
-  if (!error && befund?.rot) error = befund.rot;
-  const warn = zeilen.length > 0 && fehl7 / zeilen.length > BOT_WARN_ANTEIL;
-  const gelb = befund?.gelb ?? null;
-  return {
-    configured: true,
-    error,
-    // Die Karte kennt Gelb nur als Zahl ohne Text — der Text steht in `detail`.
-    failed7d: warn ? fehl7 : gelb ? 1 : 0,
-    delivered7d: ok7,
-    lastOk,
-    detail: `${listSubscribers().length} Abonnent(en) · ${ok7} Zustellungen in 7 Tagen${fehl7 ? `, ${fehl7} gescheitert` : ''}${gelb ? ` · Webhook: ${gelb}` : ''}`,
-  };
 }
 
 export function offeneRueckmeldungen() {

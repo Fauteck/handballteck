@@ -4,9 +4,7 @@
  *
  * Geprüft wird, was in Betrieb peinlich würde: dass ohne Team-ID nichts
  * abgerufen wird, dass der Tageslauf einmal holt und danach ruht, und dass
- * eine leere Antwort als Ausfall an den Betreiber gemeldet wird. Die zwei
- * Anlässe für Todoteck-Nutzer (Ankündigung, Endstand) meldet seit dem Umzug
- * Todoteck selbst aus `GET /api/overview` — die Tests dazu liegen dort.
+ * eine leere Antwort als Ausfall an den Betreiber gemeldet wird.
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
@@ -307,7 +305,7 @@ describe('Tageslauf', () => {
     expect(apiAufrufe(f)).toBe(nachErstem);
     // Der Takt plant den nächsten Lauf erst nach dem Backoff.
     expect(mod.naechsterAbstandMs()).toBeGreaterThan(29 * 60 * 1000);
-    // Ein Lauf von Hand (/api/sync) fragt trotzdem.
+    // Ein Lauf von Hand (Knopf der Einstellungsseite) fragt trotzdem.
     await mod.syncHandballTeams(true);
     expect(apiAufrufe(f)).toBeGreaterThan(nachErstem);
   });
@@ -514,7 +512,7 @@ describe('Tabellenstand davor', () => {
   });
 });
 
-describe('Torfolge, Spielbericht und Gegner-Spielplan für die Microsite', () => {
+describe('Torfolge und Gegner-Spielplan für die Microsite', () => {
   const EVENTS = { data: [
     { minute: '02:10', global_minute: 2.2, block: ' 1. Halbzeit', event_type: { id: 1, name: 'Tor', is_goal: true }, score: { local: 1, visitor: 0 } },
     { minute: '05:00', global_minute: 5, block: ' 1. Halbzeit', event_type: { id: 9, name: '2 Minuten', is_goal: false }, score: { local: 1, visitor: 0 } },
@@ -549,34 +547,6 @@ describe('Torfolge, Spielbericht und Gegner-Spielplan für die Microsite', () =>
     expect(f.mock.calls.filter(c => String(c[0]).includes('/events')).length).toBe(0);
   });
 
-  it('holt Spielberichte im Tageslauf nach — nur für Spiele der letzten 30 Tage', async () => {
-    trageTeamEin();
-    const vorGestern = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
-    const vorZweiMonaten = new Date(Date.now() - 60 * 24 * 60 * 60 * 1000).toISOString();
-    dbRef.insert(schemaRef.handball_team_match).values([
-      { id: `${TEAM}:alt`, team_id: TEAM, match_id: 'alt', season_id: 2627, starts_at: vorZweiMonaten, status: 'finished', status_name: 'Finalizado', round: 1, phase_id: 12800,
-        competition_name: 'Kreisoberliga mB', championship_name: 'B-Jugend', home_id: TEAM, home_name: 'HSG Wölfe Voreifel', away_id: '96300', away_name: 'HV Erftstadt',
-        score_home: 30, score_away: 22, lineup_stored_at: vorZweiMonaten, events_payload: '[]', notified_upcoming: true, notified_result: true, updated_at: vorZweiMonaten },
-      { id: `${TEAM}:neu`, team_id: TEAM, match_id: 'neu', season_id: 2627, starts_at: vorGestern, status: 'finished', status_name: 'Finalizado', round: 3, phase_id: 12800,
-        competition_name: 'Kreisoberliga mB', championship_name: 'B-Jugend', home_id: TEAM, home_name: 'HSG Wölfe Voreifel', away_id: '96300', away_name: 'HV Erftstadt',
-        score_home: 30, score_away: 22, lineup_stored_at: vorGestern, events_payload: '[]', notified_upcoming: true, notified_result: true, updated_at: vorZweiMonaten },
-    ] as never).run();
-    const f = quelle([]);
-    f.mockImplementation((url: string) => {
-      const u = String(url);
-      if (!u.includes('/api/new/')) return Promise.resolve(antwort(SEITE));
-      if (u.includes('/seasons')) return Promise.resolve(antwort({ data: [{ id: 2627, name: 'S', is_active: true }] }));
-      if (u.includes('/matches?')) return Promise.resolve(antwort({ data: [spiel()] }));
-      if (u.includes('/standings?')) return Promise.resolve(antwort(TABELLE));
-      if (u.includes('/additional-info')) return Promise.resolve(antwort({ data: [{ chronicle: '<h1>Spielbericht</h1><p>Ein klarer Sieg.</p>' }] }));
-      return Promise.resolve(antwort({ error: 'nope' }, 404));
-    });
-    await mod.syncHandballTeams();
-    const berichte = f.mock.calls.map(c => String(c[0])).filter(u => u.includes('/additional-info'));
-    expect(berichte).toHaveLength(1);
-    expect(berichte[0]).toContain('/matches/neu/');
-    expect(mod.handballOverview().teams[0].matches.find(m => m.match_id === 'neu')?.report_text).toBe('Ein klarer Sieg.');
-  });
 });
 
 describe('Tendenz-Referenz', () => {
@@ -946,15 +916,25 @@ describe('Gruppen, Vereinsname und Live-Stand', () => {
     const davor = f.getMockImplementation()!;
     f.mockImplementation((url: string) => String(url).includes('/events')
       ? Promise.resolve(antwort({ data: [
+        { minute: '00:00', block: ' 1. Halbzeit', event_type: { name: 'Startseite Teil', is_goal: false } },
         { minute: '03:10', block: ' 1. Halbzeit', event_type: { name: 'Tor', is_goal: true }, score: { local: 1, visitor: 0 } },
+        { minute: '05:00', block: ' 1. Halbzeit', event_type: { name: '2 Minuten', is_goal: false }, player: { id: 'p-lieck', number: 25 }, is_home: true },
         { minute: '08:40', block: ' 1. Halbzeit', event_type: { name: 'Tor', is_goal: true }, score: { local: 4, visitor: 3 } },
       ] }))
-      : davor(url));
+      : String(url).includes('/lineups')
+        ? Promise.resolve(antwort({ data: { local: { team: { id: 96254, name: 'HSG WÖLFE VOREIFEL' }, players: [{ player: { id: 'p-lieck' }, number: 25, goals: 3, seven_meter_goals: 1, seven_meter_attempts: 2, two_minutes: 1 }], staff: [] }, visitor: { team: { id: 96300, name: 'HV ERFTSTADT' }, players: [], staff: [] } } }))
+        : davor(url));
     await mod.syncHandballTeams();
     const m = mod.handballOverview().teams[0].next_match!;
     expect(m.is_live).toBe(true);
     expect(m.live).toMatchObject({ home: 4, away: 3, minute: '08:40', block: '1. Halbzeit' });
-    expect(m.live!.items).toHaveLength(2);
+    // Tore und die Zeitstrafe; der Anpfiff zählt nicht. Die Strafe trägt den Stand, der gerade galt.
+    expect(m.live!.items.map(e => [e.kind, e.home, e.away])).toEqual([['tor', 1, 0], ['zeitstrafe', 1, 0], ['tor', 4, 3]]);
+    expect(m.live!.aufstellung).toEqual([{ playerId: 'p-lieck', number: 25, isGoalkeeper: false, goals: 3, sevenMeterGoals: 1, sevenMeterAttempts: 2, twoMinutes: 1 }]);
+    // Die Aufstellung kommt höchstens alle zwei Minuten, der Stand in jedem Takt.
+    await mod.syncHandballTeams();
+    expect(f.mock.calls.filter(c => String(c[0]).includes('/lineups'))).toHaveLength(1);
+    expect(mod.handballOverview().teams[0].next_match!.live!.aufstellung).toHaveLength(1);
   });
 });
 

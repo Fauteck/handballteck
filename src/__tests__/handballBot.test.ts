@@ -564,7 +564,9 @@ describe('Zweite Runde: Halbzeit, Bericht, Verlegung, Route, Steckbrief', () => 
     expect(text).toContain('Hinspiel: 30:22 (A)');
     const kb = gesendet[0].keyboard as { inline_keyboard: Array<Array<{ text: string; url: string }>> };
     expect(kb.inline_keyboard[0][0].url).toContain('google.com/maps/dir/?api=1&destination=50.6464842%2C6.831915');
-    expect(kb.inline_keyboard[0][1].url).toContain('openstreetmap.org');
+    // Neben der Route die Live-Seite der Microsite — kein OpenStreetMap mehr.
+    expect(kb.inline_keyboard[0][1]).toEqual({ text: '⏱ Live-Seite', url: expect.stringMatching(new RegExp(`/${TEAM}/#naechstes$`)) });
+    expect(JSON.stringify(kb)).not.toContain('openstreetmap.org');
     // Ohne Koordinaten: die Anschrift als Ziel.
     const { handballOverview } = await import('../lib/handballSicht');
     const m = { ...handballOverview().teams[0].matches.find(x => x.match_id === 'm1')!, venue_lat: null, venue_lon: null };
@@ -591,61 +593,26 @@ describe('Zweite Runde: Halbzeit, Bericht, Verlegung, Route, Steckbrief', () => 
     expect(dbRef.select().from(schemaRef.handball_team_match).all()[0]).toMatchObject({ halftime_home: 13, halftime_away: 12 });
   });
 
-  it('schickt nach dem Endstand den Spielbericht, hebt ihn auf, und /bericht liest ihn ohne Abruf', async () => {
+  it('schickt nach dem Endstand keinen Spielbericht mehr; /bericht nennt nur den Bogen', async () => {
     abonniere();
-    legeSpiel({ starts_at: new Date(Date.now() - 90 * 60 * 1000).toISOString(), status: 'finished', score_home: 30, score_away: 22, report_url: 'https://handball360.isquad.de/pdf?id=1' });
+    legeSpiel({ starts_at: new Date(Date.now() - 90 * 60 * 1000).toISOString(), status: 'finished', score_home: 30, score_away: 22, report_url: 'https://handball360.isquad.de/pdf?id=1',
+      report_text: 'Einleitung.\n\n## Fazit\n\nVerdient gewonnen.' });
     const f = quelle({
       '/lineups': { data: { local: { team: { id: 96254, name: 'HSG WÖLFE VOREIFEL' }, players: [{ player: { id: 'p-x' }, number: 9, goals: 3 }], staff: [] }, visitor: { team: { id: 96300, name: 'HV ERFTSTADT' }, players: [], staff: [] } } },
-      '/additional-info': { data: [{ chronicle: '<h1>Spielbericht</h1><h2>Erste Halbzeit</h2><p>Früh in Führung &amp; nie abgegeben.</p>' }] },
+      '/additional-info': { data: [{ chronicle: '<h2>Erste Halbzeit</h2><p>Früh in Führung.</p>' }] },
     });
     const { deps, gesendet } = sammler();
     await bot.pushHandballBot(new Date(), deps);
-    expect(gesendet.map(g => g.text.slice(0, 2))).toEqual(['🏁', '📰']);
-    expect(gesendet[1].text).toContain('<b>Spielbericht: HSG Wölfe Voreifel – HV Erftstadt 30:22</b>');
-    expect(gesendet[1].text).toContain('<b>Erste Halbzeit</b>');
-    expect(gesendet[1].text).toContain('Früh in Führung &amp; nie abgegeben.');
-    expect(gesendet[1].text).toContain('Spielberichtsbogen (PDF)');
-    // Die Aufstellung ist aufgehoben.
-    expect(dbRef.select().from(schemaRef.handball_match_player).all()).toHaveLength(1);
-    const aufrufe = f.mock.calls.length;
-    await bot.handleHandballUpdate(update('/bericht'), deps);
-    expect(gesendet[2].text).toContain('Erste Halbzeit');
-    expect(f.mock.calls.length).toBe(aufrufe);
-    // Ein zweiter Takt schickt nichts erneut.
     await bot.pushHandballBot(new Date(), deps);
-    expect(gesendet).toHaveLength(3);
-  });
-
-  it('glättet im Bericht die Titelschreibung der Quelle mit den Namen aus der Datenbank', () => {
-    const team = { team_id: TEAM, name: 'HSG Wölfe Voreifel', label: 'B-Jugend', championship_name: 'B-Jugend', group: null, next_match: null, last_match: null, matches: [], standings: [] };
-    const m = {
-      match_id: 'm1', season_id: 2627, starts_at: new Date().toISOString(), status: 'finished', status_name: '', is_live: false, live: null, round: 3, competition_name: 'Kreisoberliga mB',
-      home_id: '96301', home_name: 'TV Palmersheim II', away_id: TEAM, away_name: 'HSG Wölfe Voreifel', is_home: false, score_home: 22, score_away: 30, won: true, rated: false,
-      halftime_home: null, halftime_away: null, venue_name: 'Peter-Weber-Halle Kuchenheim', venue_address: null, venue_lat: null, venue_lon: null, report_url: null,
-      report_text: 'Am 26. September trafen sich in der Peter-weber-halle Kuchenheim die Mannschaften von Tv Palmersheim Ii und Hsg Wölfe Voreifel im Rahmen der B-jugend - Kreisoberliga Mb.', events: null, url: 'u',
-    };
-    const t = bot.textBericht(team, m);
-    expect(t).toContain('in der Peter-Weber-Halle Kuchenheim die Mannschaften von TV Palmersheim II und HSG Wölfe Voreifel im Rahmen der B-Jugend - Kreisoberliga mB.');
-  });
-
-  it('/bericht holt einen fehlenden Bericht einmal selbst und hebt ihn auf; ohne Bericht der Bogen', async () => {
-    abonniere();
-    legeSpiel({ starts_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(), status: 'finished', score_home: 30, score_away: 22, report_url: 'https://handball360.isquad.de/pdf?id=1' });
-    const f = quelle({ '/additional-info': { data: [{ chronicle: null }] } });
-    const { deps, gesendet } = sammler();
+    expect(gesendet.map(g => g.text.slice(0, 2))).toEqual(['🏁']);
+    expect(f.mock.calls.filter(c => String(c[0]).includes('/additional-info'))).toHaveLength(0);
+    // Unter dem Endstand kein Knopf „📰 Bericht“ mehr.
+    expect(JSON.stringify(gesendet[0].keyboard)).not.toContain('cmd:bericht');
+    // Ein alter Knopf aus früheren Nachrichten führt auf den Bogen, nicht auf den Text.
     await bot.handleHandballUpdate(update('/bericht'), deps);
-    expect(gesendet[0].text).toContain('noch keinen Spielbericht');
-    expect(gesendet[0].text).toContain('Spielberichtsbogen (PDF)');
-    expect(f.mock.calls.filter(c => String(c[0]).includes('/additional-info'))).toHaveLength(1);
-
-    quelle({ '/additional-info': { data: [{ chronicle: '<h2>Erste Halbzeit</h2><p>Los.</p>' }] } });
-    await bot.handleHandballUpdate(update('/bericht'), deps);
-    expect(gesendet[1].text).toContain('<b>Erste Halbzeit</b>');
-    // Danach steht er in der Datenbank — der dritte Aufruf holt nichts mehr.
-    const g = quelle({});
-    await bot.handleHandballUpdate(update('/bericht'), deps);
-    expect(gesendet[2].text).toContain('<b>Erste Halbzeit</b>');
-    expect(g.mock.calls.filter(c => String(c[0]).includes('/additional-info'))).toHaveLength(0);
+    expect(gesendet[1].text).toContain('Den Spielbericht gibt es hier nicht mehr.');
+    expect(gesendet[1].text).toContain('Spielberichtsbogen (PDF)');
+    expect(gesendet[1].text).not.toContain('Verdient gewonnen');
   });
 
   it('meldet Verlegung, Verschiebung und Absage — alte Zeilen nur gemerkt', async () => {
@@ -832,7 +799,8 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
     expect(reaktionen[0]).toMatchObject({ emoji: '🏆', messageId: 101 });
     // Der Endstand trägt Knöpfe: Tabelle, Bericht, Spielseite.
     const kb = endstaende[0].keyboard as { inline_keyboard: Array<Array<{ text: string }>> };
-    expect(kb.inline_keyboard.flat().map(b => b.text)).toEqual(expect.arrayContaining(['📊 Tabelle', '📰 Bericht', 'Spielseite']));
+    expect(kb.inline_keyboard.flat().map(b => b.text)).toEqual(expect.arrayContaining(['📊 Tabelle', '🥇 Torjäger', 'Spielseite']));
+    expect(kb.inline_keyboard.flat().map(b => b.text)).not.toContain('📰 Bericht');
   });
 
   it('nennt im Endstand Spieler des Spiels, erstes Saisontor und die Tabellenbewegung', async () => {
@@ -1130,23 +1098,6 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
 });
 
 describe('Befunde vom ersten Abend', () => {
-  it('kürzt den Bericht auf das Fazit mit Knopf, /bericht voll bringt alles', async () => {
-    abonniere();
-    legeSpiel({ starts_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(), status: 'finished', score_home: 30, score_away: 22,
-      report_text: 'Einleitung.\n\n## Erste Halbzeit\n\nViel los.\n\n## Fazit\n\nVerdient gewonnen.' });
-    const { deps, gesendet } = sammler();
-    await bot.handleHandballUpdate(update('/bericht'), deps);
-    expect(gesendet[0].text).toContain('<b>Fazit</b>');
-    expect(gesendet[0].text).toContain('Verdient gewonnen.');
-    expect(gesendet[0].text).not.toContain('Viel los');
-    expect(gesendet[0].text).toContain('Gekürzt');
-    const kb = gesendet[0].keyboard as { inline_keyboard: Array<Array<{ callback_data?: string }>> };
-    expect(kb.inline_keyboard[0][0].callback_data).toBe('cmd:bericht:voll');
-    await bot.handleHandballUpdate(update('/bericht voll'), deps);
-    expect(gesendet[1].text).toContain('Viel los');
-    expect(gesendet[1].text).not.toContain('Gekürzt');
-  });
-
   it('nimmt für Spieler ohne Kader-Nummer die zuletzt getragene und markiert Torhüter', async () => {
     abonniere();
     legeKader();
@@ -1488,7 +1439,7 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
     expect(an4712.text).toContain('Zeile 1\nZeile 2');
   });
 
-  it('schickt die Halle als Ort unter der Ankündigung und hinter dem Knopf „📍 Halle"', async () => {
+  it('schickt unter der Ankündigung keinen Ort und keinen Halle-Knopf mehr — /halle bleibt', async () => {
     abonniere();
     legeSpiel({ starts_at: new Date(Date.now() + 50 * 60 * 1000).toISOString(), venue_lat: 50.6464842, venue_lon: 6.831915 });
     quelle({});
@@ -1497,19 +1448,22 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
     const mitOrt = { ...deps, sendVenue: vi.fn(async (chatId: string, venue: object) => { orte.push({ chatId, venue: venue as Record<string, unknown> }); }) };
     await bot.pushHandballBot(new Date(), mitOrt);
     expect(gesendet).toHaveLength(1);
-    expect(orte).toEqual([{ chatId: '4711', venue: { latitude: 50.6464842, longitude: 6.831915, title: 'Sporthalle Heimerzheim', address: 'Schulstrasse 1, 53913 Swisttal' } }]);
+    expect(orte).toEqual([]);
     const kb = gesendet[0].keyboard as { inline_keyboard: Array<Array<{ text: string; callback_data?: string; url?: string }>> };
     expect(kb.inline_keyboard[0][0].url).toContain('google.com/maps');
-    expect(kb.inline_keyboard.flat().find(b => b.text === '📍 Halle')?.callback_data).toBe('cmd:halle:m1');
-    await bot.handleHandballUpdate({ update_id: 77, callback_query: { id: 'cb', from: { id: 4711 }, data: 'cmd:halle:m1', message: { message_id: 1, chat: { id: 4711, type: 'private' } } } }, mitOrt);
-    expect(orte).toHaveLength(2);
-    // Ohne Koordinaten kein Knopf und kein Ort; /halle nennt dann die Anschrift.
+    expect(kb.inline_keyboard.flat().map(b => b.text)).toEqual(['🗺 Route (Google Maps)', '⏱ Live-Seite', '👥 Kader', '📊 Tabelle', '📈 Saison']);
+    // Der Befehl /halle schickt die Halle weiter als Ort.
+    await bot.handleHandballUpdate(update('/halle'), mitOrt);
+    expect(orte).toEqual([{ chatId: '4711', venue: { latitude: 50.6464842, longitude: 6.831915, title: 'Sporthalle Heimerzheim', address: 'Schulstrasse 1, 53913 Swisttal' } }]);
+    // Ohne Microsite kein Live-Knopf.
     const { handballOverview } = await import('../lib/handballSicht');
-    const m = { ...handballOverview().teams[0].matches[0], venue_lat: null, venue_lon: null };
-    expect(JSON.stringify(bot.ankuendigungTastatur(m))).not.toContain('cmd:halle');
+    const m = handballOverview().teams[0].matches[0];
+    process.env.SITE_ENABLED = 'false';
+    try { expect(JSON.stringify(bot.ankuendigungTastatur(TEAM, m))).not.toContain('Live-Seite'); } finally { delete process.env.SITE_ENABLED; }
+    // Ohne Koordinaten nennt /halle die Anschrift.
     dbRef.update(schemaRef.handball_team_match).set({ venue_lat: null, venue_lon: null }).run();
     await bot.handleHandballUpdate(update('/halle'), mitOrt);
-    expect(orte).toHaveLength(2);
+    expect(orte).toHaveLength(1);
     expect(gesendet[gesendet.length - 1].text).toContain('📍 Sporthalle Heimerzheim, Schulstrasse 1');
   });
 
@@ -1615,7 +1569,6 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
     await bot.handleHandballUpdate(update('/status', 4711), deps);
     expect(gesendet[0].text).toContain('bei Telegram: zeigt auf dev.example');
     expect(gesendet[0].text).toContain('Inline-Modus: an');
-    expect(bot.getHandballBotHealth().error).toContain('zeigt auf dev.example');
   });
 
   it('pflegt Beschreibung und Kurzbeschreibung aus dem Stand — nur bei Änderung, abschaltbar', async () => {

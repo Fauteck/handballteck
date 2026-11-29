@@ -22,7 +22,7 @@ import {
   fetchStandingsWithHistory,
   klassifiziereHandballFehler,
   __resetHandballTokenForTests, __resetHandballNetStatsForTests, getHandballNetStats,
-  halbzeitAus, chronicleToText, fetchMatchReport, torfolgeAus,
+  halbzeitAus, torfolgeAus, ereignisArt, liveStandAus,
 } from '../lib/handballNetClient';
 
 const ORIGINAL_FETCH = global.fetch;
@@ -295,7 +295,7 @@ describe('Tabelle', () => {
   });
 });
 
-describe('Torfolge und Spielbericht', () => {
+describe('Torfolge', () => {
   const tor = (block: string, local: number, visitor: number, name = 'Tor') => ({ block, event_type: { name, is_goal: true }, score: { local, visitor } });
 
   it('liest den Halbzeitstand erst, wenn die zweite Halbzeit begonnen hat', () => {
@@ -318,20 +318,31 @@ describe('Torfolge und Spielbericht', () => {
     expect(liste[1]).toMatchObject({ minute: 28, home: 1, away: 0, goal: false, block: '2. Halbzeit' });
   });
 
-  it('macht aus dem HTML-Bericht Absätze mit „## "-Zwischenüberschriften, ohne die h1', () => {
-    const text = chronicleToText('<h1>Spielbericht: A vs. B</h1>\n<h2>Erste Halbzeit</h2>\n<p>Das Spiel begann <b>schnell</b> &amp; laut.</p><p>Zweiter Absatz.</p>');
-    expect(text).toBe('## Erste Halbzeit\n\nDas Spiel begann schnell & laut.\n\nZweiter Absatz.');
-    expect(chronicleToText('nur Text &lt;ohne&gt; Tags')).toBe('nur Text <ohne> Tags');
+  it('erkennt Zeitstrafen, Verwarnungen und Disqualifikationen am Namen und meldet Unbekanntes', () => {
+    const art = (name: string, is_goal = false) => ereignisArt({ name, is_goal });
+    expect(art('Tor', true)).toBe('tor');
+    expect(art('7m-Tor', true)).toBe('tor');
+    expect(art('2 Minuten')).toBe('zeitstrafe');
+    expect(art('Zeitstrafe')).toBe('zeitstrafe');
+    expect(art('Exclusión 2 min')).toBe('zeitstrafe');
+    expect(art('Verwarnung')).toBe('verwarnung');
+    expect(art('Gelbe Karte')).toBe('verwarnung');
+    expect(art('Amonestación')).toBe('verwarnung');
+    expect(art('Disqualifikation')).toBe('disqualifikation');
+    expect(art('Rote Karte')).toBe('disqualifikation');
+    expect(art('Descalificación')).toBe('disqualifikation');
+    expect(art('Startseite Teil')).toBeNull();
+    expect(art('Auszeit')).toBeNull();
+    const stand = liveStandAus([
+      { minute: '00:00', block: ' 1. Halbzeit', event_type: { name: 'Startseite Teil' } },
+      tor(' 1. Halbzeit', 1, 0),
+      { minute: '04:00', block: ' 1. Halbzeit', event_type: { name: 'Verwarnung' }, player: { id: 'p1', number: 7 }, is_home: false },
+      { minute: '05:00', block: ' 1. Halbzeit', event_type: { name: 'Auszeit' } },
+      tor(' 1. Halbzeit', 1, 1),
+    ]);
+    expect(stand.items.map(e => [e.kind, `${e.home}:${e.away}`, e.goal])).toEqual([['tor', '1:0', true], ['verwarnung', '1:0', false], ['tor', '1:1', true]]);
+    expect(stand.items[1]).toMatchObject({ number: 7, player_id: 'p1', is_home: false });
+    expect(stand.unbekannt).toEqual(['Startseite Teil', 'Auszeit']);
   });
 
-  it('holt den Bericht aus additional-info und gibt null, solange keiner da ist', async () => {
-    let chronicle: string | null = null;
-    global.fetch = vi.fn().mockImplementation((url: string) => {
-      if (!String(url).includes('/api/new/')) return Promise.resolve(antwort(SEITE));
-      return Promise.resolve(antwort({ data: [{ chronicle }] }));
-    }) as unknown as typeof fetch;
-    expect(await fetchMatchReport('577132')).toBeNull();
-    chronicle = '<h2>Erste Halbzeit</h2><p>Los.</p>';
-    expect(await fetchMatchReport('577132')).toBe('## Erste Halbzeit\n\nLos.');
-  });
 });

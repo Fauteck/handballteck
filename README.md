@@ -5,22 +5,21 @@
 Follow the handball teams of one club from [handball.net](https://www.handball.net): a public
 microsite in the club's colours, a Telegram bot, browser push, a calendar subscription
 and an RSS feed — in one container, without an account for anyone who just wants to
-know when the next match is. A small token-protected API feeds the Todoteck cockpit.
+know when the next match is.
 
 This service was carved out of [Todoteck](https://github.com/Fauteck/todo) on
 2026-09-28; Wiki „Handball-Verfolgung (handball.net)“ in the llm-wiki tells the story and the reasoning
-behind every feature (§8 covers the split). Todoteck keeps a cockpit that reads this
-service's `/api/*`.
+behind every feature (§8 covers the split). Since 2026-11-29 there is no interface to
+Todoteck any more.
 
 ## Feature overview
 
 | Feature | What it does |
 |---|---|
-| Fetch | Once per calendar day: season, schedule, standings (with per-matchday history), roster, logos, opponent form. On match day: follow-up from throw-off + 45 min until the final score, then the standings once. Backfill of lineups, logos, event lists and match reports in small batches per tick. |
-| Microsite | `/<team-id>/` — next match with opponent profile, last result, standings with trend arrows, schedule with match timelines, season chart, squad with player names. In matches the club's own teams appear under their label from `/settings` (also as opponent of another own team); bot, its calendar and `/api` keep the club name. Five group boxes at the top (Herren, Damen, Jugend männlich, Jugend weiblich, Kinder) open the teams of the club; title and logo lead to the start page; a button switches the colour scheme (auto → light → dark, remembered per browser). Live countdown (to the second in the last hour), **live mode** (the page refreshes itself every 30 s while a match runs, shows a silent goal toast with vibration and a full goal ticker with the scorer — the name from the squad, otherwise the back number; scores read home:away throughout, the home team on the left; vibration can be switched off and, on the start page, single matches muted, both remembered per browser), a **match page** per played match (`/<team-id>/spiel/<match-id>`: score, half-time, final-score image, timeline, goal sequence, scorers), schedule filter (home/away/upcoming/played) with a jump to the next match, collapsible "Team-Infos nicht verpassen" tiles ("Alle Infos nicht verpassen" on the start page) that remember their state (push bell, Telegram, `webcal://` subscription, RSS feed), goal-scorer progression chart, installable PWA, one app per team named after the team (icons, shortcuts, offline fallback of the last loaded page; an install icon with the browser's install prompt or the iOS steps, `?installieren=1` opens it directly). Style and script are separate routes with a content hash in the URL (cacheable for a year) and an ETag. No inline JavaScript (CSP). |
-| Telegram bot | Match-day morning greeting (from 08:00, at least 4 h before throw-off, for chats that want announcements), announcement (lead time per chat), lineup, half-time, final score as an animated card, match report, postponements, season card; commands `/spiele` `/ergebnisse` `/tabelle` `/kader` `/torjaeger` `/spieler` `/saison` `/rekorde` `/bericht` `/live` `/kalender` `/halle` `/erinnerung` `/modus` `/teams` `/feedback`; inline mode; groups; admin chats with `/status`, `/rundruf`, `/erledigt`. **`/teams`** lets every subscriber pick which teams of the club they follow — messages and commands are filtered accordingly. A new chat starts with no team and is asked first (with more than one team configured); chats from before keep following all. |
+| Fetch | Once per calendar day: season, schedule, standings (with per-matchday history), roster, logos, opponent form. On match day: follow-up from throw-off + 45 min until the final score, then the standings once; while a match runs, the live tick fetches its events every tick and its lineup with player stats at most every 2 min. Backfill of lineups, logos, event lists and match reports in small batches per tick. |
+| Microsite | `/<team-id>/` — next match with opponent profile, last result, standings with trend arrows, schedule with match timelines, season chart, squad with player names. In matches the club's own teams appear under their label from `/settings` (also as opponent of another own team); bot and its calendar keep the club name. Five group boxes at the top (Herren, Damen, Jugend männlich, Jugend weiblich, Kinder) open the teams of the club; title and logo lead to the start page; a button switches the colour scheme (auto → light → dark, remembered per browser). Live countdown (to the second in the last hour), **live mode** (the page refreshes itself every 30 s while a match runs, shows a silent goal toast with vibration and a full ticker with goals and the scorer — the name from the squad, otherwise the back number — plus suspensions, warnings and disqualifications; three tabs without script — Ticker, Aufstellung (the own team with goals, 7 m scored/attempts and 2-minute suspensions) and Spielinfo (throw-off, half-time, competition, venue with route links) — whose choice survives the refresh; handball.net as a text link in the status line; scores read home:away throughout, the home team on the left; vibration can be switched off and, on the start page, single matches muted, both remembered per browser), a **match page** per played match (`/<team-id>/spiel/<match-id>`: score, half-time, final-score image, timeline, goal sequence, scorers), schedule filter (home/away/upcoming/played) with a jump to the next match, collapsible "Team-Infos nicht verpassen" tiles ("Alle Infos nicht verpassen" on the start page) that remember their state (push bell, Telegram, `webcal://` subscription, RSS feed), goal-scorer progression chart, installable PWA, one app per team named after the team (icons, shortcuts, offline fallback of the last loaded page; an install icon with the browser's install prompt or the iOS steps, `?installieren=1` opens it directly). Style and script are separate routes with a content hash in the URL (cacheable for a year) and an ETag. No inline JavaScript (CSP). |
+| Telegram bot | Match-day morning greeting (from 08:00, at least 4 h before throw-off, for chats that want announcements), announcement (lead time per chat), lineup, half-time, final score as an animated card, postponements, season card (no match report since 2026-11-29); commands `/spiele` `/ergebnisse` `/tabelle` `/kader` `/torjaeger` `/spieler` `/saison` `/rekorde` `/live` `/kalender` `/halle` `/erinnerung` `/modus` `/teams` `/feedback`; inline mode; groups; admin chats with `/status`, `/rundruf`, `/erledigt`. **`/teams`** lets every subscriber pick which teams of the club they follow — messages and commands are filtered accordingly. A new chat starts with no team and is asked first (with more than one team configured); chats from before keep following all. |
 | Browser push | Subscriptions per team or, from the start page, for the whole club (home games only, plus a Thursday evening preview „Dieses Wochenende: N Heimspiele“ without venue). The subscriber ticks the topics (announcement with lead time, half-time, final score, changes; preview for the club); the confirmation push names them. One subscription per device. Capped by `SITE_PUSH_MAX`, same events and texts as the bot, dead subscriptions removed on 404/410/403; a win vibrates like a goal celebration. Topics are stored in `handball_site_subscription.topics` (migration 0005); rows without it fall back to the old mode. |
-| Todoteck API | `/api/overview`, `/api/teams/:id/details`, `/api/teams/:id/bild/:art`, `/api/sync`, `/api/health` — Bearer `API_TOKEN`. |
 | Source checks | Concurrent requests for the same path are coalesced, a shared league table is fetched once per run, and the three core responses (season, matches, standings) are shape-checked with zod — a changed format fails loudly (`HandballEmptyError`) instead of producing wrong numbers. `/healthz` reports the state of the fetch (last success, failures, request counters) without error text. |
 | Settings page | `/settings` (one admin account from the environment, optionally on its own port): teams, colours, fetch intervals, Telegram switches, microsite texts and switches, a status view, a change log and an `.env` export. See *Settings page*. |
 | Operator alerts | Fetch failures (auth immediately, transient from the third run) and a suspected time-zone misreading go to the admin chats once per state. |
@@ -34,9 +33,7 @@ service's `/api/*`.
                                              │  .db, WAL)                 │
  Browsers ◀──/<team>/ (HTML, PNG, ICS, RSS)──│  sharp renders SVG → PNG   │
           ◀──Web Push (VAPID)────────────────│  scheduler every 15 min    │
-                                             └──────────┬─────────────────┘
- Todoteck ──Bearer API_TOKEN──▶ /api/* ◀────────────────┘
-   (cockpit, widget, two notification events)
+                                             └────────────────────────────┘
 ```
 
 All state is one SQLite file under `DATA_DIR`. Configuration is the environment plus the settings page `/settings`: what is saved there wins over the environment (see *Settings page*).
@@ -45,7 +42,7 @@ All state is one SQLite file under `DATA_DIR`. Configuration is the environment 
 
 - Node.js 26 (local) or Docker
 - A public `https://` address for the Telegram webhook and the microsite
-- Optional: a bot token from BotFather, and a Todoteck instance that wants the cockpit
+- Optional: a bot token from BotFather
 
 ## Installation / Quick start
 
@@ -116,7 +113,7 @@ Set `TRUST_PROXY` to the addresses (IP or CIDR, comma separated) of the proxies 
   `SITE_ENABLED`, `SITE_PUSH_MAX`, `SITE_URL`, `SITE_OPERATOR`, `SITE_FEEDBACK_MAIL`,
   `SITE_PREVIEW_TOKEN`, `CLUBDESK_URL`, `CLUBDESK_TEAMS`, `SITE_PHOTOS`, `TEAM_GROUPS`, `CLUB_LOGO_TEAMS` (the last four inside the team rows of `TEAM_IDS`, which the page groups by area).
 - **Environment only:** `PUBLIC_URL`, `PORT`, `TRUST_PROXY`, `DATA_DIR`, `DATABASE_PATH`, `SQLITE_JOURNAL_MODE`,
-  `LOG_LEVEL`, `IMPORT_TODOTECK_DB`, `TELEGRAM_BOT_TOKEN`, `API_TOKEN`, `VAPID_*` and the `ADMIN_*` account.
+  `LOG_LEVEL`, `IMPORT_TODOTECK_DB`, `TELEGRAM_BOT_TOKEN`, `VAPID_*` and the `ADMIN_*` account.
   The page only shows whether the secrets are set. The bot token already runs through the same lookup, so
   moving it onto the page later is a registry entry, not a rewrite.
 - **Editing:** changes collect until "Speichern …" (bottom bar, Ctrl/Cmd+S), which first lists every change
@@ -160,13 +157,12 @@ See `.env.example` for every variable with its default. Values saved on the sett
 | `BOT_AUTO_DESCRIPTION` | `true` | Keep the bot's profile texts in sync with standings and next match. |
 | `SITE_ENABLED` | `true` | Serve the microsite. |
 | `SITE_URL` | – | Root under which a proxy serves the pages. |
-| `SITE_FRAME_ANCESTORS` | – (none) | https origins allowed to embed the microsite in an iframe (the club website), comma-separated, e.g. `https://woelfe-voreifel.de,https://www.woelfe-voreifel.de` (with and without `www` are two origins). Set: the CSP carries `frame-ancestors 'self' <origins>` and `X-Frame-Options` is dropped (it knows no list of origins). Empty: `frame-ancestors 'none'` plus `X-Frame-Options: SAMEORIGIN`. For testing only, a single `*` lets any site embed the microsite (`frame-ancestors *`; the service logs a warning at start) — replace it with the club's origins afterwards. A leading wildcard covers all subdomains (`https://*.example.com`). `/settings`, `/api/*` and the Telegram webhook can never be framed. Read at start: restart the container after a change. Append `?kompakt=1` to the embedded URL: the page then drops logo and club name from its header, since the club site shows them already; `&farbe=dunkel` or `&farbe=hell` fixes the colour scheme. The block to paste into the club site, with the script that sizes the frame to its content, is under „Embedding in the club website“ below. Browsers never offer to install a page inside an iframe, so the embedded page shows an install icon that opens the full page in a new tab with `?installieren=1`; a `sandbox` on the iframe needs `allow-popups allow-popups-to-escape-sandbox` for that. The same goes for the bell: browsers block the notification permission prompt inside a foreign iframe, so there the bell opens the full page in a new tab with `?benachrichtigungen=1`, which shows the notification window right away. The club site can link to `<PUBLIC_URL>/?installieren=1` (or a team's `/<team-id>/?installieren=1`) itself: the page opens with the install window (install button in Chrome/Edge/Samsung, „Teilen → Zum Home-Bildschirm“ steps on iPhone and iPad). The installed app always starts in the full view. |
+| `SITE_FRAME_ANCESTORS` | – (none) | https origins allowed to embed the microsite in an iframe (the club website), comma-separated, e.g. `https://woelfe-voreifel.de,https://www.woelfe-voreifel.de` (with and without `www` are two origins). Set: the CSP carries `frame-ancestors 'self' <origins>` and `X-Frame-Options` is dropped (it knows no list of origins). Empty: `frame-ancestors 'none'` plus `X-Frame-Options: SAMEORIGIN`. For testing only, a single `*` lets any site embed the microsite (`frame-ancestors *`; the service logs a warning at start) — replace it with the club's origins afterwards. A leading wildcard covers all subdomains (`https://*.example.com`). `/settings` and the Telegram webhook can never be framed. Read at start: restart the container after a change. Append `?kompakt=1` to the embedded URL: the page then drops logo and club name from its header, since the club site shows them already; `&farbe=dunkel` or `&farbe=hell` fixes the colour scheme. The block to paste into the club site, with the script that sizes the frame to its content, is under „Embedding in the club website“ below. Browsers never offer to install a page inside an iframe, so the embedded page shows an install icon that opens the full page in a new tab with `?installieren=1`; a `sandbox` on the iframe needs `allow-popups allow-popups-to-escape-sandbox` for that. The same goes for the bell: browsers block the notification permission prompt inside a foreign iframe, so there the bell opens the full page in a new tab with `?benachrichtigungen=1`, which shows the notification window right away. The club site can link to `<PUBLIC_URL>/?installieren=1` (or a team's `/<team-id>/?installieren=1`) itself: the page opens with the install window (install button in Chrome/Edge/Samsung, „Teilen → Zum Home-Bildschirm“ steps on iPhone and iPad). The installed app always starts in the full view. |
 | `SITE_OPERATOR` / `SITE_FEEDBACK_MAIL` | – | Footer of the microsite. |
 | `SITE_PREVIEW_TOKEN` | – (off) | Secret (≥ 32 chars) for `/<team>/?vorab=<token>`: the page then also shows what is not public yet (ClubDesk photos). Responses are `private, no-store`; the token is masked in logs. |
 | `CLUBDESK_URL` / `CLUBDESK_TEAMS` | – | Club website on ClubDesk and team-id → team-page mapping (`75796=woelfe_1`), or a group on a page of group tiles such as `/spielbetrieb/kinderhandball` (`96254=kinderhandball:1000129`, the number from `c=GD…` of the group's address; such groups always count as youth). On `/settings` the group's address can simply be pasted. Daily fetch (and right after a changed release on `/settings`) of the group photo (youth only with a released group photo) and the squad portraits (youth only when released); stored downscaled as JPEG. Always in the preview; public per `SITE_PHOTOS`. |
 | `SITE_PHOTOS` | – (preview only) | Which ClubDesk photos a team shows publicly: `75796=mannschaft+spieler,96254=mannschaft` (`mannschaft` = group photo, `spieler` = portraits with names; for youth teams the only way they are fetched at all). Edited per team row on `/settings`. |
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | generated | Web push keys; generated and stored on first use. |
-| `API_TOKEN` | – | Bearer token for `/api/*`; unset means 401 for all of it. |
 | `DATA_DIR` / `DATABASE_PATH` | `./data` | Where the SQLite file lives. |
 | `TRUST_PROXY` | – | Proxy addresses (IP/CIDR list) whose `X-Forwarded-For` is trusted. |
 | `IMPORT_TODOTECK_DB` | – | One-time import from a Todoteck database at startup. |
@@ -230,11 +226,6 @@ Without the script the frame keeps its fixed height and scrolls inside; everythi
 | `GET /`, `GET /:teamId/…` | none | Microsite (start page `/` „Wölfe live - Handball im Revier“ with home and away games of the coming weekend — in holidays the next weekend with a match —, HTML, match pages `spiel/:matchId`, `app.js`, `sw.js`, manifest, logo, fonts, `bild/*.png`, `feed.xml`, `kalender.ics`, `push`; at the root `/push` for the club subscription and `/bild/wochenende.png`, the weekend's home games as a shareable image; `/tafel/`, the next throw-offs of all teams in time order, weekdays included, with their state (running, finished, postponed, new date) — `?monitor=1` turns it into a hall monitor with large type that reloads itself every minute; the start page also shows today's games, the results of the last weekend with a match, and per team place, points as plus:minus („6:4“) and the league). 404 while `SITE_ENABLED=false`. |
 | `POST /telegram/webhook/:secret` | path + header secret | Telegram updates. |
 | `GET /inline/:art.jpg` | HMAC signature in URL | Images for the bot's inline mode. |
-| `GET /api/overview` | Bearer | Teams, matches, standings, bot and site summary — the shape Todoteck's cockpit consumes. Additive since the two-level switcher: `teams[].group` (`herren`/`frauen`/`jungen`/`maedchen`/`null`), `matches[].is_live` and `matches[].live` (its `items[]` additionally carry `player_id`, `number` and `is_home` of the scorer). |
-| `GET /api/teams/:id/details` | Bearer | Season lines, records, players, available images. |
-| `GET /api/teams/:id/bild/:art` | Bearer | PNG: `tabelle`, `kader`, `spiel`, `endstand?match=`, `verlauf`, `torjaeger`, `saison`, `spieler/:playerId`. |
-| `POST /api/sync` | Bearer | Force a fetch, then push to bot and site. |
-| `GET /api/health` | Bearer | Fetch/bot/site health for Todoteck's service row. |
 
 ## Database schema
 
@@ -247,8 +238,7 @@ each and recorded in `migrations`.
 
 ## Security aspects
 
-- Visitors need no account and get no cookie. Two protected surfaces: `/api/*` (Bearer token,
-  constant-time compare, closed entirely without `API_TOKEN`) and `/settings` (admin account from the
+- Visitors need no account and get no cookie. One protected surface: `/settings` (admin account from the
   environment, session cookie, CSRF protection; absent without `ADMIN_PASSWORD`, optionally on its own `ADMIN_PORT`).
 - The webhook checks a random path and Telegram's secret header; inline images carry a
   signed, expiring URL. Rate limits on every public route.
@@ -284,7 +274,7 @@ the CSP allows only `'self'`). A host with several roles lists them comma separa
 | `*.push.services.mozilla.com` | Connection | Web Push to Firefox | as above |
 | `*.notify.windows.com` | Connection | Web Push to Edge | as above |
 | `*.push.apple.com` | Connection | Web Push to Safari | as above |
-| `www.handball.net` | Connection, Link | Source: token page and internal API (matches, standings, line-ups), team logos; links to team and match pages | Scheduler tick, live tick, `POST /api/sync` |
+| `www.handball.net` | Connection, Link | Source: token page and internal API (matches, standings, line-ups), team logos; links to team and match pages | Scheduler tick, live tick, sync button on `/settings` |
 | `handball.net` | Connection | Team logos (allowlist of `safeFetchImage`) | Scheduler tick, at most ten logos per run, 30 days cached |
 | `handball360.isquad.de` | Connection | Team logos (allowlist of `safeFetchImage`) | as above |
 | `localhost` | Default | Fallback for `PUBLIC_URL` | only without `PUBLIC_URL` |
@@ -307,8 +297,7 @@ Not in the table, on purpose:
   accepted only for the push hosts above (`isPushServiceUrl`, at subscription and at
   delivery). Logo URLs come from handball.net's answers and are fetched only from the
   logo hosts above, through `safeFetch`.
-- **Inbound callers.** Telegram (webhook) and Todoteck (`/api/*`) call this service;
-  this service never calls Todoteck.
+- **Inbound callers.** Only Telegram (webhook) calls this service; this service never calls Todoteck.
 
 Adding a host: write the client (addresses from input or foreign answers through
 `safeFetch`), add the row here, run `npm test -- outbound`.
@@ -326,7 +315,7 @@ src/
   server.ts           Fastify instance, CSP, rate limit, route registration
   config.ts           everything from the environment (plus saved values of the settings page)
   db/                 connection, drizzle schema, migration runner
-  routes/             site.ts (microsite), telegram.ts (webhook, inline), api.ts (Todoteck), settings.ts (/settings)
+  routes/             site.ts (microsite), telegram.ts (webhook, inline), settings.ts (/settings)
   import/             todoteck.ts (one-time import at startup)
   lib/                handballNetClient, handballTeam (fetch + DB),
                       handballBot (core: config, subscribers, handler, rounds),

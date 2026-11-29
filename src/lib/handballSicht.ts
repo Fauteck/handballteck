@@ -68,8 +68,6 @@ export interface HandballMatchView {
   venue_lon: number | null;
   /** Der offizielle Spielberichtsbogen (PDF) der Quelle. */
   report_url: string | null;
-  /** Der Spielbericht der Quelle als Text, sobald geholt. */
-  report_text: string | null;
   /** Die Torfolge, sobald der Tageslauf sie geholt hat (`[]` = keine); null = noch nie geholt. */
   events: HandballMatchEventItem[] | null;
   /** Die Seite des Spiels auf handball.net. */
@@ -203,7 +201,6 @@ function sicht(r: typeof handball_team_match.$inferSelect, rated = false): Handb
     venue_lat: r.venue_lat,
     venue_lon: r.venue_lon,
     report_url: r.report_url,
-    report_text: r.report_text,
     events: torfolgeAusZeile(r.events_payload),
     url: `https://www.handball.net/match/${encodeURIComponent(r.match_id)}?season_id=${r.season_id}`,
   };

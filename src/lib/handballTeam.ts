@@ -21,9 +21,7 @@
  *   nicht die Tabelle von gestern zeigt.
  *
  * Die Meldungen an Menschen gehen von hier aus über den Telegram-Bot
- * (lib/handballBot.ts) und die Microsite (lib/handballSitePush.ts); Todoteck
- * liest dieselbe Sicht über `GET /api/overview` und meldet seinen Nutzern
- * selbst. Die Spalten `notified_upcoming`/`notified_result` sind geblieben,
+ * (lib/handballBot.ts) und die Microsite (lib/handballSitePush.ts). Die Spalten `notified_upcoming`/`notified_result` sind geblieben,
  * damit ein Import aus Todoteck eins zu eins geht — gesetzt werden sie hier
  * nicht mehr.
  */
@@ -41,7 +39,6 @@ import {
   fetchStandingsWithHistory,
   fetchRoster,
   fetchLineups,
-  fetchMatchReport,
   fetchMatchEventList,
   fetchMatchLive,
   HANDBALL_LOGO_HOSTS,
@@ -52,6 +49,8 @@ import {
   type HandballLineupSide,
   type HandballMatchEvents,
   type HandballMatchEventItem,
+  type HandballLineup,
+  type HandballLiveSpieler,
 } from './handballNetClient';
 import type { HandballPalette } from './handballTableImage';
 import { meldeBetreiber, entwarnung } from './alerts';
@@ -160,10 +159,6 @@ const LOGO_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const LOGOS_JE_LAUF = 10;
 /** Torfolgen beendeter Spiele je Takt — ein Aufruf je Spiel, einmalig (auch eine leere Antwort wird gespeichert). */
 const TORFOLGEN_JE_LAUF = 3;
-/** Spielberichte je Tageslauf und Mannschaft — für Spiele, deren Endstand der Bot nie meldete (kein Bot, Ausfall). */
-const BERICHTE_JE_TAGESLAUF = 3;
-/** Ein Bericht wird nur so lange nachgefragt — was nach 30 Tagen nicht da ist, kommt nicht mehr. */
-const BERICHT_NACHFRAGEN_BIS_MS = 30 * 24 * 60 * 60 * 1000;
 
 /** Für die Dienste-Karte: Fehler-Serie und Backoff unter `getBackoffSnapshot('handball', 'team')`. */
 const backoff = new KeyedBackoff(DEFAULT_LOG_THRESHOLD, 'handball');
@@ -621,12 +616,6 @@ export function setzeHalbzeit(teamId: string, matchId: string, home: number, awa
     .where(eq(handball_team_match.id, `${teamId}:${matchId}`)).run();
 }
 
-/** Spielbericht am Spiel ablegen — `/bericht` liest ihn von hier. */
-export function setzeBericht(teamId: string, matchId: string, text: string): void {
-  db.update(handball_team_match).set({ report_text: text })
-    .where(eq(handball_team_match.id, `${teamId}:${matchId}`)).run();
-}
-
 /** Torfolge am Spiel ablegen — `[]` heißt ausdrücklich „geholt, es gibt keine". */
 export function setzeTorfolge(teamId: string, matchId: string, events: HandballMatchEventItem[]): void {
   db.update(handball_team_match).set({ events_payload: JSON.stringify(events) })
@@ -673,11 +662,27 @@ async function torfolgenNachholen(teamId: string): Promise<number> {
   return fetched;
 }
 
+/** Wie oft der Live-Takt die Aufstellung mit Statistik holt — seltener als den Stand, ein Aufruf mehr je Spiel. */
+const LIVE_AUFSTELLUNG_ALLE_MS = 2 * 60 * 1000;
+/** Ereignisnamen ohne Zuordnung, die schon im Log stehen — je Name einmal je Prozess. */
+const unbekannteEreignisse = new Set<string>();
+
+/** Die eigene Seite einer Aufstellung als knappe Liste für die Live-Ansicht. */
+function liveAufstellung(lineup: HandballLineup, teamId: string): HandballLiveSpieler[] | null {
+  const seite = lineup.home.teamId === teamId ? lineup.home : lineup.away.teamId === teamId ? lineup.away : null;
+  if (!seite) return null;
+  return seite.players.map(p => ({
+    playerId: p.playerId, number: p.number, isGoalkeeper: p.isGoalkeeper, goals: p.goals,
+    sevenMeterGoals: p.sevenMeterGoals, sevenMeterAttempts: p.sevenMeterAttempts, twoMinutes: p.twoMinutes,
+  }));
+}
+
 /**
  * Den Zwischenstand der laufenden Spiele einer Mannschaft holen und am Spiel
  * ablegen — die Live-Ansicht der Seite liest ihn aus der Datenbank, eine
  * öffentliche Seite löst keinen Abruf aus. Ein Aufruf je laufendem Spiel und
- * Takt; scheitert er, bleibt der vorige Stand stehen.
+ * Takt, dazu alle zwei Minuten die Aufstellung mit Statistik; scheitert ein
+ * Aufruf, bleibt der vorige Stand stehen.
  */
 async function liveStandHolen(teamId: string): Promise<number> {
   const jetzt = Date.now();
@@ -687,39 +692,30 @@ async function liveStandHolen(teamId: string): Promise<number> {
   for (const r of laufend) {
     fetched++;
     try {
-      const stand = await fetchMatchLive(r.match_id);
+      const { unbekannt, ...stand } = await fetchMatchLive(r.match_id);
+      for (const name of unbekannt) {
+        if (unbekannteEreignisse.has(name)) continue;
+        unbekannteEreignisse.add(name);
+        serviceLog.info(`[handball] Ereignis ohne Zuordnung im Live-Ticker: „${name}“`);
+      }
+      let vorher: { aufstellung?: HandballLiveSpieler[] | null; aufstellung_at?: string | null } = {};
+      try { vorher = r.live_payload ? JSON.parse(r.live_payload) : {}; } catch { vorher = {}; }
+      let aufstellung = vorher.aufstellung ?? null;
+      let aufstellungAt = vorher.aufstellung_at ?? null;
+      if (!aufstellungAt || jetzt - Date.parse(aufstellungAt) >= LIVE_AUFSTELLUNG_ALLE_MS) {
+        fetched++;
+        try {
+          aufstellung = liveAufstellung(await fetchLineups(r.match_id), teamId) ?? aufstellung;
+          aufstellungAt = new Date().toISOString();
+        } catch (err) {
+          serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Live-Aufstellung für Spiel ${r.match_id} nicht abrufbar`);
+        }
+      }
       db.update(handball_team_match)
-        .set({ live_payload: JSON.stringify({ ...stand, fetched_at: new Date().toISOString() }) })
+        .set({ live_payload: JSON.stringify({ ...stand, aufstellung, aufstellung_at: aufstellungAt, fetched_at: new Date().toISOString() }) })
         .where(eq(handball_team_match.id, r.id)).run();
     } catch (err) {
       serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Zwischenstand für Spiel ${r.match_id} nicht abrufbar`);
-    }
-  }
-  return fetched;
-}
-
-/**
- * Spielberichte nachholen, einmal je Tageslauf: Der Bot holt den Bericht nur
- * zu Spielen, deren Endstand er selbst gemeldet hat (§5) — ohne Bot oder
- * nach einem Ausfall bliebe die Microsite ohne. Nur Spiele der letzten 30
- * Tage, höchstens drei je Lauf; ein Spiel ohne Bericht bei der Quelle kostet
- * damit einen Aufruf am Tag, dreißig Tage lang, dann Ruhe.
- */
-async function berichteNachholen(teamId: string, now = Date.now()): Promise<number> {
-  const offen = db.select().from(handball_team_match)
-    .where(and(eq(handball_team_match.team_id, teamId), eq(handball_team_match.status, 'finished'))).all()
-    .filter(r => !r.report_text && now - Date.parse(r.starts_at) < BERICHT_NACHFRAGEN_BIS_MS && now - Date.parse(r.starts_at) > 75 * 60 * 1000)
-    .sort((a, b) => b.starts_at.localeCompare(a.starts_at))
-    .slice(0, BERICHTE_JE_TAGESLAUF);
-  let fetched = 0;
-  for (const r of offen) {
-    try {
-      const text = await fetchMatchReport(r.match_id);
-      fetched++;
-      if (text) setzeBericht(teamId, r.match_id, text);
-    } catch (err) {
-      fetched++;
-      serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Spielbericht für Spiel ${r.match_id} nicht abrufbar`);
     }
   }
   return fetched;
@@ -768,22 +764,6 @@ export function opponentFormFor(opponentId: string): { matches: HandballMatch[];
   } catch {
     return null;
   }
-}
-
-/**
- * Den Spielbericht sicherstellen: gespeichert zurückgeben, sonst einmal
- * holen und ablegen. Die eine Ausnahme von „kein Aufruf für einen Befehl":
- * Ein Bericht zu einem Spiel, dessen Endstand der Bot nie gemeldet hat
- * (vor dem Einrichten, vor dem Umbau), käme sonst nie — und mehr als ein
- * Aufruf je Spiel wird es nicht, weil der Text danach dasteht.
- */
-export async function ensureMatchReport(teamId: string, matchId: string): Promise<string | null> {
-  const row = db.select().from(handball_team_match).where(eq(handball_team_match.id, `${teamId}:${matchId}`)).get();
-  if (!row || row.status !== 'finished') return null;
-  if (row.report_text) return row.report_text;
-  const text = await fetchMatchReport(matchId);
-  if (text) setzeBericht(teamId, matchId, text);
-  return text;
 }
 
 /**
@@ -1207,7 +1187,7 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
   if (teams.length === 0) return { status: 'not_configured', teams: 0, fetched: 0 };
   // PRF-2-006: Nach einem 403 (30 min) oder Ausfall (10 min) fragt der Takt handball.net nicht
   // erneut — vorher wiederholte jeder Takt den Abruf, im Live-Fenster jede Minute. Ein Lauf von
-  // Hand (`force`: /api/sync, Knopf der Einstellungsseite) geht trotzdem raus. Gemeldet wird der Fehler des
+  // Hand (`force`: Knopf der Einstellungsseite) geht trotzdem raus. Gemeldet wird der Fehler des
   // letzten Laufs; die Form der Antwort bleibt (Vertrag mit Todoteck).
   const wartezeit = force ? 0 : backoff.remainingBackoffMs(BACKOFF_KEY);
   if (wartezeit > 0) {
@@ -1252,7 +1232,6 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
         fetched += await tabellenHolen(teamId, tabellenSchon);
         fetched += await kaderHolen(teamId, saison.id);
         fetched += await gegnerSpielplanHolen(teamId, saison.id, gegnerSchon);
-        fetched += await berichteNachholen(teamId, jetzt);
       }
     }
 

@@ -364,12 +364,6 @@ export function siteFeedbackMail(): string | null {
   return env('SITE_FEEDBACK_MAIL') ?? null;
 }
 
-// --- API für Todoteck -------------------------------------------------------
-
-export function apiToken(): string | null {
-  return env('API_TOKEN') ?? null;
-}
-
 /**
  * Pfad zu einer Todoteck-Datenbank (Kopie oder Backup), aus der beim Start
  * einmalig übernommen wird — siehe `src/import/todoteck.ts`. Leer: kein Import.

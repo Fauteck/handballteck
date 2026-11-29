@@ -6,6 +6,7 @@
  */
 
 import { escapeHtml, type InlineKeyboard } from './telegramClient';
+import { siteEnabled, siteUrl, publicUrl } from '../config';
 import { type HandballLineup, type HandballLineupSide, type HandballMatch, type HandballMatchEvents } from './handballNetClient';
 import { rosterFor, matchTopScorers, playerMatchLog, tendenzReferenz, type HandballChangeView, type HandballPlayerStats, type HandballRosterName, type HandballPlayerGame } from './handballTeam';
 import { ohneTestspiele, type HandballMatchView, type HandballTeamView, type HandballStandingsView } from './handballSicht';
@@ -149,46 +150,47 @@ export function textSpieltag(team: HandballTeamView, m: HandballMatchView, gegne
 
 /**
  * Der Routen-Knopf unter der Ankündigung: Koordinaten der Halle, wie die
- * Quelle sie führt; ohne Koordinaten die Anschrift als Suchbegriff. Zwei
- * Ziele, weil nicht jedes Telefon Google Maps hat.
+ * Quelle sie führt; ohne Koordinaten die Anschrift als Suchbegriff.
  */
 export function routenTastatur(m: HandballMatchView): InlineKeyboard | null {
-  if (m.venue_lat !== null && m.venue_lon !== null) {
-    const ziel = `${m.venue_lat},${m.venue_lon}`;
-    return { inline_keyboard: [[
-      { text: '🗺 Route (Google Maps)', url: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(ziel)}` },
-      { text: 'OpenStreetMap', url: `https://www.openstreetmap.org/?mlat=${m.venue_lat}&mlon=${m.venue_lon}#map=16/${m.venue_lat}/${m.venue_lon}` },
-    ]] };
-  }
-  if (m.venue_address) {
-    return { inline_keyboard: [[
-      { text: '🗺 Route (Google Maps)', url: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(m.venue_address)}` },
-    ]] };
-  }
-  return null;
+  const knopf = routenKnopf(m);
+  return knopf ? { inline_keyboard: [[knopf]] } : null;
 }
 
-/** Die Halle eines Spiels als Ort — nur mit Koordinaten; Telegram verlangt Name und Anschrift. */
+function routenKnopf(m: HandballMatchView): { text: string; url: string } | null {
+  const ziel = m.venue_lat !== null && m.venue_lon !== null ? `${m.venue_lat},${m.venue_lon}` : m.venue_address;
+  return ziel ? { text: '🗺 Route (Google Maps)', url: `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(ziel)}` } : null;
+}
+
+/**
+ * Die Mannschaftsseite der Microsite, gesprungen auf „Nächstes Spiel“
+ * (`<Wurzel>/<Team-ID>/#naechstes`) — dort steht vor dem Anwurf das Spiel
+ * und währenddessen der Live-Ticker, der sich selbst aktualisiert. Null,
+ * solange die Microsite nicht freigegeben ist.
+ */
+export function liveSeiteUrl(teamId: string): string | null {
+  if (!siteEnabled()) return null;
+  const wurzel = siteUrl() ?? publicUrl();
+  return `${wurzel}/${encodeURIComponent(teamId)}/#naechstes`;
+}
+
+/** Route und Live-Seite in einer Zeile — was davon da ist. */
+function routeUndLive(teamId: string, m: HandballMatchView): InlineKeyboard['inline_keyboard'] {
+  const live = liveSeiteUrl(teamId);
+  const zeile = [routenKnopf(m), live ? { text: '⏱ Live-Seite', url: live } : null].filter((k): k is { text: string; url: string } => k !== null);
+  return zeile.length > 0 ? [zeile] : [];
+}
+
+/** Die Halle eines Spiels als Ort (`/halle`) — nur mit Koordinaten; Telegram verlangt Name und Anschrift. */
 export function halleAlsOrt(m: HandballMatchView): HandballVenue | null {
   if (m.venue_lat === null || m.venue_lon === null) return null;
   const title = m.venue_name || 'Halle';
   return { latitude: m.venue_lat, longitude: m.venue_lon, title, address: m.venue_address || title };
 }
 
-/**
- * Der Knopf „📍 Halle" — schickt die Halle als Ort, den das Telefon in der
- * Karten-App öffnet. Mit der Spiel-ID, solange sie in Telegrams 64 Byte
- * passt, sonst ohne (dann gilt das nächste Spiel).
- */
-function halleKnopf(m: HandballMatchView): { text: string; callback_data: string } {
-  const mitId = knopf('📍 Halle', 'halle', m.match_id);
-  return Buffer.byteLength(mitId.callback_data, 'utf8') <= 64 && /^[\w.:-]+$/.test(m.match_id) ? mitId : knopf('📍 Halle', 'halle');
-}
-
-/** Unter der Karte zum nächsten Spiel: Route und, mit Koordinaten, der Halle-Knopf. */
-export function spielTastatur(m: HandballMatchView): InlineKeyboard | null {
-  const route = routenTastatur(m)?.inline_keyboard ?? [];
-  const zeilen = halleAlsOrt(m) ? [...route, [halleKnopf(m)]] : route;
+/** Unter der Karte zum nächsten Spiel und unter dem Spieltagsgruß: Route und Live-Seite. */
+export function spielTastatur(teamId: string, m: HandballMatchView): InlineKeyboard | null {
+  const zeilen = routeUndLive(teamId, m);
   return zeilen.length > 0 ? { inline_keyboard: zeilen } : null;
 }
 
@@ -216,56 +218,6 @@ export function textAenderung(team: HandballTeamView, m: HandballMatchView, c: H
     `ursprünglich ${wann(alt)}`,
     `jetzt <b>${wann(neu)}</b>${halle ? ` · 📍 ${escapeHtml(halle)}` : ''}`,
   ].join('\n');
-}
-
-/**
- * Der Spielbericht der Quelle als Nachricht: eigene Kopfzeile mit Endstand,
- * die „## "-Zwischenüberschriften fett, am Ende der Spielberichtsbogen.
- */
-/**
- * handball.net schreibt den Bericht in Titelschreibung („Hsg Wölfe Voreifel",
- * „Tv Palmersheim Ii", „Peter-weber-halle Kuchenheim", „B-jugend -
- * Kreisoberliga Mb"). Die richtigen Schreibweisen stehen in der Datenbank:
- * Mannschaften, Halle, Wettbewerb, Altersklasse — hier werden sie
- * unabhängig von Groß/Klein wiederhergestellt. Was die Datenbank nicht
- * kennt, bleibt, wie es kommt.
- */
-export function berichtGlaetten(text: string, m: HandballMatchView, championship: string | null): string {
-  const namen = [m.home_name, m.away_name, m.venue_name, m.competition_name, championship]
-    .filter((n): n is string => !!n && n.length >= 4)
-    .sort((a, b) => b.length - a.length);
-  let out = text;
-  for (const n of namen) {
-    const muster = new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'gi');
-    out = out.replace(muster, n);
-  }
-  return out;
-}
-
-/**
- * Der Bericht in zwei Längen: `kurz` ist Kopfzeile plus der letzte Abschnitt
- * (bei handball.net „Fazit") — am Telefon eine Nachricht statt vier
- * Bildschirme; der Knopf „Ganzer Bericht" (`cmd:bericht:voll`) holt den Rest.
- */
-export function textBericht(team: HandballTeamView, m: HandballMatchView, laenge: 'kurz' | 'voll' = 'voll'): string {
-  const kopf = `📰 <b>Spielbericht: ${escapeHtml(paarungMitStand(team.name, m, m.score_home, m.score_away))}</b>`;
-  const roh = berichtGlaetten(m.report_text ?? '', m, team.championship_name).split(/\n\n+/).map(a => a.trim()).filter(Boolean);
-  let auswahl = roh;
-  if (laenge === 'kurz') {
-    // Der letzte Abschnitt ab seiner Überschrift; ohne Überschriften der letzte Absatz.
-    const letzteUeberschrift = roh.map((a, i) => (a.startsWith('## ') ? i : -1)).filter(i => i >= 0).pop();
-    auswahl = letzteUeberschrift !== undefined ? roh.slice(letzteUeberschrift) : roh.slice(-1);
-    if (auswahl.length < roh.length) auswahl = [...auswahl, `<i>Gekürzt — der ganze Bericht über den Knopf.</i>`];
-  }
-  const absaetze = auswahl.map(a => (a.startsWith('<i>') ? a : a.startsWith('## ') ? `<b>${escapeHtml(a.slice(3))}</b>` : escapeHtml(a)));
-  const fuss = m.report_url ? `<a href="${escapeHtml(m.report_url)}">Spielberichtsbogen (PDF)</a>` : `<a href="${m.url}">Spielseite auf handball.net</a>`;
-  return [kopf, ...absaetze, fuss].join('\n\n');
-}
-
-/** Knöpfe unter dem gekürzten Bericht: erst „Ganzer Bericht", dann die übliche Leiste. */
-export function berichtTastatur(m: HandballMatchView, gekuerzt: boolean): InlineKeyboard {
-  const rest = endstandTastatur(m).inline_keyboard;
-  return { inline_keyboard: gekuerzt ? [[knopf('📄 Ganzer Bericht', 'bericht', 'voll')], ...rest] : rest };
 }
 
 function bilanzZeile(p: HandballPlayerStats): string {
@@ -663,8 +615,7 @@ export function hilfeTastatur(): InlineKeyboard {
   return { inline_keyboard: [
     [knopf('📅 Spiele', 'spiele'), knopf('📊 Tabelle', 'tabelle'), knopf('👥 Kader', 'kader')],
     [knopf('🥇 Torjäger', 'torjaeger'), knopf('📈 Saison', 'saison'), knopf('🏆 Rekorde', 'rekorde')],
-    [knopf('📰 Bericht', 'bericht'), knopf('🗓 Kalender', 'kalender'), knopf('⏰ Erinnerung', 'erinnerung')],
-    [knopf('🔔 Modus', 'modus')],
+    [knopf('🗓 Kalender', 'kalender'), knopf('⏰ Erinnerung', 'erinnerung'), knopf('🔔 Modus', 'modus')],
   ] };
 }
 
@@ -721,14 +672,14 @@ export function modusTastatur(): InlineKeyboard {
 }
 
 export function endstandTastatur(m: HandballMatchView): InlineKeyboard {
-  const zeilen: InlineKeyboard['inline_keyboard'] = [[knopf('📊 Tabelle', 'tabelle'), knopf('📰 Bericht', 'bericht'), knopf('🥇 Torjäger', 'torjaeger')]];
+  const zeilen: InlineKeyboard['inline_keyboard'] = [[knopf('📊 Tabelle', 'tabelle'), knopf('🥇 Torjäger', 'torjaeger')]];
   const links = [{ text: 'Spielseite', url: m.url }, ...(m.report_url ? [{ text: 'Bogen (PDF)', url: m.report_url }] : [])];
   zeilen.push(links);
   return { inline_keyboard: zeilen };
 }
 
-export function ankuendigungTastatur(m: HandballMatchView): InlineKeyboard {
-  const route = routenTastatur(m)?.inline_keyboard ?? [];
+/** Unter der Ankündigung: oben Route und Live-Seite, darunter Kader, Tabelle, Saison. */
+export function ankuendigungTastatur(teamId: string, m: HandballMatchView): InlineKeyboard {
   const unten = [knopf('👥 Kader', 'kader'), knopf('📊 Tabelle', 'tabelle'), knopf('📈 Saison', 'saison')];
-  return { inline_keyboard: [...route, halleAlsOrt(m) ? [halleKnopf(m), ...unten] : unten] };
+  return { inline_keyboard: [...routeUndLive(teamId, m), unten] };
 }
