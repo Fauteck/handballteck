@@ -378,7 +378,7 @@ describe('Handball-Microsite', () => {
       expect(css).toContain('#live .plan .stumm{position:relative;z-index:1}');
       expect(res.body).toContain('Läuft gerade');
       expect(res.body).toContain('class="tore-gross">7:5<');
-      expect(res.body).toContain('19:40 Min. · 1. Halbzeit');
+      expect(res.body).toMatch(/<span class="uhr"[^>]*>19:40 Min\.<\/span> · 1\. Halbzeit/);
       expect(res.body).toContain('aria-label="Letzte Tore"');
       expect(res.body).not.toContain('<h2>Nächstes Spiel');
       expect(res.headers['cache-control']).toBe('public, max-age=15');
@@ -989,7 +989,7 @@ describe('Handball-Microsite', () => {
       expect(html).toContain('<li class="karte eigen"><span class="min">7.</span> <span class="strafe gelb" aria-hidden="true"></span>Verwarnung');
       expect(html).toContain('(Pia Kraus)');
       expect(html).toContain('<span class="strafe rot" aria-hidden="true"></span>Disqualifikation für HV Erftstadt');
-      expect(html).toContain('<span class="strafe zeit">T</span>Auszeit für HV Erftstadt</li>');
+      expect(html).toContain('<span class="strafe zeit">T</span>Auszeit 1/3 für HV Erftstadt</li>');
       // Trennzeilen: Anpfiff je Halbzeit, die Pause mit Stand.
       expect(html).toContain('<li class="phase"><span class="min">30.</span> Anpfiff 2. Halbzeit</li>');
       expect(html).toContain('<li class="phase"><span class="min">30.</span> Halbzeit · <b>1:0</b></li>');
@@ -1014,6 +1014,89 @@ describe('Handball-Microsite', () => {
     }
   });
 
+  it('rechnet Ausgleich, Führung, Läufe und Über-/Unterzahl aus dem Ticker; der Kurzname ist „Wölfe“', async () => {
+    const site = await import('../lib/handballSite');
+    expect(site.vereinsKurzname('HSG Wölfe Voreifel')).toBe('Wölfe');
+    expect(site.vereinsKurzname('TV Palmersheim')).toBe('Palmersheim');
+    const m = { is_home: true } as never;
+    const tor = (minute: number, home: number, away: number, is_home: boolean) => ({ minute, home, away, goal: true, kind: 'tor' as const, block: '1. Halbzeit', is_home });
+    const ev = site.tickerEreignisse(m, [
+      tor(1, 0, 1, false), tor(2, 1, 1, true), tor(3, 2, 1, true), tor(4, 3, 1, true),
+      { minute: 5, home: 3, away: 1, goal: false, kind: 'zeitstrafe', block: '1. Halbzeit', is_home: true },
+      { minute: 6, home: 3, away: 1, goal: false, kind: 'auszeit', block: '1. Halbzeit', is_home: false },
+    ]);
+    expect(ev.map(e => e.hinweise)).toEqual([[], ['Ausgleich'], ['Führung'], ['3:0-Lauf'], [], []]);
+    expect(ev[5].auszeitNr).toBe(1);
+    // Zeitstrafe der Wölfe in Minute 5: bis Minute 7 in Unterzahl, danach wieder gleich.
+    expect(site.zahlenverhaeltnis(ev, 6)).toEqual({ eigeneWeniger: 1, gegnerWeniger: 0, bis: 7 });
+    expect(site.zahlenverhaeltnis(ev, 7.5)).toBeNull();
+  });
+
+  it('zeigt Uhr mit „ca.“, Unterzahl, Filter „Nur Tore“ und die Ansage fürs Vorlesen', async () => {
+    const id = `${TEAM}:m3`;
+    const items = [
+      { minute: 1, home: 1, away: 0, goal: true, kind: 'tor', block: '1. Halbzeit', is_home: true, siebenmeter: true },
+      { minute: 3, home: 1, away: 0, goal: false, kind: 'zeitstrafe', block: '1. Halbzeit', number: 4, is_home: true },
+    ];
+    db.update(schema.handball_team_match).set({
+      starts_at: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
+      live_payload: JSON.stringify({ fetched_at: new Date().toISOString(), uhr_seit: new Date(Date.now() - 30 * 1000).toISOString(), home: 1, away: 0, minute: '03:00', block: '1. Halbzeit', halftime: null, items }),
+    }).where(eq(schema.handball_team_match.id, id)).run();
+    try {
+      const html = (await get(`/${TEAM}/`)).body;
+      expect(html).toMatch(/<span class="uhr" data-uhr="180" data-uhr-seit="\d+" data-uhr-max="300">ca\. 3:(29|30|31) Min\.<\/span>/);
+      expect(html).toContain('<p class="zahl unter">Wölfe in Unterzahl · bis ca. 5. Min.</p>');
+      expect(html).toContain('Tor (7m) für Wölfe');
+      expect(html).toContain('data-tickerfilter aria-pressed="false" hidden>Nur Tore</button>');
+      expect(html).toContain('data-ansage="3. Zeitstrafe Wölfe (Nr. 4)"');
+      expect(html).toContain('<div class="reiter-leiste" role="radiogroup" aria-label="Ansicht">');
+      const css = (await get(`/${TEAM}/site.css`)).body;
+      expect(css).toContain('.reiter:has(.w-ticker:checked) .f-ticker');
+      expect(css).toContain('.nur-tore .livetore li.karte');
+      // Die Startseite nennt je laufendem Spiel das letzte Ereignis.
+      const start = (await get('/')).body;
+      expect(start).toContain('<div class="letztes-ereignis">3. Zeitstrafe Wölfe (Nr. 4)</div>');
+    } finally {
+      db.update(schema.handball_team_match).set({ starts_at: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(), live_payload: null }).where(eq(schema.handball_team_match.id, id)).run();
+    }
+  });
+
+  it('zeigt eine Stunde nach dem Abpfiff das Fazit und vor dem Anwurf die gemeldete Aufstellung', async () => {
+    const fertig = `${TEAM}:m2`;
+    const naechstes = `${TEAM}:m3`;
+    const items = [
+      { minute: 2, home: 1, away: 0, goal: true, kind: 'tor', block: '1. Halbzeit', is_home: true },
+      { minute: 4, home: 1, away: 1, goal: true, kind: 'tor', block: '1. Halbzeit', player_id: 'p9', number: 9, is_home: false },
+    ];
+    const aufstellung = [{ playerId: 'p9', number: 9, isGoalkeeper: false, goals: 0, sevenMeterGoals: 0, sevenMeterAttempts: 0, twoMinutes: 0 }];
+    db.insert(schema.handball_roster).values({ id: `${TEAM}:p9`, team_id: TEAM, player_id: 'p9', first_name: 'Ennie', last_name: 'Wiese', number: 9, role: 'player', season_id: 2627, updated_at: new Date().toISOString() }).run();
+    db.update(schema.handball_team_match).set({
+      live_payload: JSON.stringify({ fetched_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(), home: 1, away: 1, minute: '60:00', block: '2. Halbzeit', halftime: null, items, aufstellung }),
+    }).where(eq(schema.handball_team_match.id, fertig)).run();
+    try {
+      let html = (await get(`/${TEAM}/`)).body;
+      expect(html).toContain('<section class="card dark next s-next fazit" id="naechstes">');
+      expect(html).toContain('<h2>Abpfiff <span class="badge">Niederlage</span></h2>');
+      expect(html).toContain('<span class="lbl">Beste Werfer</span> Ennie Wiese (1)');
+      expect(html).toContain('Ticker zum Nachlesen (2)');
+      expect(html).toMatch(/Nächstes Spiel: .+ Uhr gegen HV Erftstadt/);
+      // Älter als eine Stunde: wieder „Nächstes Spiel“, und dort die gemeldete Aufstellung.
+      db.update(schema.handball_team_match).set({
+        live_payload: JSON.stringify({ fetched_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), home: 1, away: 1, minute: '60:00', block: '2. Halbzeit', halftime: null, items }),
+      }).where(eq(schema.handball_team_match.id, fertig)).run();
+      db.update(schema.handball_team_match).set({
+        live_payload: JSON.stringify({ fetched_at: new Date().toISOString(), home: null, away: null, minute: null, block: null, halftime: null, items: [], aufstellung }),
+      }).where(eq(schema.handball_team_match.id, naechstes)).run();
+      html = (await get(`/${TEAM}/`)).body;
+      expect(html).toContain('<h2>Nächstes Spiel');
+      expect(html).toContain('<summary>Aufstellung (1 gemeldet)</summary><ul class="vorabkader"><li><span class="nr">9</span> Ennie Wiese</li></ul>');
+    } finally {
+      db.delete(schema.handball_roster).where(eq(schema.handball_roster.id, `${TEAM}:p9`)).run();
+      db.update(schema.handball_team_match).set({ live_payload: null }).where(eq(schema.handball_team_match.id, fertig)).run();
+      db.update(schema.handball_team_match).set({ live_payload: null }).where(eq(schema.handball_team_match.id, naechstes)).run();
+    }
+  });
+
   it('nennt im Live-Ticker den Werfer: eigene mit Namen aus dem Kader, Gegner mit Rückennummer', async () => {
     const id = `${TEAM}:m3`;
     const items = [
@@ -1028,9 +1111,9 @@ describe('Handball-Microsite', () => {
     }).where(eq(schema.handball_team_match.id, id)).run();
     try {
       const html = (await get(`/${TEAM}/`)).body;
-      // Die eigene Mannschaft heißt auf der Seite unter ihrem Label, auch im Ticker.
-      expect(html).toContain('<li class="eigen"><span class="min">2.</span> Tor für mB-Jugend <span class="werfer">(Erika Muster)</span> · <b>1:0</b>');
-      expect(html).toContain('Tor für mB-Jugend <span class="werfer">(Nr. 5)</span> · <b>2:0</b>');
+      // Im Ticker heißt die eigene Mannschaft kurz nach dem Verein („Wölfe“), im Spielstand unter ihrem Label.
+      expect(html).toContain('<li class="eigen"><span class="min">2.</span> Tor für Wölfe <span class="werfer">(Erika Muster)</span> · <b>1:0</b>');
+      expect(html).toContain('Tor für Wölfe <span class="werfer">(Nr. 5)</span> · <b>2:0</b>');
       expect(html).toContain('Tor für HV Erftstadt <span class="werfer">(Nr. 11)</span> · <b>2:1</b>');
     } finally {
       db.delete(schema.handball_roster).run();

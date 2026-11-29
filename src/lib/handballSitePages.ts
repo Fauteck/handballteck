@@ -5,8 +5,8 @@
  */
 
 import { vervollstaendigePalette } from './handballTableImage';
-import { readPalette, vereinsName, playerGames, changesFor } from './handballTeam';
-import { h, ico, siteCssText, betreiberZeile, type SiteTeamLink, type SiteRenderOptions, routenLinks, statusWort, DATUM_LANG, ZEIT, spielverlaufSvg, spielGeschichteHtml, heroHtml, teilenHtml, torfolgeText, STAND, TAG_ISO, standHeimGast, gegnerVon, VIBRATION_KNOPF, DATUM_KURZ, SITE_TITEL, punkteText, verpassenHtml, gruppenKaesten, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, istLiveFenster, sprungleisteHtml, logoPfad, inTagen } from './handballSite';
+import { readPalette, vereinsName, playerGames, changesFor, rosterFor } from './handballTeam';
+import { h, ico, siteCssText, betreiberZeile, type SiteTeamLink, type SiteRenderOptions, routenLinks, statusWort, DATUM_LANG, ZEIT, spielverlaufSvg, spielGeschichteHtml, heroHtml, teilenHtml, torfolgeText, STAND, TAG_ISO, standHeimGast, gegnerVon, VIBRATION_KNOPF, DATUM_KURZ, SITE_TITEL, punkteText, verpassenHtml, gruppenKaesten, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, istLiveFenster, sprungleisteHtml, logoPfad, inTagen, tickerEreignisse, ereignisKlartext } from './handballSite';
 import { inhaltsHash, SITE_THEME_JS, SITE_APP_JS } from './handballSiteAssets';
 import { type HandballTeamView, HANDBALL_GROUPS } from './handballSicht';
 import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
@@ -174,11 +174,15 @@ export function renderStartHtml(teams: HandballTeamView[], opts: { teams: SiteTe
   // Stil über die Zeile (`#live .plan a.titel::after`), „Tore melden“ liegt darüber.
   const liveHtml = live.length > 0 ? `<section class="card dark live" id="live">
   <h2>Läuft gerade <span class="badge live">Live</span></h2>
-  <ul class="plan">${live.map(({ t, m }) => {
+  <ul class="plan${live.length > 1 ? ' mehrere' : ''}">${live.map(({ t, m }) => {
     const stand = m.live && m.live.home !== null && m.live.away !== null ? `${m.live.home}:${m.live.away}` : standHeimGast(m) ?? '–:–';
+    // Das letzte Ereignis der Partie — wer mehrere Spiele verfolgt, sieht ohne Klick, was zuletzt passiert ist.
+    const ereignisse = m.live ? tickerEreignisse(m, m.live.items) : [];
+    const letztes = ereignisse[ereignisse.length - 1];
+    const letztesText = letztes ? ereignisKlartext(m, letztes, new Map(rosterFor(t.team_id).map(r => [r.playerId, r.name] as const))) : '';
     return `<li>
       <span class="d">${h(ZEIT.format(new Date(m.starts_at)))} Uhr</span>
-      <span class="g"><a class="titel" href="${h(link(t, '#naechstes'))}">${h(t.label)}</a><div class="ha">${m.is_home ? 'gegen' : 'bei'} ${h(gegnerVon(m))}${m.venue_name ? ` · ${h(m.venue_name)}` : ''}</div><button type="button" class="stumm" data-stumm="${h(t.team_id)}" aria-pressed="false" hidden><span data-an>${ico('bell')} Tore melden</span><span data-aus hidden>${ico('bellOff')} Tore stumm</span></button></span>
+      <span class="g"><a class="titel" href="${h(link(t, '#naechstes'))}">${h(t.label)}</a><div class="ha">${m.is_home ? 'gegen' : 'bei'} ${h(gegnerVon(m))}${m.venue_name ? ` · ${h(m.venue_name)}` : ''}</div>${letztesText ? `<div class="letztes-ereignis">${h(letztesText)}</div>` : ''}<button type="button" class="stumm" data-stumm="${h(t.team_id)}" aria-pressed="false" hidden><span data-an>${ico('bell')} Tore melden</span><span data-aus hidden>${ico('bellOff')} Tore stumm</span></button></span>
       <span class="e" data-key="${h(t.team_id)}" data-label="${h(t.label)}" data-heim="${m.is_home ? '1' : '0'}" data-stand="${/^\d+:\d+$/.test(stand) ? stand : ''}">${stand}</span>
     </li>`;
   }).join('')}</ul>

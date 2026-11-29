@@ -43,14 +43,14 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { siteEnabled, sitePhotos, siteUrl, publicUrl as configPublicUrl, siteOperator, siteFeedbackMail, clubName } from '../config';
 import { vereinsName, logoDataUri, logoVersion, rosterFor, playerGames, playerStats, playerMatchLog, readPalette, changesFor, tendenzReferenz, opponentFormFor } from './handballTeam';
-import { seitenUebersicht, aktuellesSpiel, HANDBALL_GROUPS, type HandballGroup, type HandballTeamView, type HandballMatchView } from './handballSicht';
+import { seitenUebersicht, aktuellesSpiel, HANDBALL_GROUPS, type HandballGroup, type HandballTeamView, type HandballMatchView, type HandballLiveView } from './handballSicht';
 import { vervollstaendigePalette, renderWeekendSvg, type FullPalette } from './handballTableImage';
 import { bildMitKurzweg, zwischengespeichert, standVon, leereBildCache } from './bildCache';
 import { bildMarke } from './handballBotImages';
 import { bildTabelle, bildKader, bildSpiel, bildVerlauf, bildTorjaeger, bildSaison, endstandBild, textSaison, alsKlartext, icsKalender } from './handballBot';
 import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
 import { paarungMitStand, ausgangWort } from './handballBotTexts';
-import type { HandballStandingRow, HandballLiveSpieler } from './handballNetClient';
+import type { HandballStandingRow, HandballLiveSpieler, HandballMatchEventItem } from './handballNetClient';
 import { siteCss, inhaltsHash, SITE_SW_JS, SITE_APP_JS, SITE_THEME_JS } from './handballSiteAssets';
 import { hatGruppenbild, portraits } from './clubdesk';
 
@@ -853,16 +853,184 @@ function werfer(e: { player_id?: string | null; number?: number | null }, eigene
   return e.number !== null && e.number !== undefined ? `Nr. ${e.number}` : null;
 }
 
+/** Vorsätze, die im Vereinsnamen nicht der Name sind („HSG Wölfe Voreifel“ → „Wölfe“). */
+const VEREINS_VORSATZ = /^(HSG|JSG|SG|SC|TV|TuS|TSV|TSG|TG|TB|SV|HC|HV|VfL|VfB|MTV|DJK|BSV|ASV|SpVgg|FC|Handball)$/i;
+
+/** Der Kurzname des Vereins für den Ticker: das erste Wort ohne Vorsatz. */
+export function vereinsKurzname(name = clubName()): string {
+  const woerter = name.split(/\s+/).filter(Boolean);
+  return woerter.find(w => !VEREINS_VORSATZ.test(w)) ?? woerter[0] ?? name;
+}
+
+/** Ein Ereignis des Tickers mit allem, was Ticker, Statistik und Fazit daraus lesen. */
+interface TickerEreignis {
+  art: NonNullable<HandballMatchEventItem['kind']>;
+  minute: number | null;
+  home: number;
+  away: number;
+  block: string;
+  /** true: Heim, false: Gast, null: unbekannt. */
+  fuerHeim: boolean | null;
+  eigenes: boolean;
+  playerId: string | null;
+  number: number | null;
+  siebenmeter: boolean;
+  /** „Ausgleich“, „Führung“, „3:0-Lauf“ — nur bei Toren. */
+  hinweise: string[];
+  /** Nummer der Auszeit dieser Mannschaft (1–3). */
+  auszeitNr?: number;
+}
+
+/** Ab so vielen Toren in Folge steht der Lauf am Tor. */
+const LAUF_HINWEIS_AB = 3;
+
+export function tickerEreignisse(m: HandballMatchView, items: HandballMatchEventItem[]): TickerEreignis[] {
+  let davor = { home: 0, away: 0 };
+  let lauf = { heim: null as boolean | null, zahl: 0 };
+  const auszeiten = { heim: 0, gast: 0 };
+  return items.map(e => {
+    const art = e.kind ?? 'tor';
+    const fuerHeim = typeof e.is_home === 'boolean' ? e.is_home
+      : art === 'tor' ? (e.home > davor.home ? true : e.away > davor.away ? false : null) : null;
+    const hinweise: string[] = [];
+    if (art === 'tor' && fuerHeim !== null) {
+      const vorherDiff = fuerHeim ? davor.home - davor.away : davor.away - davor.home;
+      const jetztDiff = fuerHeim ? e.home - e.away : e.away - e.home;
+      if (jetztDiff === 0) hinweise.push('Ausgleich');
+      else if (jetztDiff > 0 && vorherDiff <= 0 && davor.home + davor.away > 0) hinweise.push('Führung');
+      lauf = lauf.heim === fuerHeim ? { heim: fuerHeim, zahl: lauf.zahl + 1 } : { heim: fuerHeim, zahl: 1 };
+      if (lauf.zahl >= LAUF_HINWEIS_AB) hinweise.push(`${lauf.zahl}:0-Lauf`);
+    }
+    let auszeitNr: number | undefined;
+    if (art === 'auszeit' && fuerHeim !== null) auszeitNr = fuerHeim ? ++auszeiten.heim : ++auszeiten.gast;
+    if (art === 'tor') davor = { home: e.home, away: e.away };
+    return {
+      art, minute: e.minute, home: e.home, away: e.away, block: e.block, fuerHeim,
+      eigenes: fuerHeim !== null && fuerHeim === m.is_home,
+      playerId: e.player_id ?? null, number: e.number ?? null, siebenmeter: e.siebenmeter === true, hinweise, auszeitNr,
+    };
+  });
+}
+
+/** Der Name einer Seite im Ticker: die eigene als Kurzname des Vereins, der Gegner wie in der Spielliste. */
+function seitenName(m: HandballMatchView, fuerHeim: boolean | null): string | null {
+  if (fuerHeim === null) return null;
+  return fuerHeim === m.is_home ? vereinsKurzname() : gegnerVon(m);
+}
+
+function minuteText(e: { minute: number | null }): string {
+  return e.minute !== null ? `${Math.max(1, Math.ceil(e.minute))}.` : '–';
+}
+
+/** Eine Zeile des Tickers als HTML. */
+function tickerZeile(m: HandballMatchView, e: TickerEreignis, namen: Map<string, string>): string {
+  const min = `<span class="min">${minuteText(e)}</span>`;
+  const fuer = seitenName(m, e.fuerHeim);
+  const wer = e.fuerHeim === null ? null : werfer({ player_id: e.playerId, number: e.number }, e.eigenes, namen);
+  const wen = `${fuer ? ` für ${h(fuer)}` : ''}${wer ? ` <span class="werfer">(${h(wer)})</span>` : ''}`;
+  if (e.art === 'anpfiff' || e.art === 'halbzeit' || e.art === 'abpfiff') {
+    const text = e.art === 'halbzeit' ? `Halbzeit · <b>${e.home}:${e.away}</b>`
+      : e.art === 'abpfiff' ? `Abpfiff · <b>${e.home}:${e.away}</b>`
+        : /^2\./.test(e.block) ? 'Anpfiff 2. Halbzeit' : 'Anpfiff';
+    return `<li class="phase">${min} ${text}</li>`;
+  }
+  if (e.art === 'tor') {
+    const hinweise = e.hinweise.map(t => ` <span class="hinweis">${h(t)}</span>`).join('');
+    return `<li${e.eigenes ? ' class="eigen"' : ''}>${min} Tor${e.siebenmeter ? ' (7m)' : ''}${wen} · <b>${e.home}:${e.away}</b>${hinweise}</li>`;
+  }
+  const marke = e.art === 'zeitstrafe' ? '<span class="strafe zeit">2′</span>Zeitstrafe'
+    : e.art === 'verwarnung' ? '<span class="strafe gelb" aria-hidden="true"></span>Verwarnung'
+      : e.art === 'disqualifikation' ? '<span class="strafe rot" aria-hidden="true"></span>Disqualifikation'
+        : e.art === 'auszeit' ? `<span class="strafe zeit">T</span>Auszeit${e.auszeitNr ? ` ${e.auszeitNr}/3` : ''}`
+          : '<span class="strafe zeit">7m</span>Siebenmeter verworfen';
+  return `<li class="karte${e.eigenes ? ' eigen' : ''}">${min} ${marke}${wen}</li>`;
+}
+
+/** Ein Ereignis als Klartext — für die Ansage an Screenreader und die Startseite. */
+export function ereignisKlartext(m: HandballMatchView, e: TickerEreignis, namen: Map<string, string>): string {
+  const fuer = seitenName(m, e.fuerHeim);
+  const wer = e.fuerHeim === null ? null : werfer({ player_id: e.playerId, number: e.number }, e.eigenes, namen);
+  const wen = `${fuer ? ` ${fuer}` : ''}${wer ? ` (${wer})` : ''}`;
+  const stand = `${e.home}:${e.away}`;
+  switch (e.art) {
+    case 'tor': return `${minuteText(e)} Tor${e.siebenmeter ? ' (7m)' : ''}${wen} · ${stand}`;
+    case 'zeitstrafe': return `${minuteText(e)} Zeitstrafe${wen}`;
+    case 'verwarnung': return `${minuteText(e)} Verwarnung${wen}`;
+    case 'disqualifikation': return `${minuteText(e)} Disqualifikation${wen}`;
+    case 'auszeit': return `${minuteText(e)} Auszeit${wen}`;
+    case 'siebenmeter_fehlwurf': return `${minuteText(e)} Siebenmeter verworfen${wen}`;
+    case 'halbzeit': return `Halbzeit · ${stand}`;
+    case 'abpfiff': return `Abpfiff · ${stand}`;
+    default: return /^2\./.test(e.block) ? 'Anpfiff 2. Halbzeit' : 'Anpfiff';
+  }
+}
+
+/** Dauer einer Zeitstrafe; eine Disqualifikation schwächt die Mannschaft ebenso zwei Minuten. */
+const STRAFE_MIN = 2;
+
 /**
- * Die eigene Aufstellung im laufenden Spiel (Reiter „Aufstellung“): Nummer, Name, Tore,
- * 7m (Treffer/Versuche) und Zeitstrafen. Namen aus dem Kader; ohne Eintrag
- * bleibt die Nummer. Sortiert nach Rückennummer.
+ * Über- oder Unterzahl aus den Strafen: Wer gerade wie viele Spieler auf der
+ * Bank hat, gemessen an der Spielminute `jetzt` (Minute über beide
+ * Halbzeiten). Null, wenn beide gleich viele haben.
  */
-function aufstellungHtml(spieler: HandballLiveSpieler[], namen: Map<string, string>): string {
+export function zahlenverhaeltnis(ereignisse: TickerEreignis[], jetzt: number): { eigeneWeniger: number; gegnerWeniger: number; bis: number } | null {
+  const aktiv = ereignisse.filter(e => (e.art === 'zeitstrafe' || e.art === 'disqualifikation') && e.minute !== null && e.fuerHeim !== null
+    && e.minute <= jetzt && jetzt < e.minute + STRAFE_MIN);
+  const eigene = aktiv.filter(e => e.eigenes);
+  const gegner = aktiv.filter(e => !e.eigenes);
+  if (eigene.length === gegner.length) return null;
+  const mehr = eigene.length > gegner.length ? eigene : gegner;
+  return { eigeneWeniger: eigene.length, gegnerWeniger: gegner.length, bis: Math.max(...mehr.map(e => (e.minute as number) + STRAFE_MIN)) };
+}
+
+/** „29:39“ → Sekunden; null ohne lesbare Uhr. */
+function uhrSekunden(min: string | null | undefined): number | null {
+  const t = /^(\d{1,3})(?::(\d{2}))?/.exec(min ?? '');
+  return t ? Number(t[1]) * 60 + Number(t[2] ?? 0) : null;
+}
+
+/** So lange zählt die Seite die Spieluhr ohne neues Ereignis weiter — danach steht sie wieder. */
+export const UHR_WEITER_MAX_S = 5 * 60;
+
+function uhrText(sek: number): string {
+  return `${Math.floor(sek / 60)}:${String(Math.floor(sek % 60)).padStart(2, '0')}`;
+}
+
+/**
+ * Die Spieluhr der Live-Ansicht. Die Quelle nennt nur die Minute des letzten
+ * Ereignisses; ab dem Zeitpunkt, an dem der Live-Takt sie zuerst sah, zählt
+ * die Seite weiter (höchstens fünf Minuten, `app.js` jede Sekunde) und
+ * schreibt „ca.“ davor. In der Halbzeitpause steht sie.
+ */
+function spieluhrHtml(live: HandballLiveView, pause: boolean, now: Date): { html: string; sekunden: number | null } {
+  const basis = uhrSekunden(live.minute);
+  if (basis === null) return { html: '', sekunden: null };
+  if (pause) return { html: '<span class="uhr">Halbzeitpause</span>', sekunden: basis };
+  const seit = live.uhr_seit ? Date.parse(live.uhr_seit) : NaN;
+  const weiter = Number.isFinite(seit) ? Math.min(UHR_WEITER_MAX_S, Math.max(0, (now.getTime() - seit) / 1000)) : 0;
+  const sek = basis + weiter;
+  const daten = Number.isFinite(seit) ? ` data-uhr="${basis}" data-uhr-seit="${seit}" data-uhr-max="${UHR_WEITER_MAX_S}"` : '';
+  return { html: `<span class="uhr"${daten}>${weiter > 0 ? 'ca. ' : ''}${uhrText(sek)} Min.</span>`, sekunden: sek };
+}
+
+/**
+ * Die eigene Aufstellung (Reiter „Aufstellung“): Nummer, Name, Tore, 7m
+ * (Treffer/Versuche) und Zeitstrafen. Die Aufstellung der Quelle kommt nur
+ * alle zwei Minuten; Tore, Strafen und Siebenmeter zählt die Seite deshalb
+ * zusätzlich aus dem Ticker und nimmt je Spalte den höheren Wert — so
+ * widersprechen sich Ticker und Tabelle nicht. Namen aus dem Kader, ohne
+ * Eintrag bleibt die Nummer. Sortiert nach Rückennummer.
+ */
+function aufstellungHtml(spieler: HandballLiveSpieler[], namen: Map<string, string>, ereignisse: TickerEreignis[] = []): string {
+  const zaehle = (id: string, pruefe: (e: TickerEreignis) => boolean) => ereignisse.filter(e => e.eigenes && e.playerId === id && pruefe(e)).length;
   const zeilen = spieler.slice().sort((a, b) => a.number - b.number).map(p => {
     const name = namen.get(p.playerId) ?? '–';
-    const sieben = p.sevenMeterAttempts > 0 ? `${p.sevenMeterGoals}/${p.sevenMeterAttempts}` : '–';
-    return `<tr><td class="nr">${p.number}</td><td>${h(name)}${p.isGoalkeeper ? ' <span class="muted small">TW</span>' : ''}</td><td class="z">${p.goals || '–'}</td><td class="z">${sieben}</td><td class="z">${p.twoMinutes > 0 ? `${p.twoMinutes}×` : '–'}</td></tr>`;
+    const tore = Math.max(p.goals, zaehle(p.playerId, e => e.art === 'tor'));
+    const siebenTore = Math.max(p.sevenMeterGoals, zaehle(p.playerId, e => e.art === 'tor' && e.siebenmeter));
+    const siebenVersuche = Math.max(p.sevenMeterAttempts, siebenTore + zaehle(p.playerId, e => e.art === 'siebenmeter_fehlwurf'));
+    const zeitstrafen = Math.max(p.twoMinutes, zaehle(p.playerId, e => e.art === 'zeitstrafe'));
+    const sieben = siebenVersuche > 0 ? `${siebenTore}/${siebenVersuche}` : '–';
+    return `<tr><td class="nr">${p.number}</td><td>${h(name)}${p.isGoalkeeper ? ' <span class="muted small">TW</span>' : ''}</td><td class="z">${tore || '–'}</td><td class="z">${sieben}</td><td class="z">${zeitstrafen > 0 ? `${zeitstrafen}×` : '–'}</td></tr>`;
   }).join('');
   return `<table class="livekader" aria-label="Aufstellung und Statistik"><thead><tr><th class="nr">Nr.</th><th>Name</th><th class="z">Tore</th><th class="z">7m</th><th class="z">2 Min.</th></tr></thead><tbody>${zeilen}</tbody></table>`;
 }
@@ -870,10 +1038,25 @@ function aufstellungHtml(spieler: HandballLiveSpieler[], namen: Map<string, stri
 /** Die Steuerung der Live-Meldungen: Vibration an oder aus — gilt nur für dieses Gerät, das Skript blendet sie ein. */
 export const VIBRATION_KNOPF = `<button type="button" class="btn ghost" data-vibration aria-pressed="true" hidden><span data-an>${ico('vibrate')} Vibration an</span><span data-aus hidden>${ico('vibrateOff')} Vibration aus</span></button>`;
 
+/** Der Schalter „Nur Tore“ über dem Ticker — gilt nur für dieses Gerät, das Skript blendet ihn ein. */
+const TICKER_FILTER_KNOPF = '<button type="button" class="btn ghost filterknopf" data-tickerfilter aria-pressed="false" hidden>Nur Tore</button>';
+
+/** Drei Reiter ohne Skript: Radioknöpfe in einer Leiste, `:has()` zeigt das gewählte Feld. */
+function reiterHtml(m: HandballMatchView, felder: Array<{ art: string; titel: string; inhalt: string }>): string {
+  const sauber = m.match_id.replace(/[^\w-]/g, '');
+  const rid = (art: string) => `reiter-${art}-${sauber}`;
+  // Die IDs tragen die Spiel-ID, damit `app.js` die Wahl über die Aktualisierung rettet.
+  const leiste = felder.map((f, i) => `<input type="radio" class="reiter-wahl w-${f.art}" name="reiter-${h(m.match_id)}" id="${rid(f.art)}"${i === 0 ? ' checked' : ''}><label for="${rid(f.art)}">${f.titel}</label>`).join('');
+  return `<div class="reiter">
+    <div class="reiter-leiste" role="radiogroup" aria-label="Ansicht">${leiste}</div>
+    ${felder.map(f => `<div class="reiter-feld f-${f.art}">${f.inhalt}</div>`).join('\n    ')}
+  </div>`;
+}
+
 /**
  * Die Live-Ansicht anstelle von „Nächstes Spiel": Spielstand klassisch (Heim
- * links, Gast rechts), Spieluhr und Halbzeit, die letzten Tore mit Werfer und
- * der Stand der Quelle. Liest nur, was der Live-Takt gespeichert hat; fehlt
+ * links, Gast rechts), Spieluhr, Über-/Unterzahl und drei Reiter — Ticker,
+ * Aufstellung, Spielinfo. Liest nur, was der Live-Takt gespeichert hat; fehlt
  * es (der Takt ist aus oder die Quelle meldet noch nichts), bleibt es beim
  * Spielstand der Spielliste und einem Hinweis.
  */
@@ -884,67 +1067,48 @@ function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now: Date):
   const heim = mitLive ? live.home : m.score_home;
   const gast = mitLive ? live.away : m.score_away;
   const stand = heim !== null && gast !== null ? `${heim}:${gast}` : '–:–';
-  const uhr = [live?.minute ? `${live.minute} Min.` : null, live?.block ?? null].filter(Boolean).join(' · ');
-  const hz = live?.halftime ? `Halbzeit ${live.halftime.home}:${live.halftime.away}` : '';
+  const hz = live?.halftime ? `${live.halftime.home}:${live.halftime.away}` : '';
   const halle = [m.venue_name, m.venue_address].filter(Boolean).join(', ');
   const namen = new Map(rosterFor(team.team_id).map(r => [r.playerId, r.name] as const));
-  // Wem das Ereignis gehört, sagt die Quelle (is_home); bei älteren Ständen ohne das Feld verrät der Stand davor das Tor.
-  let davor = { home: 0, away: 0 };
-  let toreZahl = 0;
-  const eintraege = live ? live.items.map(e => {
-    const art = e.kind ?? (e.goal ? 'tor' : null);
-    const fuerHeim = typeof e.is_home === 'boolean' ? e.is_home
-      : art === 'tor' ? (e.home > davor.home ? true : e.away > davor.away ? false : null) : null;
-    davor = { home: e.home, away: e.away };
-    const fuer = fuerHeim === null ? null : fuerHeim ? m.home_name : m.away_name;
-    const wer = fuerHeim === null ? null : werfer(e, fuerHeim === m.is_home, namen);
-    const eigenes = fuerHeim !== null && fuerHeim === m.is_home;
-    const min = `<span class="min">${e.minute !== null ? `${Math.max(1, Math.ceil(e.minute))}.` : '–'}</span>`;
-    const wen = `${fuer ? ` für ${h(fuer)}` : ''}${wer ? ` <span class="werfer">(${h(wer)})</span>` : ''}`;
-    if (art === 'anpfiff' || art === 'halbzeit') {
-      const zweite = /^2\./.test(e.block);
-      const text = art === 'halbzeit' ? `Halbzeit · <b>${e.home}:${e.away}</b>` : zweite ? 'Anpfiff 2. Halbzeit' : 'Anpfiff';
-      return `<li class="phase">${min} ${text}</li>`;
-    }
-    if (art === 'tor') {
-      toreZahl++;
-      return `<li${eigenes ? ' class="eigen"' : ''}>${min} Tor${wen} · <b>${e.home}:${e.away}</b></li>`;
-    }
-    const strafe = art === 'zeitstrafe' ? '<span class="strafe zeit">2′</span>Zeitstrafe'
-      : art === 'verwarnung' ? '<span class="strafe gelb" aria-hidden="true"></span>Verwarnung'
-        : art === 'disqualifikation' ? '<span class="strafe rot" aria-hidden="true"></span>Disqualifikation'
-          : art === 'auszeit' ? '<span class="strafe zeit">T</span>Auszeit'
-            : '<span class="strafe zeit">7m</span>Siebenmeter verworfen';
-    return `<li class="karte${eigenes ? ' eigen' : ''}">${min} ${strafe}${wen}</li>`;
-  }).reverse() : [];
-  const mitStrafen = eintraege.length > toreZahl;
+  const ereignisse = live ? tickerEreignisse(m, live.items) : [];
+  const letztes = ereignisse[ereignisse.length - 1];
+  const pause = letztes?.art === 'halbzeit';
+  const uhr = live ? spieluhrHtml(live, pause, now) : { html: '', sekunden: null };
+  // Die Minute über beide Halbzeiten, an der die Strafen gemessen werden: das letzte Ereignis plus die weitergezählte Zeit.
+  const letzteMinute = [...ereignisse].reverse().find(e => e.minute !== null)?.minute ?? null;
+  const basis = uhrSekunden(live?.minute);
+  const jetztMinute = letzteMinute !== null ? letzteMinute + (uhr.sekunden !== null && basis !== null ? (uhr.sekunden - basis) / 60 : 0) : null;
+  const zahl = jetztMinute !== null && !pause ? zahlenverhaeltnis(ereignisse, jetztMinute) : null;
+  const wir = vereinsKurzname();
+  const zahlHtml = zahl ? `<p class="zahl ${zahl.eigeneWeniger > zahl.gegnerWeniger ? 'unter' : 'ueber'}">${h(wir)} in ${zahl.eigeneWeniger > zahl.gegnerWeniger ? 'Unterzahl' : 'Überzahl'} · bis ca. ${Math.ceil(zahl.bis)}. Min.</p>` : '';
+
+  const zeilen = ereignisse.map(e => tickerZeile(m, e, namen)).reverse();
+  const nurToreMoeglich = ereignisse.some(e => e.art !== 'tor');
   const TICKER_SICHTBAR = 6;
-  const tore = eintraege.slice(0, TICKER_SICHTBAR).join('');
-  const aeltere = eintraege.slice(TICKER_SICHTBAR);
-  const aufstellung = live?.aufstellung && live.aufstellung.length > 0 ? aufstellungHtml(live.aufstellung, namen) : '';
-  const vorMin = live ? Math.max(0, Math.round((now.getTime() - Date.parse(live.fetched_at)) / 60000)) : null;
-  const routen = routenLinks(m);
-  // Drei Reiter ohne Skript: je ein Radioknopf vor den Feldern, der Stil zeigt das gewählte.
-  // Die IDs tragen die Spiel-ID, damit `app.js` die Wahl über die 30-s-Aktualisierung rettet.
-  const rid = (art: string) => `reiter-${art}-${m.match_id.replace(/[^\w-]/g, '')}`;
-  const reiter = [
-    { art: 'ticker', titel: 'Ticker' },
-    { art: 'kader', titel: 'Aufstellung' },
-    { art: 'info', titel: 'Spielinfo' },
-  ].map((r, i) => `<input type="radio" class="reiter-wahl w-${r.art}" name="reiter-${h(m.match_id)}" id="${rid(r.art)}"${i === 0 ? ' checked' : ''}><label for="${rid(r.art)}">${r.titel}</label>`).join('');
-  const tickerFeld = tore
-    ? `<ol class="livetore" aria-label="${mitStrafen ? 'Letzte Ereignisse' : 'Letzte Tore'}">${tore}</ol>
-    ${aeltere.length > 0 ? `<details class="more ticker"><summary>${mitStrafen ? `Alle ${eintraege.length} Ereignisse` : `Alle ${eintraege.length} Tore`}</summary><ol class="livetore" aria-label="${mitStrafen ? 'Frühere Ereignisse' : 'Frühere Tore'}">${aeltere.join('')}</ol></details>` : ''}`
+  const oben = zeilen.slice(0, TICKER_SICHTBAR).join('');
+  const aeltere = zeilen.slice(TICKER_SICHTBAR);
+  const wort = nurToreMoeglich ? 'Ereignisse' : 'Tore';
+  const tickerFeld = oben
+    ? `${nurToreMoeglich ? TICKER_FILTER_KNOPF : ''}<ol class="livetore" aria-label="Letzte ${wort}">${oben}</ol>
+    ${aeltere.length > 0 ? `<details class="more ticker"><summary>Alle ${zeilen.length} ${wort}</summary><ol class="livetore" aria-label="Frühere ${wort}">${aeltere.join('')}</ol></details>` : ''}`
     : '<p class="muted small">Noch kein Tor. Der Ticker füllt sich, sobald handball.net Ereignisse meldet.</p>';
-  const kaderFeld = aufstellung || '<p class="muted small">Die Aufstellung kommt, sobald handball.net sie meldet.</p>';
+  const kaderFeld = live?.aufstellung && live.aufstellung.length > 0
+    ? aufstellungHtml(live.aufstellung, namen, ereignisse)
+    : '<p class="muted small">Die Aufstellung kommt, sobald handball.net sie meldet.</p>';
+  const auszeit = (eigen: boolean) => ereignisse.filter(e => e.art === 'auszeit' && e.eigenes === eigen && e.fuerHeim !== null).length;
+  const routen = routenLinks(m);
   const infoFeld = `<ul class="lines spielinfo">
       <li><span class="lbl">Anwurf</span> ${h(ZEIT.format(start))} Uhr · ${m.is_home ? 'Heimspiel' : 'Auswärts'}</li>
-      ${hz ? `<li><span class="lbl">Halbzeit</span> ${h(hz.replace('Halbzeit ', ''))}</li>` : ''}
+      ${hz ? `<li><span class="lbl">Halbzeit</span> ${h(hz)}</li>` : ''}
+      ${ereignisse.length > 0 ? `<li><span class="lbl">Auszeiten</span> ${h(wir)} ${auszeit(true)}/3 · ${h(gegnerVon(m))} ${auszeit(false)}/3</li>` : ''}
       <li><span class="lbl">Wettbewerb</span> ${h(m.competition_name)}${m.round ? `, ${m.round}. Spieltag` : ''}</li>
       ${halle ? `<li><span class="lbl">Halle</span> ${ico('pin')} ${h(halle)}</li>` : ''}
     </ul>
     ${routen.length > 0 ? `<div class="row" style="margin-top:var(--space-3)">${routen.map(r => `<a class="btn ghost" href="${h(r.href)}" target="_blank" rel="noopener noreferrer">${ico('route')} ${h(r.label)}</a>`).join('')}</div>` : ''}`;
-  return `<section class="card dark next live s-next" id="naechstes">
+  const vorMin = live ? Math.max(0, Math.round((now.getTime() - Date.parse(live.fetched_at)) / 60000)) : null;
+  const ansage = letztes ? ereignisKlartext(m, letztes, namen) : '';
+  const uhrZeile = [uhr.html, live?.block && !pause ? h(live.block) : null, hz ? `Halbzeit ${h(hz)}` : null].filter(Boolean).join(' · ');
+  return `<section class="card dark next live s-next" id="naechstes"${ansage ? ` data-ansage="${h(ansage)}"` : ''}>
   <h2>Läuft gerade <span class="badge live">Live</span></h2>
   <div class="livestand" aria-label="Spielstand" data-stand="${heim !== null && gast !== null ? stand : ''}" data-heim="${m.is_home ? '1' : '0'}">
     <span class="seite">${h(m.home_name)}</span>
@@ -952,14 +1116,14 @@ function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now: Date):
     <span class="seite">${h(m.away_name)}</span>
   </div>
   <div class="info">
-    <span>${uhr ? h(uhr) : 'Anwurf war um ' + h(ZEIT.format(start)) + ' Uhr'}${hz ? ` · ${h(hz)}` : ''}</span>
+    <span>${uhrZeile || 'Anwurf war um ' + h(ZEIT.format(start)) + ' Uhr'}</span>
   </div>
-  <div class="reiter" role="group" aria-label="Ansicht">
-    ${reiter}
-    <div class="reiter-feld f-ticker">${tickerFeld}</div>
-    <div class="reiter-feld f-kader">${kaderFeld}</div>
-    <div class="reiter-feld f-info">${infoFeld}</div>
-  </div>
+  ${zahlHtml}
+  ${reiterHtml(m, [
+    { art: 'ticker', titel: 'Ticker', inhalt: tickerFeld },
+    { art: 'kader', titel: 'Aufstellung', inhalt: kaderFeld },
+    { art: 'info', titel: 'Spielinfo', inhalt: infoFeld },
+  ])}
   <p class="muted small" style="margin:10px 0 0">${vorMin !== null ? (vorMin < 1 ? 'Stand gerade eben' : `Stand vor ${vorMin} Min.`) : 'Der Zwischenstand kommt, sobald handball.net ihn liefert'} · die Seite aktualisiert sich selbst · Quelle: <a href="${h(m.url)}" target="_blank" rel="noopener noreferrer">handball.net</a></p>
   <div class="row" style="margin-top:14px">
     ${VIBRATION_KNOPF}
@@ -967,8 +1131,58 @@ function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now: Date):
 </section>`;
 }
 
+/** Die gemeldete Aufstellung vor dem Anwurf: Nummer und Name, sortiert nach Rückennummer. */
+function vorabKaderHtml(spieler: HandballLiveSpieler[], namen: Map<string, string>): string {
+  const zeilen = spieler.slice().sort((a, b) => a.number - b.number)
+    .map(p => `<li><span class="nr">${p.number}</span> ${h(namen.get(p.playerId) ?? '–')}${p.isGoalkeeper ? ' <span class="muted small">TW</span>' : ''}</li>`).join('');
+  return `<details class="more aufstellung-vorab"><summary>Aufstellung (${spieler.length} gemeldet)</summary><ul class="vorabkader">${zeilen}</ul></details>`;
+}
+
+/**
+ * Das Fazit eine Stunde lang nach dem Abpfiff anstelle von „Nächstes Spiel“:
+ * Endstand, Halbzeit, beste Werfer, das Spiel in Sätzen und der ganze
+ * Ticker zum Aufklappen. Liest den letzten Stand des Live-Takts.
+ */
+function fazitHtml(team: HandballTeamView, m: HandballMatchView, live: HandballLiveView, naechstes: HandballMatchView | null): string {
+  const namen = new Map(rosterFor(team.team_id).map(r => [r.playerId, r.name] as const));
+  const ereignisse = tickerEreignisse(m, live.items);
+  const heim = m.score_home ?? live.home;
+  const gast = m.score_away ?? live.away;
+  const hz = m.halftime_home !== null && m.halftime_away !== null ? `${m.halftime_home}:${m.halftime_away}` : live.halftime ? `${live.halftime.home}:${live.halftime.away}` : '';
+  const ausgang = m.won === true ? 'Sieg' : m.won === false ? 'Niederlage' : 'Unentschieden';
+  // Beste Werfer der eigenen Mannschaft: aus der Aufstellung, ergänzt um die Tore im Ticker.
+  const imTicker = new Map<string, number>();
+  for (const e of ereignisse) if (e.art === 'tor' && e.eigenes && e.playerId) imTicker.set(e.playerId, (imTicker.get(e.playerId) ?? 0) + 1);
+  const nummer = new Map<string, number>();
+  for (const e of ereignisse) if (e.playerId && e.number !== null) nummer.set(e.playerId, e.number);
+  for (const p of live.aufstellung ?? []) nummer.set(p.playerId, p.number);
+  const toreJe = new Map<string, number>(imTicker);
+  for (const p of live.aufstellung ?? []) toreJe.set(p.playerId, Math.max(p.goals, imTicker.get(p.playerId) ?? 0));
+  const beste = [...toreJe.entries()].filter(([, t]) => t > 0).sort((a, b) => b[1] - a[1]).slice(0, 3)
+    .map(([id, t]) => `${namen.get(id) ?? (nummer.has(id) ? `Nr. ${nummer.get(id)}` : 'Unbekannt')} (${t})`);
+  const saetze = spielGeschichte({ ...m, events: live.items.filter(e => e.goal) });
+  const zeilen = ereignisse.map(e => tickerZeile(m, e, namen)).reverse();
+  const naechstesZeile = naechstes ? `<p class="muted small" style="margin:var(--space-3) 0 0">Nächstes Spiel: ${h(DATUM_LANG.format(new Date(naechstes.starts_at)))}, ${h(ZEIT.format(new Date(naechstes.starts_at)))} Uhr ${naechstes.is_home ? 'gegen' : 'bei'} ${h(gegnerVon(naechstes))}</p>` : '';
+  return `<section class="card dark next s-next fazit" id="naechstes">
+  <h2>Abpfiff <span class="badge">${h(ausgang)}</span></h2>
+  <div class="livestand" aria-label="Endstand">
+    <span class="seite">${h(m.home_name)}</span>
+    <b class="tore-gross">${heim ?? '–'}:${gast ?? '–'}</b>
+    <span class="seite">${h(m.away_name)}</span>
+  </div>
+  <div class="info"><span>${hz ? `Halbzeit ${h(hz)} · ` : ''}${h(m.competition_name)}${m.round ? `, ${m.round}. Spieltag` : ''}</span></div>
+  ${beste.length > 0 ? `<p class="beste"><span class="lbl">Beste Werfer</span> ${beste.map(b => h(b)).join(' · ')}</p>` : ''}
+  ${saetze.length > 0 ? `<ul class="lines geschichte">${saetze.map(t => `<li>${h(t)}</li>`).join('')}</ul>` : ''}
+  ${zeilen.length > 0 ? `<details class="more ticker"><summary>Ticker zum Nachlesen (${zeilen.length})</summary><ol class="livetore">${zeilen.join('')}</ol></details>` : ''}
+  ${naechstesZeile}
+</section>`;
+}
+
 function naechstesSpielHtml(team: HandballTeamView, now: Date, baseUrl: string): string {
   const m = team.next_match;
+  // Eine Stunde nach dem Abpfiff steht hier das Fazit — außer, das nächste Spiel läuft schon.
+  const vorbei = team.matches.filter(x => x.nachlauf).sort((a, b) => b.starts_at.localeCompare(a.starts_at))[0];
+  if (vorbei?.nachlauf && !m?.is_live) return fazitHtml(team, vorbei, vorbei.nachlauf, m ?? null);
   if (!m) {
     return `<section class="card dark next s-next" id="naechstes"><h2>Nächstes Spiel</h2><p class="muted">Kein weiteres Spiel angesetzt.</p></section>`;
   }
@@ -986,7 +1200,8 @@ function naechstesSpielHtml(team: HandballTeamView, now: Date, baseUrl: string):
     ${halle ? `<span>${ico('pin')} ${h(halle)}</span>` : ''}
     <span class="muted small">${h(m.competition_name)}${m.round ? `, ${m.round}. Spieltag` : ''}</span>
   </div>
-  <p class="livehinweis"><span class="punkt" aria-hidden="true"></span><span><b>Live ab Anwurf:</b> Ab ${h(ZEIT.format(start))} Uhr zeigt diese Seite hier den Spielstand und die Tore. Sie aktualisiert sich alle 30 Sekunden, meldet Tore mit Vibration und schaltet sich 20 Minuten vorher selbst um.</span></p>
+  <p class="livehinweis"><span class="punkt" aria-hidden="true"></span><span><b>Live ab Anwurf:</b> Ab ${h(ZEIT.format(start))} Uhr zeigt diese Seite hier den Spielstand und die Tore. Sie aktualisiert sich alle 15 Sekunden, meldet Tore mit Vibration und schaltet sich 20 Minuten vorher selbst um.</span></p>
+  ${m.vorab_aufstellung && m.vorab_aufstellung.length > 0 ? vorabKaderHtml(m.vorab_aufstellung, new Map(rosterFor(team.team_id).map(r => [r.playerId, r.name] as const))) : ''}
   ${gegnerSteckbriefHtml(team, m, now)}
   <div class="row" style="margin-top:14px">
     ${teilenHtml({ url: baseUrl, titel: `${m.home_name} gegen ${m.away_name}`, text: `${m.home_name} gegen ${m.away_name} · ${DATUM_LANG.format(start)}, ${ZEIT.format(start)} Uhr${halle ? ` · ${halle}` : ''}`, bild: './bild/spiel.png' }).replace('class="btn teilen"', 'class="btn ghost teilen"')}

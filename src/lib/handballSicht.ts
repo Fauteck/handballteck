@@ -33,6 +33,16 @@ function liveAusZeile(payload: string | null): HandballLiveView | null {
   }
 }
 
+/** Wie lange nach dem letzten Live-Abruf das Fazit statt „Nächstes Spiel“ steht. */
+export const NACHLAUF_MS = 60 * 60 * 1000;
+
+function nachlaufAus(status: string, payload: string | null, now = Date.now()): HandballLiveView | null {
+  if (status !== 'finished') return null;
+  const live = liveAusZeile(payload);
+  if (!live || live.items.length === 0 || now - Date.parse(live.fetched_at) > NACHLAUF_MS) return null;
+  return live;
+}
+
 export interface HandballMatchView {
   match_id: string;
   season_id: number;
@@ -43,6 +53,10 @@ export interface HandballMatchView {
   is_live: boolean;
   /** Der Zwischenstand des Live-Takts; null, solange keiner geholt wurde oder das Spiel nicht läuft. */
   live: HandballLiveView | null;
+  /** Die Aufstellung, die der Live-Vorlauf kurz vor dem Anwurf geholt hat; sonst null. */
+  vorab_aufstellung?: HandballLiveState['aufstellung'];
+  /** Der letzte Live-Stand eines Spiels, das seit höchstens einer Stunde vorbei ist — für das Fazit. */
+  nachlauf?: HandballLiveView | null;
   round: number | null;
   competition_name: string;
   home_id: string;
@@ -183,6 +197,8 @@ function sicht(r: typeof handball_team_match.$inferSelect, rated = false): Handb
     status_name: r.status_name,
     is_live: laeuftGerade(r.status, r.starts_at),
     live: laeuftGerade(r.status, r.starts_at) ? liveAusZeile(r.live_payload) : null,
+    vorab_aufstellung: r.status === 'scheduled' && !laeuftGerade(r.status, r.starts_at) ? (liveAusZeile(r.live_payload)?.aufstellung ?? null) : null,
+    nachlauf: nachlaufAus(r.status, r.live_payload),
     round: r.round,
     competition_name: r.competition_name,
     home_id: r.home_id,

@@ -941,9 +941,29 @@ describe('Gruppen, Vereinsname und Live-Stand', () => {
     expect(m.live!.items.map(e => [e.kind, e.home, e.away])).toEqual([['anpfiff', 0, 0], ['tor', 1, 0], ['zeitstrafe', 1, 0], ['tor', 4, 3]]);
     expect(m.live!.aufstellung).toEqual([{ playerId: 'p-lieck', number: 25, isGoalkeeper: false, goals: 3, sevenMeterGoals: 1, sevenMeterAttempts: 2, twoMinutes: 1 }]);
     // Die Aufstellung kommt höchstens alle zwei Minuten, der Stand in jedem Takt.
+    const uhrSeit = m.live!.uhr_seit;
+    expect(uhrSeit).toEqual(expect.any(String));
     await mod.syncHandballTeams();
     expect(f.mock.calls.filter(c => String(c[0]).includes('/lineups'))).toHaveLength(1);
-    expect(mod.handballOverview().teams[0].next_match!.live!.aufstellung).toHaveLength(1);
+    const danach = mod.handballOverview().teams[0].next_match!.live!;
+    expect(danach.aufstellung).toHaveLength(1);
+    // Dieselbe Minute der Quelle: Die Uhr zählt vom ersten Sehen weiter, nicht vom letzten Abruf.
+    expect(danach.uhr_seit).toBe(uhrSeit);
+  });
+
+  it('holt kurz vor dem Anwurf schon die Aufstellung, aber noch keinen Zwischenstand', async () => {
+    trageTeamEin();
+    legeSpiel({ starts_at: new Date(Date.now() + 3 * 60 * 1000).toISOString() });
+    const f = quelle([spiel({ id: 'm1', date: quellzeit(Date.now() + 3 * 60 * 1000) })]);
+    const davor = f.getMockImplementation()!;
+    f.mockImplementation((url: string) => String(url).includes('/lineups')
+      ? Promise.resolve(antwort({ data: { local: { team: { id: 96254, name: 'HSG WÖLFE VOREIFEL' }, players: [{ player: { id: 'p-lieck' }, number: 25 }], staff: [] }, visitor: { team: { id: 96300, name: 'HV ERFTSTADT' }, players: [], staff: [] } } }))
+      : davor(url));
+    await mod.syncHandballTeams();
+    const m = mod.handballOverview().teams[0].next_match!;
+    expect(m.is_live).toBe(false);
+    expect(m.vorab_aufstellung).toEqual([expect.objectContaining({ playerId: 'p-lieck', number: 25 })]);
+    expect(f.mock.calls.filter(c => String(c[0]).includes('/events'))).toHaveLength(0);
   });
 });
 

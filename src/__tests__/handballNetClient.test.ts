@@ -320,6 +320,21 @@ describe('Torfolge', () => {
     expect(liste[1]).toMatchObject({ minute: 28, home: 1, away: 0, goal: false, block: '2. Halbzeit' });
   });
 
+  it('liest den nachgebauten Verlauf des Live-Spiels vom 29.11.2026 ohne offene Ereignisnamen', async () => {
+    const { readFileSync } = await import('fs');
+    const roh = JSON.parse(readFileSync(new URL('./fixtures/live-ereignisse-2026-11-29.json', import.meta.url), 'utf8'));
+    const stand = liveStandAus(roh.data);
+    expect(stand.items.map(e => e.kind)).toEqual(['anpfiff', 'tor', 'tor', 'zeitstrafe', 'siebenmeter_fehlwurf', 'auszeit', 'halbzeit', 'anpfiff', 'tor']);
+    // Nur Verwaltungsmeldungen bleiben ohne Zuordnung — kommt ein neuer Name dazu, fällt er hier auf.
+    expect(stand.unbekannt.sort()).toEqual(['Offizieller entfernt', 'Offizieller hinzugefügt', 'Schnelle Anmeldung', 'Spieler aufgestellt']);
+    expect(stand.torArten).toEqual([]);
+    expect(stand).toMatchObject({ home: 1, away: 2, halftime: { home: 1, away: 1 } });
+    // Ein 7m-Tor erkennt die Seite am Namen und meldet ihn als Tor-Art.
+    const sieben = liveStandAus([{ minute: '03:00', block: ' 1. Halbzeit', event_type: { name: 'Siebenmeter Tor', is_goal: true }, score: { local: 1, visitor: 0 } }]);
+    expect(sieben.items[0]).toMatchObject({ kind: 'tor', siebenmeter: true });
+    expect(sieben.torArten).toEqual(['Siebenmeter Tor']);
+  });
+
   it('erkennt Zeitstrafen, Verwarnungen und Disqualifikationen am Namen und meldet Unbekanntes', () => {
     const art = (name: string, is_goal = false) => ereignisArt({ name, is_goal });
     expect(art('Tor', true)).toBe('tor');
