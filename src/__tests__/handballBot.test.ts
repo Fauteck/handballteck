@@ -593,61 +593,26 @@ describe('Zweite Runde: Halbzeit, Bericht, Verlegung, Route, Steckbrief', () => 
     expect(dbRef.select().from(schemaRef.handball_team_match).all()[0]).toMatchObject({ halftime_home: 13, halftime_away: 12 });
   });
 
-  it('schickt nach dem Endstand den Spielbericht, hebt ihn auf, und /bericht liest ihn ohne Abruf', async () => {
+  it('schickt nach dem Endstand keinen Spielbericht mehr; /bericht nennt nur den Bogen', async () => {
     abonniere();
-    legeSpiel({ starts_at: new Date(Date.now() - 90 * 60 * 1000).toISOString(), status: 'finished', score_home: 30, score_away: 22, report_url: 'https://handball360.isquad.de/pdf?id=1' });
+    legeSpiel({ starts_at: new Date(Date.now() - 90 * 60 * 1000).toISOString(), status: 'finished', score_home: 30, score_away: 22, report_url: 'https://handball360.isquad.de/pdf?id=1',
+      report_text: 'Einleitung.\n\n## Fazit\n\nVerdient gewonnen.' });
     const f = quelle({
       '/lineups': { data: { local: { team: { id: 96254, name: 'HSG WÖLFE VOREIFEL' }, players: [{ player: { id: 'p-x' }, number: 9, goals: 3 }], staff: [] }, visitor: { team: { id: 96300, name: 'HV ERFTSTADT' }, players: [], staff: [] } } },
-      '/additional-info': { data: [{ chronicle: '<h1>Spielbericht</h1><h2>Erste Halbzeit</h2><p>Früh in Führung &amp; nie abgegeben.</p>' }] },
+      '/additional-info': { data: [{ chronicle: '<h2>Erste Halbzeit</h2><p>Früh in Führung.</p>' }] },
     });
     const { deps, gesendet } = sammler();
     await bot.pushHandballBot(new Date(), deps);
-    expect(gesendet.map(g => g.text.slice(0, 2))).toEqual(['🏁', '📰']);
-    expect(gesendet[1].text).toContain('<b>Spielbericht: HSG Wölfe Voreifel – HV Erftstadt 30:22</b>');
-    expect(gesendet[1].text).toContain('<b>Erste Halbzeit</b>');
-    expect(gesendet[1].text).toContain('Früh in Führung &amp; nie abgegeben.');
-    expect(gesendet[1].text).toContain('Spielberichtsbogen (PDF)');
-    // Die Aufstellung ist aufgehoben.
-    expect(dbRef.select().from(schemaRef.handball_match_player).all()).toHaveLength(1);
-    const aufrufe = f.mock.calls.length;
-    await bot.handleHandballUpdate(update('/bericht'), deps);
-    expect(gesendet[2].text).toContain('Erste Halbzeit');
-    expect(f.mock.calls.length).toBe(aufrufe);
-    // Ein zweiter Takt schickt nichts erneut.
     await bot.pushHandballBot(new Date(), deps);
-    expect(gesendet).toHaveLength(3);
-  });
-
-  it('glättet im Bericht die Titelschreibung der Quelle mit den Namen aus der Datenbank', () => {
-    const team = { team_id: TEAM, name: 'HSG Wölfe Voreifel', label: 'B-Jugend', championship_name: 'B-Jugend', group: null, next_match: null, last_match: null, matches: [], standings: [] };
-    const m = {
-      match_id: 'm1', season_id: 2627, starts_at: new Date().toISOString(), status: 'finished', status_name: '', is_live: false, live: null, round: 3, competition_name: 'Kreisoberliga mB',
-      home_id: '96301', home_name: 'TV Palmersheim II', away_id: TEAM, away_name: 'HSG Wölfe Voreifel', is_home: false, score_home: 22, score_away: 30, won: true, rated: false,
-      halftime_home: null, halftime_away: null, venue_name: 'Peter-Weber-Halle Kuchenheim', venue_address: null, venue_lat: null, venue_lon: null, report_url: null,
-      report_text: 'Am 26. September trafen sich in der Peter-weber-halle Kuchenheim die Mannschaften von Tv Palmersheim Ii und Hsg Wölfe Voreifel im Rahmen der B-jugend - Kreisoberliga Mb.', events: null, url: 'u',
-    };
-    const t = bot.textBericht(team, m);
-    expect(t).toContain('in der Peter-Weber-Halle Kuchenheim die Mannschaften von TV Palmersheim II und HSG Wölfe Voreifel im Rahmen der B-Jugend - Kreisoberliga mB.');
-  });
-
-  it('/bericht holt einen fehlenden Bericht einmal selbst und hebt ihn auf; ohne Bericht der Bogen', async () => {
-    abonniere();
-    legeSpiel({ starts_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(), status: 'finished', score_home: 30, score_away: 22, report_url: 'https://handball360.isquad.de/pdf?id=1' });
-    const f = quelle({ '/additional-info': { data: [{ chronicle: null }] } });
-    const { deps, gesendet } = sammler();
+    expect(gesendet.map(g => g.text.slice(0, 2))).toEqual(['🏁']);
+    expect(f.mock.calls.filter(c => String(c[0]).includes('/additional-info'))).toHaveLength(0);
+    // Unter dem Endstand kein Knopf „📰 Bericht“ mehr.
+    expect(JSON.stringify(gesendet[0].keyboard)).not.toContain('cmd:bericht');
+    // Ein alter Knopf aus früheren Nachrichten führt auf den Bogen, nicht auf den Text.
     await bot.handleHandballUpdate(update('/bericht'), deps);
-    expect(gesendet[0].text).toContain('noch keinen Spielbericht');
-    expect(gesendet[0].text).toContain('Spielberichtsbogen (PDF)');
-    expect(f.mock.calls.filter(c => String(c[0]).includes('/additional-info'))).toHaveLength(1);
-
-    quelle({ '/additional-info': { data: [{ chronicle: '<h2>Erste Halbzeit</h2><p>Los.</p>' }] } });
-    await bot.handleHandballUpdate(update('/bericht'), deps);
-    expect(gesendet[1].text).toContain('<b>Erste Halbzeit</b>');
-    // Danach steht er in der Datenbank — der dritte Aufruf holt nichts mehr.
-    const g = quelle({});
-    await bot.handleHandballUpdate(update('/bericht'), deps);
-    expect(gesendet[2].text).toContain('<b>Erste Halbzeit</b>');
-    expect(g.mock.calls.filter(c => String(c[0]).includes('/additional-info'))).toHaveLength(0);
+    expect(gesendet[1].text).toContain('Den Spielbericht gibt es hier nicht mehr.');
+    expect(gesendet[1].text).toContain('Spielberichtsbogen (PDF)');
+    expect(gesendet[1].text).not.toContain('Verdient gewonnen');
   });
 
   it('meldet Verlegung, Verschiebung und Absage — alte Zeilen nur gemerkt', async () => {
@@ -834,7 +799,8 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
     expect(reaktionen[0]).toMatchObject({ emoji: '🏆', messageId: 101 });
     // Der Endstand trägt Knöpfe: Tabelle, Bericht, Spielseite.
     const kb = endstaende[0].keyboard as { inline_keyboard: Array<Array<{ text: string }>> };
-    expect(kb.inline_keyboard.flat().map(b => b.text)).toEqual(expect.arrayContaining(['📊 Tabelle', '📰 Bericht', 'Spielseite']));
+    expect(kb.inline_keyboard.flat().map(b => b.text)).toEqual(expect.arrayContaining(['📊 Tabelle', '🥇 Torjäger', 'Spielseite']));
+    expect(kb.inline_keyboard.flat().map(b => b.text)).not.toContain('📰 Bericht');
   });
 
   it('nennt im Endstand Spieler des Spiels, erstes Saisontor und die Tabellenbewegung', async () => {
@@ -1132,23 +1098,6 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
 });
 
 describe('Befunde vom ersten Abend', () => {
-  it('kürzt den Bericht auf das Fazit mit Knopf, /bericht voll bringt alles', async () => {
-    abonniere();
-    legeSpiel({ starts_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(), status: 'finished', score_home: 30, score_away: 22,
-      report_text: 'Einleitung.\n\n## Erste Halbzeit\n\nViel los.\n\n## Fazit\n\nVerdient gewonnen.' });
-    const { deps, gesendet } = sammler();
-    await bot.handleHandballUpdate(update('/bericht'), deps);
-    expect(gesendet[0].text).toContain('<b>Fazit</b>');
-    expect(gesendet[0].text).toContain('Verdient gewonnen.');
-    expect(gesendet[0].text).not.toContain('Viel los');
-    expect(gesendet[0].text).toContain('Gekürzt');
-    const kb = gesendet[0].keyboard as { inline_keyboard: Array<Array<{ callback_data?: string }>> };
-    expect(kb.inline_keyboard[0][0].callback_data).toBe('cmd:bericht:voll');
-    await bot.handleHandballUpdate(update('/bericht voll'), deps);
-    expect(gesendet[1].text).toContain('Viel los');
-    expect(gesendet[1].text).not.toContain('Gekürzt');
-  });
-
   it('nimmt für Spieler ohne Kader-Nummer die zuletzt getragene und markiert Torhüter', async () => {
     abonniere();
     legeKader();

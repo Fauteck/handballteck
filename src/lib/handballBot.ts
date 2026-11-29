@@ -27,14 +27,13 @@
  * - **Endstand** nach dem Abpfiff — mit Torschützen und dem Link zur
  *   Spielseite.
  * - Seit dem 27.09.2026 dazu: **Halbzeitstand** (aus der Torfolge, ein Blick
- *   ab Anwurf plus 27 Minuten), **Spielbericht** (der Text der Quelle, sobald
- *   er da ist, samt Spielberichtsbogen als PDF), **Verlegungen und Absagen**
+ *   ab Anwurf plus 27 Minuten), **Verlegungen und Absagen**
  *   (was der Abruf an einem gespeicherten Spiel geändert vorfindet), ein
  *   **Routen-Knopf** unter der Ankündigung und darin ein **Gegner-Steckbrief**
  *   (Tabellenplatz, letzte drei Ergebnisse, Hinspiel).
  *
  * Was man ihn fragen kann: /spiele, /ergebnisse, /tabelle, /kader, /spieler,
- * /saison, /bericht, /live, /kalender, /erinnerung, /modus, /feedback, /hilfe,
+ * /saison, /live, /kalender, /erinnerung, /modus, /feedback, /hilfe,
  * /stop — und der Betreiber /status und /rundruf. In Gruppen dasselbe mit
  * `@botname`; dort abonniert `/start` die Gruppe, und Freitext bleibt
  * unbeantwortet. Unter den Meldungen liegen Inline-Knöpfe, die dieselben
@@ -75,13 +74,13 @@ import {
 } from './telegramClient';
 import { svgAlsPng } from './bildCache';
 import { fetchMatchEvents, sourceTimeToUtc } from './handballNetClient';
-import { rosterFor, playerStats, ensureMatchReport, backlogFor, getHandballHealth, playerGames, merkeAnwurfSchaetzung, zeitzonenStand, saisonVorbei } from './handballTeam';
+import { rosterFor, playerStats, backlogFor, getHandballHealth, playerGames, merkeAnwurfSchaetzung, zeitzonenStand, saisonVorbei } from './handballTeam';
 import { type HandballMatchView, type HandballTeamView, type HandballStandingsView } from './handballSicht';
 import { handballOverview } from './handballSicht';
 import { serviceLog } from './serviceLogger';
 import {
-  DATUM, ZEIT, berichtTastatur, botIdentity, datum, erinnerungTastatur, gegnerVon, halleAlsOrt, hilfeTastatur, icsKalender, knopf,
-  modusTastatur, routenTastatur, spielTastatur, spielerTastatur, spielerTreffer, statusTastatur, teamsTastatur, textBericht,
+  DATUM, ZEIT, botIdentity, datum, erinnerungTastatur, gegnerVon, halleAlsOrt, hilfeTastatur, icsKalender, knopf,
+  modusTastatur, routenTastatur, spielTastatur, spielerTastatur, spielerTreffer, statusTastatur, teamsTastatur,
   textErgebnisse, textKader, textLive, textRekorde, textSaison, textSpiele, textSpieler, textTabelle, textTeams,
 } from './handballBotTexts';
 import {
@@ -403,7 +402,7 @@ async function spieleSenden(chatId: string, teams: HandballTeamView[], deps: Han
 function textHilfe(teams: HandballTeamView[]): string {
   const namen = teams.map(t => t.name).join(', ') || 'die eingetragene Mannschaft';
   return [
-    `Ich melde die Spiele von <b>${escapeHtml(namen)}</b>: vor dem Anwurf (mit Route und Gegner-Steckbrief), die Aufstellung zum Anwurf, den Halbzeitstand, den Endstand mit Torschützen, den Spielbericht — und wenn ein Spiel verlegt oder abgesetzt wird.${teams.length > 1 ? ' Mit /teams wählst du, welche Mannschaften du verfolgst.' : ''}`,
+    `Ich melde die Spiele von <b>${escapeHtml(namen)}</b>: vor dem Anwurf (mit Route und Gegner-Steckbrief), die Aufstellung zum Anwurf, den Halbzeitstand, den Endstand mit Torschützen — und wenn ein Spiel verlegt oder abgesetzt wird.${teams.length > 1 ? ' Mit /teams wählst du, welche Mannschaften du verfolgst.' : ''}`,
     '',
     '/spiele — die nächsten Spiele',
     '/ergebnisse — die letzten Ergebnisse',
@@ -414,7 +413,6 @@ function textHilfe(teams: HandballTeamView[]): string {
     '/saison — die Saisonbilanz mit Tabellenplatz-Verlauf',
     '/saisonkarte — die Saisonbilanz als Karte zum Weiterleiten',
     '/rekorde — die Rekorde der Saison',
-    '/bericht — der Spielbericht zum letzten Spiel',
     '/live — Zwischenstand, wenn ein Spiel läuft',
     '/kalender — alle Spiele als Kalenderdatei',
     '/halle — die Halle des nächsten Spiels als Ort',
@@ -771,8 +769,8 @@ async function antwortAufBefehl(text: string, chatId: string, name: string | nul
     if (!mode) { await deps.send(chatId, 'Das kenne ich nicht — alles oder ergebnisse.', modusTastatur()); return; }
     setMode(chatId, mode);
     await deps.send(chatId, mode === 'results'
-      ? 'Alles klar: nur noch Endstand, Spielbericht und Verlegungen. /modus alles holt den Rest zurück.'
-      : 'Alles klar: Ankündigung, Aufstellung, Halbzeit, Endstand, Bericht und Verlegungen.');
+      ? 'Alles klar: nur noch Endstand und Verlegungen. /modus alles holt den Rest zurück.'
+      : 'Alles klar: Ankündigung, Aufstellung, Halbzeit, Endstand und Verlegungen.');
     return;
   }
   if (befehl === '/teams' || befehl === '/mannschaften') {
@@ -931,27 +929,14 @@ async function antwortAufBefehl(text: string, chatId: string, name: string | nul
       await halleSenden(chatId, teams, deps, argument);
       return;
     case '/bericht': {
-      zeigeAktivitaet(chatId, 'typing', deps);
-      const teile: string[] = [];
-      for (const team of teams) {
+      // Seit 29.11.2026 kein Spielbericht mehr im Bot (die Seite zeigt ihn auch
+      // nicht). Ältere Nachrichten tragen noch den Knopf „📰 Bericht“ — er
+      // führt jetzt auf den Spielberichtsbogen des letzten Spiels.
+      const teile = teams.map(team => {
         const letztes = [...team.matches].reverse().find(m => m.status === 'finished');
-        if (!letztes) { teile.push(`<b>${escapeHtml(team.name)}</b>\nNoch kein Spiel in dieser Saison.`); continue; }
-        // Fehlt der Text noch, einmal holen — die eine Ausnahme von „kein
-        // Aufruf für einen Befehl", siehe `ensureMatchReport`.
-        let text = letztes.report_text;
-        if (!text) {
-          try { text = await ensureMatchReport(team.team_id, letztes.match_id); } catch (err) {
-            serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Spielbericht auf Anfrage nicht abrufbar');
-          }
-        }
-        if (text) {
-          const voll = /^(voll|alles|ganz)$/i.test(argument);
-          await deps.send(chatId, textBericht(team, { ...letztes, report_text: text }, voll ? 'voll' : 'kurz'), berichtTastatur(letztes, !voll));
-          continue;
-        }
-        const bogen = letztes.report_url ? `\n<a href="${escapeHtml(letztes.report_url)}">Spielberichtsbogen (PDF)</a>` : '';
-        teile.push(`<b>${escapeHtml(team.name)}</b>\nZum Spiel ${letztes.is_home ? 'gegen' : 'bei'} ${escapeHtml(gegnerVon(letztes))} gibt es noch keinen Spielbericht — er kommt, sobald handball.net ihn schreibt.${bogen}`);
-      }
+        const bogen = letztes?.report_url ? `\n<a href="${escapeHtml(letztes.report_url)}">Spielberichtsbogen (PDF)</a>` : '';
+        return `<b>${escapeHtml(team.name)}</b>\nDen Spielbericht gibt es hier nicht mehr.${bogen}`;
+      });
       if (teile.length > 0) await deps.send(chatId, teile.join('\n\n'));
       return;
     }

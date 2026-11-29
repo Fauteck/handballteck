@@ -220,56 +220,6 @@ export function textAenderung(team: HandballTeamView, m: HandballMatchView, c: H
   ].join('\n');
 }
 
-/**
- * Der Spielbericht der Quelle als Nachricht: eigene Kopfzeile mit Endstand,
- * die „## "-Zwischenüberschriften fett, am Ende der Spielberichtsbogen.
- */
-/**
- * handball.net schreibt den Bericht in Titelschreibung („Hsg Wölfe Voreifel",
- * „Tv Palmersheim Ii", „Peter-weber-halle Kuchenheim", „B-jugend -
- * Kreisoberliga Mb"). Die richtigen Schreibweisen stehen in der Datenbank:
- * Mannschaften, Halle, Wettbewerb, Altersklasse — hier werden sie
- * unabhängig von Groß/Klein wiederhergestellt. Was die Datenbank nicht
- * kennt, bleibt, wie es kommt.
- */
-export function berichtGlaetten(text: string, m: HandballMatchView, championship: string | null): string {
-  const namen = [m.home_name, m.away_name, m.venue_name, m.competition_name, championship]
-    .filter((n): n is string => !!n && n.length >= 4)
-    .sort((a, b) => b.length - a.length);
-  let out = text;
-  for (const n of namen) {
-    const muster = new RegExp(n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+'), 'gi');
-    out = out.replace(muster, n);
-  }
-  return out;
-}
-
-/**
- * Der Bericht in zwei Längen: `kurz` ist Kopfzeile plus der letzte Abschnitt
- * (bei handball.net „Fazit") — am Telefon eine Nachricht statt vier
- * Bildschirme; der Knopf „Ganzer Bericht" (`cmd:bericht:voll`) holt den Rest.
- */
-export function textBericht(team: HandballTeamView, m: HandballMatchView, laenge: 'kurz' | 'voll' = 'voll'): string {
-  const kopf = `📰 <b>Spielbericht: ${escapeHtml(paarungMitStand(team.name, m, m.score_home, m.score_away))}</b>`;
-  const roh = berichtGlaetten(m.report_text ?? '', m, team.championship_name).split(/\n\n+/).map(a => a.trim()).filter(Boolean);
-  let auswahl = roh;
-  if (laenge === 'kurz') {
-    // Der letzte Abschnitt ab seiner Überschrift; ohne Überschriften der letzte Absatz.
-    const letzteUeberschrift = roh.map((a, i) => (a.startsWith('## ') ? i : -1)).filter(i => i >= 0).pop();
-    auswahl = letzteUeberschrift !== undefined ? roh.slice(letzteUeberschrift) : roh.slice(-1);
-    if (auswahl.length < roh.length) auswahl = [...auswahl, `<i>Gekürzt — der ganze Bericht über den Knopf.</i>`];
-  }
-  const absaetze = auswahl.map(a => (a.startsWith('<i>') ? a : a.startsWith('## ') ? `<b>${escapeHtml(a.slice(3))}</b>` : escapeHtml(a)));
-  const fuss = m.report_url ? `<a href="${escapeHtml(m.report_url)}">Spielberichtsbogen (PDF)</a>` : `<a href="${m.url}">Spielseite auf handball.net</a>`;
-  return [kopf, ...absaetze, fuss].join('\n\n');
-}
-
-/** Knöpfe unter dem gekürzten Bericht: erst „Ganzer Bericht", dann die übliche Leiste. */
-export function berichtTastatur(m: HandballMatchView, gekuerzt: boolean): InlineKeyboard {
-  const rest = endstandTastatur(m).inline_keyboard;
-  return { inline_keyboard: gekuerzt ? [[knopf('📄 Ganzer Bericht', 'bericht', 'voll')], ...rest] : rest };
-}
-
 function bilanzZeile(p: HandballPlayerStats): string {
   const teile = [`${p.goals} Tore in ${p.games} Spiel${p.games === 1 ? '' : 'en'}`];
   if (p.sevenMeterAttempts > 0) teile.push(`${p.sevenMeterGoals}/${p.sevenMeterAttempts} Siebenmeter`);
@@ -665,8 +615,7 @@ export function hilfeTastatur(): InlineKeyboard {
   return { inline_keyboard: [
     [knopf('📅 Spiele', 'spiele'), knopf('📊 Tabelle', 'tabelle'), knopf('👥 Kader', 'kader')],
     [knopf('🥇 Torjäger', 'torjaeger'), knopf('📈 Saison', 'saison'), knopf('🏆 Rekorde', 'rekorde')],
-    [knopf('📰 Bericht', 'bericht'), knopf('🗓 Kalender', 'kalender'), knopf('⏰ Erinnerung', 'erinnerung')],
-    [knopf('🔔 Modus', 'modus')],
+    [knopf('🗓 Kalender', 'kalender'), knopf('⏰ Erinnerung', 'erinnerung'), knopf('🔔 Modus', 'modus')],
   ] };
 }
 
@@ -723,7 +672,7 @@ export function modusTastatur(): InlineKeyboard {
 }
 
 export function endstandTastatur(m: HandballMatchView): InlineKeyboard {
-  const zeilen: InlineKeyboard['inline_keyboard'] = [[knopf('📊 Tabelle', 'tabelle'), knopf('📰 Bericht', 'bericht'), knopf('🥇 Torjäger', 'torjaeger')]];
+  const zeilen: InlineKeyboard['inline_keyboard'] = [[knopf('📊 Tabelle', 'tabelle'), knopf('🥇 Torjäger', 'torjaeger')]];
   const links = [{ text: 'Spielseite', url: m.url }, ...(m.report_url ? [{ text: 'Bogen (PDF)', url: m.report_url }] : [])];
   zeilen.push(links);
   return { inline_keyboard: zeilen };

@@ -623,7 +623,7 @@ export function setzeHalbzeit(teamId: string, matchId: string, home: number, awa
     .where(eq(handball_team_match.id, `${teamId}:${matchId}`)).run();
 }
 
-/** Spielbericht am Spiel ablegen — `/bericht` liest ihn von hier. */
+/** Spielbericht am Spiel ablegen — für `/api` (Todoteck); Bot und Seite zeigen ihn nicht. */
 export function setzeBericht(teamId: string, matchId: string, text: string): void {
   db.update(handball_team_match).set({ report_text: text })
     .where(eq(handball_team_match.id, `${teamId}:${matchId}`)).run();
@@ -804,22 +804,6 @@ export function opponentFormFor(opponentId: string): { matches: HandballMatch[];
   } catch {
     return null;
   }
-}
-
-/**
- * Den Spielbericht sicherstellen: gespeichert zurückgeben, sonst einmal
- * holen und ablegen. Die eine Ausnahme von „kein Aufruf für einen Befehl":
- * Ein Bericht zu einem Spiel, dessen Endstand der Bot nie gemeldet hat
- * (vor dem Einrichten, vor dem Umbau), käme sonst nie — und mehr als ein
- * Aufruf je Spiel wird es nicht, weil der Text danach dasteht.
- */
-export async function ensureMatchReport(teamId: string, matchId: string): Promise<string | null> {
-  const row = db.select().from(handball_team_match).where(eq(handball_team_match.id, `${teamId}:${matchId}`)).get();
-  if (!row || row.status !== 'finished') return null;
-  if (row.report_text) return row.report_text;
-  const text = await fetchMatchReport(matchId);
-  if (text) setzeBericht(teamId, matchId, text);
-  return text;
 }
 
 /**

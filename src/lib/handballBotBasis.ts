@@ -37,14 +37,6 @@ export const RATED_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
  */
 export const HALFTIME_FROM_MS = 27 * 60 * 1000;
 export const HALFTIME_UNTIL_MS = 60 * 60 * 1000;
-/**
- * Fenster für den Spielbericht: Die Quelle schreibt ihn irgendwann nach dem
- * Abpfiff (am 26.09.2026 stand er zwei Stunden nach Anwurf). Gesehen wird ab
- * 75 Minuten nach Anwurf je Takt, bis acht Stunden danach — höchstens 27
- * Blicke für ein Spiel am Samstagnachmittag.
- */
-export const REPORT_FROM_MS = 75 * 60 * 1000;
-export const REPORT_UNTIL_MS = 8 * 60 * 60 * 1000;
 /** Eine Verlegung, die der Abruf vor mehr als einem Tag gesehen hat, wird nur gemerkt (erster Lauf mit Abonnenten). */
 export const CHANGE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** So viel Abstand muss zwischen Spieltagsgruß und Ankündigung liegen, sonst entfällt der Gruß. */
@@ -60,7 +52,6 @@ const BOT_COMMANDS: BotCommand[] = [
   { command: 'saison', description: 'Die Saisonbilanz mit Tabellenplatz-Verlauf' },
   { command: 'saisonkarte', description: 'Die Saisonbilanz als Karte' },
   { command: 'rekorde', description: 'Die Rekorde der Saison' },
-  { command: 'bericht', description: 'Der Spielbericht zum letzten Spiel' },
   { command: 'live', description: 'Zwischenstand, wenn ein Spiel läuft' },
   { command: 'kalender', description: 'Alle Spiele als Kalenderdatei' },
   { command: 'halle', description: 'Die Halle des nächsten Spiels als Ort' },
