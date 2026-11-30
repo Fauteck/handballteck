@@ -13,6 +13,8 @@ services:
     image: ghcr.io/fauteck/handballteck:${IMAGE_TAG:-latest}
     container_name: handballteck
     restart: unless-stopped
+    # Ein laufender Takt darf seinen Versand beenden (src/index.ts wartet bis 25 s).
+    stop_grace_period: 30s
     env_file: .env
     # Was hier steht, gilt vor .env: Diese Werte hängen am Aufbau dieser Datei.
     environment:
