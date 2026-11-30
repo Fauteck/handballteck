@@ -1,8 +1,7 @@
 /**
  * Datenbankschema von Handballteck — die Tabellen, die bis zum 28.09.2026
  * unter demselben Namen in Todoteck lagen (Migrationen 0092 bis 0104 dort).
- * Die Namen sind bewusst geblieben, damit `scripts/import-todoteck.ts` die
- * Zeilen eins zu eins übernehmen kann.
+ * Die Namen sind geblieben; die Zeilen wurden damals eins zu eins übernommen.
  *
  * Neu gegenüber Todoteck: `settings` (VAPID-Schlüssel, die vorher in
  * `app_settings` lagen) und `handball_bot_subscriber.team_ids` — welche
@@ -203,7 +202,7 @@ export const handball_bot_instance = sqliteTable('handball_bot_instance', {
 /** Wer den Bot abonniert hat — Telegram-Chats, keine Todoteck-Nutzer. */
 export const handball_bot_subscriber = sqliteTable('handball_bot_subscriber', {
   chat_id: text('chat_id').primaryKey(),
-  /** Vorname oder Nutzername aus Telegram, nur für die Dienste-Karte. */
+  /** Vorname oder Nutzername aus Telegram, nur für die Einstellungsseite und `/abonnenten`. */
   name: text('name'),
   subscribed_at: text('subscribed_at').notNull(),
   last_seen_at: text('last_seen_at').notNull(),

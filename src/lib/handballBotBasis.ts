@@ -64,9 +64,9 @@ const BOT_COMMANDS: BotCommand[] = [
 ];
 
 /**
- * Die Befehle des Betreibers — nur im Menü der Admin-Chats aus der
- * Dienste-Zeile (Chat-Scope, siehe `adminMenueSetzen`). Das Menü ist
- * Komfort: Berechtigt ist, wer in `bot_admin_chat_id` steht, geprüft bei
+ * Die Befehle des Betreibers — nur im Menü der Admin-Chats
+ * (`TELEGRAM_ADMIN_CHAT_IDS`; Chat-Scope, siehe `adminMenueSetzen`). Das Menü ist
+ * Komfort: Berechtigt ist, wer in `TELEGRAM_ADMIN_CHAT_IDS` steht, geprüft bei
  * jedem Befehl (`istAdmin`), egal was im Menü steht.
  */
 const ADMIN_COMMANDS: BotCommand[] = [
@@ -96,7 +96,7 @@ export const DEFAULT_LEAD: Lead = '1h';
  * Der Token kommt aus `TELEGRAM_BOT_TOKEN`, der Einladungscode aus
  * `TELEGRAM_INVITE_CODE`, die Admin-Chats aus `TELEGRAM_ADMIN_CHAT_IDS` —
  * alles ENV, siehe `config.ts`. In Todoteck stand der Token in der
- * Dienste-Zeile, samt einer Prüfung, für welche Instanz er gespeichert
+ * Datenbank, samt einer Prüfung, für welche Instanz er gespeichert
  * wurde (ein eingespieltes Backup durfte den Prod-Bot nicht umbiegen).
  * Eine ENV wandert mit keinem Backup — die Prüfung ist hier gegenstandslos,
  * `botRegistrationState` sagt deshalb immer „für diese Instanz".
@@ -165,7 +165,7 @@ export function buildHandballWebhookUrl(pathSecret: string): string {
 
 /**
  * Wie die letzte Webhook-Registrierung in diesem Prozess ausging — für die
- * Dienste-Zeile (`handball_bot`). `null` heißt: in diesem Prozess noch nicht
+ * Einstellungsseite und `/status`. `null` heißt: in diesem Prozess noch nicht
  * versucht (Start übersprungen, Token nie gespeichert).
  */
 export let webhookZustand: { ok: boolean; error: string | null; at: string } | null = null;
@@ -219,7 +219,7 @@ export function instanzZeile() {
 /**
  * Das Befehlsmenü der Admin-Chats: je Chat die Standardbefehle **plus** die
  * des Betreibers, weil eine Liste mit Chat-Scope die Standardliste dort
- * ersetzt statt ergänzt. Wer aus der Dienste-Zeile verschwindet, bekommt
+ * ersetzt statt ergänzt. Wer aus `TELEGRAM_ADMIN_CHAT_IDS` verschwindet, bekommt
  * sein Menü per `deleteMyCommands` zurückgesetzt — dafür merkt sich die
  * Instanz-Zeile, wem sie eins gegeben hat. Scheitert das Aufräumen, bleibt
  * der Chat in der Liste und kommt beim nächsten Mal wieder dran.
@@ -422,7 +422,7 @@ export function __resetHandballBotBasisForTests(): void {
  * `getWebhookInfo` höchstens alle zehn Minuten, im Prozess vorgehalten und
  * von gleichzeitigen Aufrufern geteilt. Aufgerufen nach jedem Abruf-Takt
  * (damit die Auskunft meist schon da ist), vor `/status` und vor der
- * Dienste-Zeile. Ein Fehlschlag der Abfrage selbst heißt „unbekannt" — nie
+ * Einstellungsseite. Ein Fehlschlag der Abfrage selbst heißt „unbekannt" — nie
  * rot allein deshalb.
  */
 export async function refreshHandballWebhookInfo(now = Date.now()): Promise<void> {

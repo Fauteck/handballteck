@@ -2,8 +2,8 @@
  * Die Microsite — die öffentliche Mannschaftsseite im Vereins-CD samt allem,
  * was sie zum Leben braucht: Skript, Service Worker, Manifest, Logo,
  * Schriften, Bilder, Kalender, Feed und die Web-Push-Anmeldung. Alles unter
- * `/<Team-ID>/…`, alles **ohne Anmeldung** — es ist die Seite für Leute ohne
- * Todoteck-Konto und ohne Telegram.
+ * `/<Team-ID>/…`, alles **ohne Anmeldung** — es ist die Seite für alle, auch
+ * für Leute ohne Telegram.
  *
  * Was den offenen Zugang vertretbar macht:
  * - Die Seite antwortet nur mit `SITE_ENABLED`; sonst 404 für alles, ohne zu
@@ -39,6 +39,7 @@ import sharp from 'sharp';
 import { handballOverview, seitenUebersicht } from '../lib/handballSicht';
 import { vervollstaendigePalette } from '../lib/handballTableImage';
 import { serviceLog } from '../lib/serviceLogger';
+import { sendeNichtGefunden } from '../lib/fehlerSeite';
 import { isPushServiceUrl } from '../lib/ssrf';
 import { sitePushMax, sitePreviewToken } from '../config';
 
@@ -104,7 +105,8 @@ export async function siteRoutes(fastify: FastifyInstance) {
 
   /** Ob der Browser diesen Stand schon hat. Ein Proxy, der komprimiert, macht daraus ein schwaches `W/"…"`; mehrere Werte kommen durch Komma getrennt. */
   function schonDa(request: { headers: Record<string, unknown> }, etag: string): boolean {
-    return String(request.headers['if-none-match'] ?? '').split(',').map(t => t.trim().replace(/^W\//, '')).includes(etag);
+    const roh = request.headers['if-none-match'];
+    return (typeof roh === 'string' ? roh : '').split(',').map(t => t.trim().replace(/^W\//, '')).includes(etag);
   }
 
   /**
@@ -127,8 +129,21 @@ export async function siteRoutes(fastify: FastifyInstance) {
     return eintrag;
   }
 
+  /**
+   * Feed und Kalender: Feed-Leser und Kalender-Apps fragen im festen Takt nach, meist
+   * ohne dass sich etwas geändert hat — mit ETag bekommen sie dann ein 304 statt der
+   * ganzen Datei. Zeilen, die nur den Zeitpunkt des Abrufs tragen (`lastBuildDate`,
+   * `DTSTAMP`), zählen nicht zum Stand.
+   */
+  function mitEtag(request: { headers: Record<string, unknown> }, reply: FastifyReply, text: string) {
+    const etag = `"${inhaltsHash(text.replace(/^\s*(<lastBuildDate>.*<\/lastBuildDate>|DTSTAMP:.*)\r?$/gm, ''))}"`;
+    reply.header('ETag', etag);
+    if (schonDa(request, etag)) return reply.code(304).send();
+    return reply.send(text);
+  }
+
   function nichtDa(reply: FastifyReply) {
-    return reply.code(404).header('Cache-Control', 'no-store').send({ error: 'not_found', message: 'Diese Seite gibt es nicht.' });
+    return sendeNichtGefunden(reply.request, reply);
   }
 
   const limit = (max: number) => ({ config: { rateLimit: { max, timeWindow: '1 minute' } } });
@@ -362,9 +377,9 @@ export async function siteRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { teamId: string; datei: string } }>('/:teamId/fonts/:datei', limit(120), async (request, reply) => {
     if (!freigabeOhneSicht(request.params.teamId)) return nichtDa(reply);
-    const pfad = siteFontPath(request.params.datei);
-    if (!pfad) return nichtDa(reply);
-    return reply.header('Content-Type', 'font/ttf').header('Cache-Control', 'public, max-age=31536000, immutable').send(fs.createReadStream(pfad));
+    const schrift = siteFontPath(request.params.datei);
+    if (!schrift) return nichtDa(reply);
+    return reply.header('Content-Type', schrift.typ).header('Cache-Control', 'public, max-age=31536000, immutable').send(fs.createReadStream(schrift.pfad));
   });
 
   /** `spiel.png`, `endstand.png?match=…`, `tabelle.png`, `verlauf.png` — mit Spielernamen auch `torjaeger`, `kader`, `saison`. */
@@ -382,13 +397,15 @@ export async function siteRoutes(fastify: FastifyInstance) {
   fastify.get<{ Params: { teamId: string } }>('/:teamId/feed.xml', limit(60), async (request, reply) => {
     const t = freigegeben(request.params.teamId);
     if (!t) return nichtDa(reply);
-    return reply.header('Content-Type', 'application/rss+xml; charset=utf-8').header('Cache-Control', 'public, max-age=300').send(renderFeedXml(t.team, t.cfg.baseUrl));
+    reply.header('Content-Type', 'application/rss+xml; charset=utf-8').header('Cache-Control', 'public, max-age=300');
+    return mitEtag(request, reply, renderFeedXml(t.team, t.cfg.baseUrl));
   });
 
   fastify.get<{ Params: { teamId: string } }>('/:teamId/kalender.ics', limit(60), async (request, reply) => {
     const t = freigegeben(request.params.teamId);
     if (!t) return nichtDa(reply);
-    return reply.header('Content-Type', 'text/calendar; charset=utf-8').header('Cache-Control', 'public, max-age=900').send(renderSiteIcs(t.team));
+    reply.header('Content-Type', 'text/calendar; charset=utf-8').header('Cache-Control', 'public, max-age=900');
+    return mitEtag(request, reply, renderSiteIcs(t.team));
   });
 
   // --- Web-Push ---

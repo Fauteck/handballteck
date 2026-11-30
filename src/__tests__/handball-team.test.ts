@@ -319,6 +319,50 @@ describe('Tageslauf', () => {
     expect(apiAufrufe(f)).toBeGreaterThan(nachErstem);
   });
 
+  it('staffelt die Pause nach vorübergehenden Fehlern: 1, 2, 5, dann 10 Minuten', async () => {
+    trageTeamEin();
+    const f = vi.fn().mockImplementation((url: string) => Promise.resolve(String(url).includes('/api/new/') ? antwort({ error: 'kaputt' }, 503) : antwort(SEITE)));
+    global.fetch = f as unknown as typeof fetch;
+    const minuten: number[] = [];
+    for (let i = 0; i < 5; i++) {
+      // Von Hand, damit der Lauf trotz Pause nach draußen geht — die Pause selbst wird trotzdem gesetzt.
+      const r = await mod.syncHandballTeams(true);
+      expect(r.status).toBe('transient_error');
+      expect(r.teilweise).toBeUndefined();
+      minuten.push(Math.round(mod.naechsterAbstandMs() / 60_000));
+    }
+    // Ohne Spiel in Reichweite gilt mindestens der normale Takt (15 min); die Pause steht in `detail`.
+    expect(minuten).toEqual([15, 15, 15, 15, 15]);
+    const pause = await mod.syncHandballTeams();
+    expect(pause.detail).toMatch(/^Pause nach Fehler, noch 10 min/);
+    mod.__resetHandballBackoffForTests();
+    await mod.syncHandballTeams(true);
+    expect((await mod.syncHandballTeams()).detail).toMatch(/^Pause nach Fehler, noch 1 min/);
+    await mod.syncHandballTeams(true);
+    expect((await mod.syncHandballTeams()).detail).toMatch(/^Pause nach Fehler, noch 2 min/);
+  });
+
+  it('holt die übrigen Mannschaften, wenn der Abruf einer scheitert', async () => {
+    trageTeamEin(`${TEAM},75796`);
+    const f = vi.fn().mockImplementation((url: string) => {
+      const u = String(url);
+      if (!u.includes('/api/new/')) return Promise.resolve(antwort(SEITE));
+      if (u.includes('/seasons')) return Promise.resolve(antwort({ data: [{ id: 2627, name: 'Saison 2026/2027', is_active: true }] }));
+      // Die erste Mannschaft trifft einen Ausfall, die zweite bekommt ihren Spielplan.
+      if (u.includes('/matches?') && u.includes(TEAM)) return Promise.resolve(antwort({ error: 'kaputt' }, 503));
+      if (u.includes('/matches?')) return Promise.resolve(antwort({ data: [spiel()] }));
+      if (u.includes('/standings?')) return Promise.resolve(antwort(TABELLE));
+      return Promise.resolve(antwort({ data: [] }));
+    });
+    global.fetch = f as unknown as typeof fetch;
+    const r = await mod.syncHandballTeams();
+    expect(r.status).toBe('transient_error');
+    expect(r.teilweise).toBe(true);
+    const zeilen = dbRef.select().from(schemaRef.handball_team_match).all();
+    expect(zeilen.some(z => z.team_id === '75796')).toBe(true);
+    expect(zeilen.some(z => z.team_id === TEAM)).toBe(false);
+  });
+
   it('wählt den Live-Takt nur, solange ein Spiel läuft oder gleich beginnt', () => {
     trageTeamEin();
     process.env.SYNC_LIVE_INTERVAL_MS = '0';

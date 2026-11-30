@@ -190,7 +190,7 @@ async function callOnce<T>(
       const form = new FormData();
       for (const [key, value] of Object.entries(payload)) {
         if (value === undefined || value === null) continue;
-        form.append(key, typeof value === 'object' ? JSON.stringify(value) : String(value));
+        form.append(key, typeof value === 'string' ? value : typeof value === 'object' ? JSON.stringify(value) : String(value as number | boolean));
       }
       for (const u of uploads) {
         form.append(u.field, new Blob([new Uint8Array(u.data)], { type: u.contentType }), u.filename);

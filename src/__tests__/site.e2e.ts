@@ -87,7 +87,18 @@ describe('Microsite im Browser', () => {
         { round: 2, position: 2, teamId: '96300', teamName: 'HV Erftstadt', played: 2, won: 1, drawn: 0, lost: 1, goalsFor: 47, goalsAgainst: 55, goalsDiff: -8, points: 2 },
       ]),
     }).run();
+    // Die CSP des echten Servers, ohne das Hochstufen auf https (der Test läuft über http):
+    // Was sie sperrt — ein style-Attribut, ein Stilblock ohne Hash, ein Inline-Skript —, meldet
+    // Chromium in der Konsole.
+    const { buildServer } = await import('../server');
+    const { sendeNichtGefunden } = await import('../lib/fehlerSeite');
+    const echt = await buildServer({ logger: false });
+    const csp = String((await echt.inject({ method: 'GET', url: '/' })).headers['content-security-policy'])
+      .split(';').filter(d => !d.trim().startsWith('upgrade-insecure-requests')).join(';');
+    await echt.close();
     fastify = Fastify();
+    fastify.addHook('onSend', async (_request, reply) => { reply.header('Content-Security-Policy', csp); });
+    fastify.setNotFoundHandler((request, reply) => sendeNichtGefunden(request, reply));
     await fastify.register(siteRoutes);
     basis = await fastify.listen({ port: 0, host: '127.0.0.1' });
     browser = await chromium.launch();
@@ -98,6 +109,22 @@ describe('Microsite im Browser', () => {
     await fastify?.close();
     for (const f of [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`]) { try { unlinkSync(f); } catch { /* nicht da */ } }
   });
+
+  it('verstößt auf keiner Seite gegen die CSP — auch nicht mit Stilen', async () => {
+    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const verstoesse: string[] = [];
+    page.on('console', m => { if (/Content Security Policy|Content-Security-Policy/i.test(m.text())) verstoesse.push(`${page.url()}: ${m.text().slice(0, 200)}`); });
+    for (const [, pfad] of [...SEITEN, ['fehler', '/gibt/es/nicht'] as const]) {
+      const res = await page.goto(`${basis}${pfad}`);
+      expect(String(res?.headers()['content-security-policy']), pfad).toMatch(/style-src 'self' 'sha256-[^']+'(;|$)/);
+      await page.waitForLoadState('networkidle');
+    }
+    // Die Fehlerseite ist gestaltet angekommen: Ihr Stilblock gilt (Hash), der Knopf ist groß genug.
+    expect(await page.textContent('h1')).toBe('Diese Seite gibt es nicht');
+    expect(await page.evaluate(() => document.querySelector('a')!.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+    expect(verstoesse).toEqual([]);
+    await page.close();
+  }, 60_000);
 
   it('legt die Bilder ab, wenn SHOTS gesetzt ist', async () => {
     if (!SHOTS) return;

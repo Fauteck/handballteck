@@ -25,7 +25,7 @@
  * Farbe seines Logos (`logoAccentColor`), Weiß und Schwarz ignoriert.
  *
  * **Schrift**: Barlow Condensed für Zahlen und Titel, Barlow für Namen (beide
- * SIL Open Font License, `apps/api/assets/fonts`, im Image unter
+ * SIL Open Font License, `assets/fonts`, im Image unter
  * `/usr/share/fonts`). Wo sie fehlt — Tests, ein Container ohne die Dateien
  * —, fällt fontconfig auf DejaVu zurück, und die Breitenschätzung rechnet
  * mit DejaVu, also eher zu breit als zu schmal: Es wird höchstens früher
@@ -56,7 +56,7 @@ const COND_FACTOR = 0.78;
 const BODY_FACTOR = 0.92;
 
 /**
- * Die Vereinsfarben — seit 27.09.2026 aus der Dienste-Zeile statt aus dem
+ * Die Vereinsfarben — seit 27.09.2026 aus der Konfiguration statt aus dem
  * Code (Wiki „Handball-Verfolgung (handball.net)“ §4): Petrol dunkel/hell und der Türkis-
  * Akzent. `accentDark` ist der Akzent für Text auf Weiß; bei der Wölfe-
  * Palette der von Hand gewählte `#0e9a94`, sonst der Akzent um ein Drittel

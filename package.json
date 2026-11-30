@@ -2,7 +2,7 @@
   "name": "handballteck",
   "version": "1.0.0",
   "private": true,
-  "description": "Handball-Verfolgung für eine Amateur-Mannschaft von handball.net: Microsite, Telegram-Bot, Web-Push, Kalender-Abo, Feed — und eine kleine API für das Todoteck-Cockpit.",
+  "description": "Handball-Verfolgung für die Mannschaften eines Vereins von handball.net: Microsite, Telegram-Bot, Web-Push, Kalender-Abo und Feed.",
   "license": "MIT",
   "engines": {
     "node": ">=26"
@@ -11,11 +11,11 @@
     "dev": "tsx watch src/index.ts",
     "build": "node scripts/build.js",
     "typecheck": "tsc --noEmit",
-    "start": "node dist/index.js",
-    "test": "vitest run --no-file-parallelism",
+    "lint": "oxlint --type-aware src scripts",
+    "start": "node --enable-source-maps dist/index.js",
+    "test": "vitest run",
     "test:e2e": "vitest run --config vitest.e2e.config.mts",
-    "test:coverage": "vitest run --no-file-parallelism --coverage",
-    "import:todoteck": "tsx scripts/import-todoteck.ts"
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@fastify/helmet": "^13.2.0",
@@ -34,6 +34,8 @@
     "@types/web-push": "^3.6.4",
     "@vitest/coverage-v8": "^5.1.0",
     "esbuild": "^0.28.2",
+    "oxlint": "^1.95.0",
+    "oxlint-tsgolint": "^7.0.2009",
     "playwright-core": "^1.65.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",

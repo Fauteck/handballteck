@@ -1,7 +1,7 @@
 /**
- * Der eine Zwischenspeicher für alle gerasterten Bilder — Microsite, `/api`,
+ * Der eine Zwischenspeicher für alle gerasterten Bilder — Microsite,
  * Inline-Modus und Bot (ARC-3-001). Vorher renderte nur die Seite mit Cache,
- * die drei anderen Wege je Aufruf neu, und gleichzeitige Anfragen für dasselbe
+ * die anderen Wege je Aufruf neu, und gleichzeitige Anfragen für dasselbe
  * Bild renderten parallel.
  *
  * Zwei Schlüssel:

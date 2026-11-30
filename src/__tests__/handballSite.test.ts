@@ -600,7 +600,7 @@ describe('Handball-Microsite', () => {
       const html = (await get(`/${TEAM}/`)).body;
       expect(html).toContain('Tore im Saisonverlauf');
       expect(html).toContain('aria-label="Tore der besten Torschützen je Spiel, aufsummiert"');
-      expect(html).toContain('<li><i style="background:var(--ad)"></i>Nr. 7 <b>13</b></li>');
+      expect(html).toContain('<li><i class="tf0"></i>Nr. 7 <b>13</b></li>');
       expect(html).toContain('Nr. 11 <b>9</b>');
       // Chips heißen wie die Überschriften; Torverlauf und Torjäger stehen unter „Statistiken".
       expect(html).toContain('<li><a href="#statistiken">Statistiken</a></li>');
@@ -762,8 +762,16 @@ describe('Handball-Microsite', () => {
     const logo = await get(`/${TEAM}/logo.png`);
     expect(logo.statusCode).toBe(200);
     expect(logo.headers['content-type']).toBe('image/png');
-    const font = await get(`/${TEAM}/fonts/Barlow-Regular.ttf`);
-    expect([200, 404]).toContain(font.statusCode);
+    // Die Seite lädt WOFF2; die TTF bleiben für Stile aus einem alten Zwischenspeicher erreichbar.
+    const font = await get(`/${TEAM}/fonts/Barlow-Regular.woff2`);
+    expect(font.statusCode).toBe(200);
+    expect(font.headers['content-type']).toBe('font/woff2');
+    expect(font.rawPayload.subarray(0, 4).toString('latin1')).toBe('wOF2');
+    const alt = await get(`/${TEAM}/fonts/Barlow-Regular.ttf`);
+    expect(alt.statusCode).toBe(200);
+    expect(alt.headers['content-type']).toBe('font/ttf');
+    expect((await get(`/${TEAM}/site.css`)).body).not.toContain('.ttf');
+    expect((await get(`/${TEAM}/fonts/constructor`)).statusCode).toBe(404);
     expect((await get(`/${TEAM}/fonts/../../etc/passwd`)).statusCode).toBe(404);
   });
 
@@ -1155,6 +1163,17 @@ describe('Handball-Microsite', () => {
   });
 
   it('liefert Feed und Kalender', async () => {
+    // Feed und Kalender: ohne neuen Stand ein 304 — auch wenn der Abruf eine Sekunde später kommt.
+    for (const datei of ['feed.xml', 'kalender.ics']) {
+      const erster = await get(`/${TEAM}/${datei}`);
+      expect(erster.statusCode).toBe(200);
+      const etag = String(erster.headers.etag);
+      expect(etag).toMatch(/^"[\w-]+"$/);
+      await new Promise(r => setTimeout(r, 1100));
+      const zweiter = await fastify.inject({ method: 'GET', url: `/${TEAM}/${datei}`, headers: { 'if-none-match': `W/${etag}` } });
+      expect(zweiter.statusCode, datei).toBe(304);
+      expect(zweiter.body).toBe('');
+    }
     const feed = await get(`/${TEAM}/feed.xml`);
     expect(feed.statusCode).toBe(200);
     expect(feed.headers['content-type']).toContain('rss+xml');

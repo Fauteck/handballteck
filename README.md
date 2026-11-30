@@ -63,29 +63,6 @@ npm run dev                 # tsx watch, http://localhost:3000/
 npm test
 ```
 
-### Migrating from Todoteck
-
-The Telegram subscribers, the browser subscriptions and the sent-markers cannot be
-re-fetched; they are copied once from the Todoteck database (its tables are called
-`legacy_handball_*` after Todoteck's migration 0105, or still `handball_*` before it).
-The copy also takes the VAPID key pair from Todoteck's `app_settings` — without it every
-browser subscription would silently fail with HTTP 403.
-
-The import runs **at startup**, not via `docker exec`:
-
-1. Mount a Todoteck backup snapshot (or its database file) read-only into the container.
-2. Set `IMPORT_TODOTECK_DB` to its path inside the container and redeploy.
-3. Read the log (`Übernahme aus Todoteck fertig: …`), then remove the variable.
-
-The import runs **once**: a marker in `settings` makes every later start skip it, so a
-chat that sent `/stop` after the move is not re-added. The source is copied to
-`DATA_DIR` before reading (a WAL database cannot be opened on a read-only mount) and the
-copy is deleted afterwards. Locally, `npm run import:todoteck -- /path/to/familytodo.db`
-runs the same import without the marker.
-
-Configuration (team IDs, colours, bot token, microsite switches) does **not** migrate —
-it lives in the environment and on the settings page now.
-
 ## Reverse proxy setup
 
 The microsite uses relative links only. To serve it under its own domain, proxy the
@@ -113,7 +90,7 @@ Set `TRUST_PROXY` to the addresses (IP or CIDR, comma separated) of the proxies 
   `SITE_ENABLED`, `SITE_PUSH_MAX`, `SITE_URL`, `SITE_OPERATOR`, `SITE_FEEDBACK_MAIL`,
   `SITE_PREVIEW_TOKEN`, `CLUBDESK_URL`, `CLUBDESK_TEAMS`, `SITE_PHOTOS`, `TEAM_GROUPS`, `CLUB_LOGO_TEAMS` (the last four inside the team rows of `TEAM_IDS`, which the page groups by area).
 - **Environment only:** `PUBLIC_URL`, `PORT`, `TRUST_PROXY`, `DATA_DIR`, `DATABASE_PATH`, `SQLITE_JOURNAL_MODE`,
-  `LOG_LEVEL`, `IMPORT_TODOTECK_DB`, `TELEGRAM_BOT_TOKEN`, `VAPID_*` and the `ADMIN_*` account.
+  `LOG_LEVEL`, `TELEGRAM_BOT_TOKEN`, `VAPID_*` and the `ADMIN_*` account.
   The page only shows whether the secrets are set. The bot token already runs through the same lookup, so
   moving it onto the page later is a registry entry, not a rewrite.
 - **Editing:** changes collect until "Speichern …" (bottom bar, Ctrl/Cmd+S), which first lists every change
@@ -131,7 +108,9 @@ Set `TRUST_PROXY` to the addresses (IP or CIDR, comma separated) of the proxies 
 - **Security:** sessions in memory (8 h, ended after 60 minutes without activity — background refreshes with
   `X-Hintergrund: 1` do not count —, lost on restart, "Überall abmelden" ends all), cookie `HttpOnly; SameSite=Strict; Path=/settings`
   (`Secure` on https), JSON-only writes with `X-CSRF-Token` and an Origin check, login limited to 5 per minute and
-  per address, constant-time comparison, `no-store`, `noindex`, no inline JavaScript. A forgotten password or
+  per address, constant-time comparison, `no-store`, `noindex`, no inline JavaScript. Ten failed logins within
+  ten minutes lock that sender (an address, for IPv6 its /64) for 15 minutes; 20 failed logins from at least five
+  senders lock the login for everyone for 15 minutes. A forgotten password or
   a wrong value is repaired in the environment: remove `ADMIN_PASSWORD`/change it and redeploy; saved values
   are reset on the page or by deleting the `cfg.*` rows.
 
@@ -165,7 +144,6 @@ See `.env.example` for every variable with its default. Values saved on the sett
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | generated | Web push keys; generated and stored on first use. |
 | `DATA_DIR` / `DATABASE_PATH` | `./data` | Where the SQLite file lives. |
 | `TRUST_PROXY` | – | Proxy addresses (IP/CIDR list) whose `X-Forwarded-For` is trusted. |
-| `IMPORT_TODOTECK_DB` | – | One-time import from a Todoteck database at startup. |
 
 ### Embedding in the club website
 
@@ -221,7 +199,7 @@ Without the script the frame keeps its fixed height and scrolls inside; everythi
 
 | Route | Auth | Purpose |
 |---|---|---|
-| `/settings`, `/settings/settings.js`, `/settings/sw.js`, `/settings/vorschau`, `/settings/api/*` | admin session (except the page and its two scripts) | Settings page (login, state, save, live check, change log, team lookup, invite QR code, test message and test push, sync, `.env` export, log out everywhere, redirect to the secret preview). 404 without `ADMIN_PASSWORD`. |
+| `/settings`, `/settings/settings.js`, `/settings/settings.css`, `/settings/sw.js`, `/settings/vorschau`, `/settings/api/*` | admin session (except the page, its two scripts and its style) | Settings page (login, state, save, live check, change log, team lookup, invite QR code, test message and test push, sync, `.env` export, log out everywhere, redirect to the secret preview). 404 without `ADMIN_PASSWORD`. |
 | `GET /healthz` | none | Liveness, version, fetch state (`sync`: last success, failures, counters — no error text). |
 | `GET /`, `GET /:teamId/…` | none | Microsite (start page `/` „Wölfe live - Handball im Revier“ with home and away games of the coming weekend — in holidays the next weekend with a match —, HTML, match pages `spiel/:matchId`, `app.js`, `sw.js`, manifest, logo, fonts, `bild/*.png`, `feed.xml`, `kalender.ics`, `push`; at the root `/push` for the club subscription and `/bild/wochenende.png`, the weekend's home games as a shareable image; `/tafel/`, the next throw-offs of all teams in time order, weekdays included, with their state (running, finished, postponed, new date) — `?monitor=1` turns it into a hall monitor with large type that reloads itself every minute; the start page also shows today's games, the results of the last weekend with a match, and per team place, points as plus:minus („6:4“) and the league). 404 while `SITE_ENABLED=false`. |
 | `POST /telegram/webhook/:secret` | path + header secret | Telegram updates. |
@@ -246,7 +224,10 @@ each and recorded in `migrations`.
   other endpoint is refused at subscription and dropped at delivery — the server never
   sends to an address a visitor chose.
 - Request logs show `/telegram/webhook/***` and `t=***` instead of the secrets.
-- CSP forbids inline scripts; the page's script is a separate route. Logos are fetched
+- CSP forbids inline scripts and inline styles (no `'unsafe-inline'`); script and style are separate routes. The one
+  `<style>` block is the fixed one of the error page, allowed by its hash.
+- Unknown addresses and errors answer uniformly (`src/lib/fehlerSeite.ts`): a browser gets a small page with a link to
+  the start page, everything else JSON. A 5xx never carries the text of the exception; it goes to the log. Logos are fetched
   through `safeFetch` with a host allowlist and stored locally, never hot-linked.
 - Player names are shown for all teams, youth included — the club decided so on 2026-10-23 (there is no switch for it any more). Photos of youth teams still need the release per team (`SITE_PHOTOS`).
 - Security headers on every response: CSP (scripts only from `'self'`), `nosniff`, `Referrer-Policy: no-referrer`, HSTS, COOP, `Permissions-Policy`. `security.test.ts` pins them and fails for any route that has neither its own rate limit nor a listed reason.
@@ -315,18 +296,26 @@ src/
   config.ts           everything from the environment (plus saved values of the settings page)
   db/                 connection, drizzle schema, migration runner
   routes/             site.ts (microsite), telegram.ts (webhook, inline), settings.ts (/settings)
-  import/             todoteck.ts (one-time import at startup)
-  lib/                handballNetClient, handballTeam (fetch + DB),
-                      handballBot (core: config, subscribers, handler, rounds),
+  lib/                handballNetClient, handballTeam (fetch + DB) with handballNamen, handballZeitzone,
+                      handballLogos, handballStatistik,
+                      handballBot (commands, update handler) with handballBotSenden (Telegram senders),
+                      handballBotZustellung (delivery, log, sent-markers), handballBotInline, handballBotAntworten,
+                      handballBotBasis (config, subscribers), handballBotPush (rounds),
                       handballBotTexts (pure texts + keyboards), handballBotImages (SVG),
-                      handballTableImage (SVG renderer), handballSite (HTML),
-                      handballSiteAssets (CSS, service worker, page script), handballSitePush,
-                      settingsRegistry/settingsStore/settingsPage (settings page),
+                      handballTableImage (SVG renderer),
+                      handballSite (team page) with handballSiteBasis (helpers), handballSiteLive (ticker, summary),
+                      handballSiteFeeds (manifest, RSS, calendar), handballSiteDateien (images, fonts, style),
+                      handballSitePages (start page, match page, board),
+                      handballSiteAssets (colours, contrast tokens, dark scheme), clientDatei (reads src/client), handballSitePush,
+                      settingsRegistry/settingsStore/settingsPage (settings page), fehlerSeite (404 and error answers),
                       telegramClient, webPush, safeFetch, alerts, …
+  client/             what the browser gets, as real files: site.css, site-app.js, site-theme.js, site-sw.js,
+                      settings.css, settings.js, settings-sw.js (linted; minified into dist/client by the build)
   __tests__/          vitest
 drizzle/              SQL migrations
-scripts/              build.js, import-todoteck.ts (local import)
-assets/fonts/         Barlow, Barlow Condensed (OFL)
+scripts/              build.js
+assets/fonts/         Barlow, Barlow Condensed (OFL) — TTF, for the images (sharp)
+assets/webfonts/      the same fonts as WOFF2 for the browser (`python -m fontTools.ttLib.woff2 compress`, lossless, no subsetting)
 ```
 
 ## Development
@@ -334,7 +323,8 @@ assets/fonts/         Barlow, Barlow Condensed (OFL)
 ```bash
 npm run dev          # watch mode
 npm run typecheck
-npm test             # vitest, sequential (shared SQLite per file)
+npm run lint         # oxlint with type-aware rules (.oxlintrc.json), e.g. promises nobody waits for
+npm test             # vitest, test files in parallel (each its own worker and SQLite file)
 npm run test:e2e     # settings page in Chromium (playwright-core; once: npx playwright-core install chromium)
 npm run build        # dist/
 ```

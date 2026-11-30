@@ -7,7 +7,7 @@
  * `routes/settings.ts`) — aus, solange `ADMIN_PASSWORD` fehlt.
  *
  * Die CSP ist die der Microsite: Skripte nur von hier (kein Inline-JS —
- * `app.js` ist eine eigene Route), Stile dürfen inline stehen, Bilder als
+ * `app.js` ist eine eigene Route), Stile ebenso (kein `style="…"` im HTML), Bilder als
  * Data-URI (die Logos sind eingebettet). Ein Fremdziel hat die Seite nicht.
  */
 import Fastify, { type FastifyInstance, type RouteOptions } from 'fastify';
@@ -22,6 +22,7 @@ import { setServiceLogger } from './lib/serviceLogger';
 import { getBackoffSnapshot } from './lib/pollerBackoff';
 import { getHandballNetStats } from './lib/handballNetClient';
 import { rateLimitSchluessel } from './lib/rateLimitKey';
+import { sendeNichtGefunden, fehlerAntwort, FEHLERSEITE_STIL_HASH } from './lib/fehlerSeite';
 
 /**
  * Die URL, wie sie ins Log geht: ohne das Pfadgeheimnis des Webhooks und
@@ -42,7 +43,7 @@ export function logUrl(url: string): string {
  */
 export const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()';
 
-/** Was sich auch mit `SITE_FRAME_ANCESTORS` nie einbetten lässt: Einstellungsseite, API, Webhook. */
+/** Was sich auch mit `SITE_FRAME_ANCESTORS` nie einbetten lässt: Einstellungsseite und Webhook. */
 const NIE_IM_RAHMEN = /^\/(settings|telegram)(\/|\?|$)/;
 
 export async function buildServer(opts: { logger?: boolean | object; onRoute?: (route: RouteOptions) => void; adminOnly?: boolean } = {}): Promise<FastifyInstance> {
@@ -65,6 +66,9 @@ export async function buildServer(opts: { logger?: boolean | object; onRoute?: (
     bodyLimit: 256 * 1024,
   });
   setServiceLogger(fastify.log);
+  // Eigene Antworten statt Fastifys: Ein 500 nennt dem Aufrufer nicht den Text der Ausnahme,
+  // und wer einen alten Link öffnet, bekommt eine Seite mit dem Weg zur Startseite.
+  fastify.setErrorHandler(fehlerAntwort);
   // Für den Rate-Limit-Audit der Tests: jede Route zeigen, die registriert wird.
   if (opts.onRoute) fastify.addHook('onRoute', opts.onRoute);
 
@@ -82,7 +86,9 @@ export async function buildServer(opts: { logger?: boolean | object; onRoute?: (
         ...(opts.adminOnly ? { upgradeInsecureRequests: null } : {}),
         defaultSrc: ["'self'"],
         scriptSrc: ["'self'"],
-        styleSrc: ["'self'", "'unsafe-inline'"],
+        // Kein 'unsafe-inline': Stile kommen aus `site.css` und `settings.css`. Die eine Ausnahme ist
+        // der feste Stilblock der Fehlerseite, über seinen Hash.
+        styleSrc: ["'self'", FEHLERSEITE_STIL_HASH],
         imgSrc: ["'self'", 'data:'],
         fontSrc: ["'self'"],
         connectSrc: ["'self'"],
@@ -101,7 +107,7 @@ export async function buildServer(opts: { logger?: boolean | object; onRoute?: (
   });
   fastify.addHook('onSend', async (request, reply) => {
     reply.header('Permissions-Policy', PERMISSIONS_POLICY);
-    // Einstellungsseite, API und Webhook bleiben auch mit SITE_FRAME_ANCESTORS ohne Rahmen (Clickjacking).
+    // Einstellungsseite und Webhook bleiben auch mit SITE_FRAME_ANCESTORS ohne Rahmen (Clickjacking).
     if (einbetter.length > 0 && NIE_IM_RAHMEN.test(request.url)) {
       const csp = reply.getHeader('content-security-policy');
       if (typeof csp === 'string') reply.header('Content-Security-Policy', csp.replace(/frame-ancestors [^;]*/, "frame-ancestors 'none'"));
@@ -110,6 +116,10 @@ export async function buildServer(opts: { logger?: boolean | object; onRoute?: (
   });
   // SEC-3-005: IPv6 zählt je /64 — sonst wählt, wer ein Präfix hat, für jede Anfrage eine neue Adresse.
   await fastify.register(rateLimit, { global: true, max: 300, timeWindow: '1 minute', keyGenerator: request => rateLimitSchluessel(request.ip) });
+
+  // Unbekannte Adressen: gedrosselt wie jede Route, und dieselbe Antwort wie für eine
+  // Mannschaft, die es nicht gibt.
+  fastify.setNotFoundHandler({ preHandler: fastify.rateLimit({ max: 120, timeWindow: '1 minute' }) }, (request, reply) => sendeNichtGefunden(request, reply));
 
   // SEC-1-002: Ohne TRUST_PROXY sieht der Dienst hinter einem Reverse Proxy
   // nur dessen Adresse — dann teilen sich alle Besucher jedes Rate-Limit,

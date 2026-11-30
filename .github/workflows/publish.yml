@@ -54,6 +54,12 @@ jobs:
       - name: Typecheck
         run: npm run typecheck
 
+      # oxlint mit Typ-Regeln (.oxlintrc.json): vor allem Versprechen, auf die niemand
+      # wartet — der Dienst startet vieles mit `void …`, und ein vergessenes `void` oder
+      # `await` endete sonst als unbehandelte Ablehnung.
+      - name: Lint
+        run: npm run lint
+
       # Mit Coverage: Die Untergrenzen stehen in vitest.config.mts; fällt die
       # Abdeckung darunter, ist der Lauf rot.
       - name: Test (mit Coverage-Untergrenzen)
@@ -120,8 +126,7 @@ jobs:
             type=raw,value=dev,enable=${{ github.ref != 'refs/heads/main' }}
 
       # Commit-SHA und Bauzeitpunkt wandern als Build-Args ins Image und
-      # erscheinen in /healthz und /api/health — und damit in der
-      # Dienste-Zeile von Todoteck.
+      # erscheinen in /healthz.
       - name: Versionsinfo berechnen
         id: version
         run: |

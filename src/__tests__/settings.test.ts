@@ -85,6 +85,8 @@ describe('Einstellungsseite', () => {
 
   beforeEach(() => {
     sessions.__resetSettingsSessionsForTests();
+    // Ohne die Pause nach einer falschen Anmeldung — sie kostete die Suite je Fehlversuch 400 ms.
+    sessions.__setzeFehlPauseForTests(0);
     store.speichere([{ key: 'CLUB_NAME', wert: null }, { key: 'SITE_PREVIEW_TOKEN', wert: null }], 'test');
     delete process.env.CLUB_NAME;
   });
@@ -222,6 +224,18 @@ describe('Einstellungsseite', () => {
     expect(codes.slice(0, 5).every(c => c === 401)).toBe(true);
     expect(codes[5]).toBe(429);
   });
+
+  it('sperrt nicht für alle, wenn die Fehlversuche von wenigen Absendern kommen — einer allein sperrt den Betreiber nicht aus', async () => {
+    // Vier Absender, je fünf Fehlversuche (mehr lässt das Limit je Adresse in einer Minute nicht zu): 20 insgesamt.
+    for (let a = 0; a < 4; a++) {
+      for (let i = 0; i < 5; i++) {
+        const r = await fastify.inject({ method: 'POST', url: '/settings/api/login', payload: { user: 'x', password: 'y' }, remoteAddress: `203.0.113.${a + 61}` });
+        expect(r.statusCode).toBe(401);
+      }
+    }
+    const richtig = await fastify.inject({ method: 'POST', url: '/settings/api/login', payload: { user: 'chef', password: PW }, remoteAddress: '203.0.113.70' });
+    expect(richtig.statusCode).toBe(200);
+  }, 30_000);
 
   it('sperrt die Anmeldung nach 20 Fehlversuchen von verschiedenen Adressen — auch für das richtige Passwort (SEC-3-005)', async () => {
     for (let i = 0; i < 20; i++) {

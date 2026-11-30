@@ -82,7 +82,7 @@ export interface HandballBotDescriptionResult {
  * Nach jedem Abruf: Beschreibung und Kurzbeschreibung aus dem Stand setzen
  * — aber nur, was sich gegenüber dem zuletzt gesetzten Text (Instanz-Zeile)
  * geändert hat, also praktisch nach einem Spieltag oder einer Verlegung.
- * Aus, wenn der Schalter in der Dienste-Zeile aus ist (dann bleibt, was im
+ * Aus, wenn der Schalter `BOT_AUTO_DESCRIPTION` aus ist (dann bleibt, was im
  * BotFather steht), ohne Token, und in einer Instanz, für die der Token
  * nicht gespeichert wurde (dieselbe Absicherung wie beim Webhook).
  */

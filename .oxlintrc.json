@@ -1,0 +1,56 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": [
+    "typescript",
+    "unicorn",
+    "oxc",
+    "promise"
+  ],
+  "categories": {
+    "correctness": "error"
+  },
+  "rules": {
+    "typescript/no-floating-promises": "error",
+    "typescript/no-misused-promises": "error",
+    "typescript/await-thenable": "error",
+    "no-control-regex": "off",
+    "unicorn/prefer-string-starts-ends-with": "off"
+  },
+  "overrides": [
+    {
+      "files": [
+        "src/__tests__/**"
+      ],
+      "rules": {
+        "typescript/no-base-to-string": "off",
+        "typescript/no-implied-eval": "off",
+        "typescript/no-misused-spread": "off",
+        "typescript/require-array-sort-compare": "off",
+        "unicorn/no-useless-spread": "off"
+      }
+    },
+    {
+      "files": [
+        "src/client/**"
+      ],
+      "env": {
+        "browser": true,
+        "serviceworker": true
+      },
+      "rules": {
+        "no-unused-vars": [
+          "error",
+          {
+            "caughtErrors": "none"
+          }
+        ],
+        "typescript/no-floating-promises": "warn"
+      }
+    }
+  ],
+  "ignorePatterns": [
+    "dist",
+    "coverage",
+    "node_modules"
+  ]
+}

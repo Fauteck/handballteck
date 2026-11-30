@@ -20,7 +20,7 @@ import qrcode from 'qrcode-generator';
 import { adminUser, adminPassword, adminPort, publicUrl, siteUrl, sitePreviewToken, botToken, configOverride, teamIds } from '../config';
 import { EINSTELLUNGEN, GRUPPEN, STATUS_GEHEIMNISSE, findeEinstellung } from '../lib/settingsRegistry';
 import { speichere, protokoll, protokollAnzahl, alsEnvBlock, quelleVon, wirksamerText, syncJetzt, type Aenderung } from '../lib/settingsStore';
-import { settingsHtml, SETTINGS_JS, SETTINGS_SW } from '../lib/settingsPage';
+import { settingsHtml, SETTINGS_JS, SETTINGS_SW, SETTINGS_CSS } from '../lib/settingsPage';
 import { getBackoffSnapshot } from '../lib/pollerBackoff';
 import { getHandballNetStats, fetchActiveSeason, fetchTeamMatches, HandballEmptyError } from '../lib/handballNetClient';
 import { getHandballHealth } from '../lib/handballTeam';
@@ -31,6 +31,8 @@ import { countSiteSubscribers } from '../lib/handballSitePush';
 import { getVapidPublicKey, sendPush, SETTING_PRIVATE_KEY } from '../lib/webPush';
 import { getSetting } from '../lib/settings';
 import { serviceLog } from '../lib/serviceLogger';
+import { sendeNichtGefunden } from '../lib/fehlerSeite';
+import { rateLimitSchluessel } from '../lib/rateLimitKey';
 
 const COOKIE = 'hb_admin';
 const SITZUNG_MS = 8 * 3_600_000;
@@ -41,29 +43,57 @@ const sitzungen = new Map<string, Sitzung>();
 let zuletztAufgeraeumt = 0;
 
 /** Nur für Tests. */
-export function __resetSettingsSessionsForTests(): void { sitzungen.clear(); zuletztAufgeraeumt = 0; fehlversuche = []; gesperrtBis = 0; }
+export function __resetSettingsSessionsForTests(): void { sitzungen.clear(); zuletztAufgeraeumt = 0; fehlversuche = []; gesperrtBis = 0; adresseGesperrtBis.clear(); }
 
 /**
  * SEC-3-005: Das Limit je Adresse (5/min) hält einen Angreifer mit vielen
- * Adressen nicht auf. Nach 20 Fehlversuchen in 10 Minuten — gleich von wo —
- * nimmt die Anmeldung 15 Minuten lang nichts an, auch das richtige Passwort
- * nicht. Das kann den Betreiber aussperren; in Betrieb hängt die Seite aber
- * nur im LAN (`ADMIN_PORT`), und 15 Minuten Warten ist der kleinere Schaden.
+ * Adressen nicht auf. Zwei Sperren, je 15 Minuten, auch für das richtige Passwort:
+ *
+ * - **Je Absender** (Adresse, bei IPv6 das /64): nach 10 Fehlversuchen in 10 Minuten.
+ * - **Für alle:** nach 20 Fehlversuchen in 10 Minuten, wenn sie von mindestens fünf
+ *   Absendern kommen — das Bild eines verteilten Durchprobierens.
+ *
+ * Bis 2026-11-30 sperrten 20 Fehlversuche gleich von wo die Anmeldung für alle. Das
+ * setzte voraus, dass die Seite nur im LAN hängt (`ADMIN_PORT`). Seit sie auf dem VPS
+ * öffentlich liegt, hätte ein einzelner Aufrufer mit zwei falschen Anmeldungen je
+ * Minute den Betreiber dauerhaft ausgesperrt. Wer fünf Absender aufbietet, kann das
+ * weiterhin; dafür bleibt das Durchprobieren von vielen Adressen aus gebremst.
  */
 const SPERRE_NACH = 20;
+const SPERRE_ABSENDER = 5;
+const ABSENDER_SPERRE_NACH = 10;
 const SPERRE_FENSTER_MS = 10 * 60 * 1000;
 const SPERRE_MS = 15 * 60 * 1000;
-let fehlversuche: number[] = [];
+/** Mehr Fehlversuche merkt sich der Dienst nicht — die Sperre für alle greift lange vorher. */
+const FEHLVERSUCHE_MAX = 500;
+let fehlversuche: { t: number; absender: string }[] = [];
 let gesperrtBis = 0;
+const adresseGesperrtBis = new Map<string, number>();
 
-function fehlversuchMerken(jetzt: number): void {
-  fehlversuche = fehlversuche.filter(t => jetzt - t < SPERRE_FENSTER_MS);
-  fehlversuche.push(jetzt);
-  if (fehlversuche.length >= SPERRE_NACH) {
+function fehlversuchMerken(jetzt: number, absender: string): void {
+  fehlversuche = fehlversuche.filter(f => jetzt - f.t < SPERRE_FENSTER_MS).slice(-FEHLVERSUCHE_MAX);
+  fehlversuche.push({ t: jetzt, absender });
+  for (const [a, bis] of adresseGesperrtBis) if (bis <= jetzt) adresseGesperrtBis.delete(a);
+  if (fehlversuche.filter(f => f.absender === absender).length >= ABSENDER_SPERRE_NACH) {
+    adresseGesperrtBis.set(absender, jetzt + SPERRE_MS);
+    fehlversuche = fehlversuche.filter(f => f.absender !== absender);
+    serviceLog.warn({ absender, minuten: SPERRE_MS / 60_000 }, '[settings] Zu viele Fehlversuche von einem Absender — für ihn gesperrt');
+  }
+  if (fehlversuche.length >= SPERRE_NACH && new Set(fehlversuche.map(f => f.absender)).size >= SPERRE_ABSENDER) {
     gesperrtBis = jetzt + SPERRE_MS;
     fehlversuche = [];
-    serviceLog.warn({ minuten: SPERRE_MS / 60_000 }, '[settings] Zu viele Fehlversuche — Anmeldung gesperrt');
+    serviceLog.warn({ minuten: SPERRE_MS / 60_000 }, '[settings] Zu viele Fehlversuche von vielen Absendern — Anmeldung für alle gesperrt');
   }
+}
+
+/** Die Pause nach einer falschen Anmeldung — bremst das Durchprobieren zusätzlich zum Limit je Adresse. */
+let fehlPauseMs = 400;
+
+/** Nur für Tests: Die Pause kostete die Suite sonst je Fehlversuch 400 ms. */
+export function __setzeFehlPauseForTests(ms: number): void { fehlPauseMs = ms; }
+
+function anmeldungGesperrt(jetzt: number, absender: string): boolean {
+  return jetzt < gesperrtBis || jetzt < (adresseGesperrtBis.get(absender) ?? 0);
 }
 
 /** Nur für Tests: die Uhr einer Sitzung vorstellen. */
@@ -184,8 +214,8 @@ function pruefeAenderungen(roh: unknown): { aenderungen: Aenderung[]; fehler: Re
 
 export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
   // Ohne Konto gibt es die Seite nicht.
-  fastify.addHook('onRequest', async (_request, reply) => {
-    if (adminPassword() === null) return sendeNein(reply, 404, 'not_found', 'Diese Seite gibt es nicht.');
+  fastify.addHook('onRequest', async (request, reply) => {
+    if (adminPassword() === null) return sendeNichtGefunden(request, reply);
     reply.header('Cache-Control', 'no-store').header('X-Robots-Tag', 'noindex, nofollow');
   });
 
@@ -210,6 +240,9 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
   fastify.get('/settings/settings.js', limit(60), async (_request, reply) => {
     return reply.header('Content-Type', 'application/javascript; charset=utf-8').send(SETTINGS_JS);
   });
+  fastify.get('/settings/settings.css', limit(60), async (_request, reply) => {
+    return reply.header('Content-Type', 'text/css; charset=utf-8').send(SETTINGS_CSS);
+  });
   // Nur für den Test-Push an diesen Browser: zeigt eine Nachricht, sonst nichts.
   fastify.get('/settings/sw.js', limit(60), async (_request, reply) => {
     return reply.header('Content-Type', 'application/javascript; charset=utf-8').send(SETTINGS_SW);
@@ -220,13 +253,14 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
     const user = typeof request.body?.user === 'string' ? request.body.user : '';
     const pw = typeof request.body?.password === 'string' ? request.body.password : '';
     if (!herkunftPasst(request)) return sendeNein(reply, 403, 'csrf', 'Anfrage abgelehnt.');
-    if (Date.now() < gesperrtBis) return sendeNein(reply, 429, 'locked', 'Zu viele Fehlversuche — die Anmeldung ist für eine Viertelstunde gesperrt.');
+    const absender = rateLimitSchluessel(request.ip);
+    if (anmeldungGesperrt(Date.now(), absender)) return sendeNein(reply, 429, 'locked', 'Zu viele Fehlversuche — die Anmeldung ist für eine Viertelstunde gesperrt.');
     // Beide Teile immer prüfen (kein früher Abbruch), danach eine kleine Pause gegen Durchprobieren.
     const userOk = gleich(user, adminUser());
     const pwOk = soll !== null && gleich(pw, soll);
     if (!(userOk && pwOk)) {
-      fehlversuchMerken(Date.now());
-      await new Promise(r => setTimeout(r, 400));
+      fehlversuchMerken(Date.now(), absender);
+      await new Promise(r => setTimeout(r, fehlPauseMs));
       serviceLog.warn({ ip: request.ip }, '[settings] Anmeldung fehlgeschlagen');
       return sendeNein(reply, 401, 'unauthorized', 'Name oder Passwort stimmt nicht.');
     }

@@ -39,6 +39,8 @@
 import { z, type ZodTypeAny } from 'zod';
 
 export const HANDBALL_KIND = 'handball';
+/** Unter diesem Namen erscheint die Quelle in Meldungen an den Betreiber. */
+export const HANDBALL_LABEL = 'Handball (handball.net)';
 
 const BASE_URL = 'https://www.handball.net';
 /** Eine gewöhnliche Browser-Kennung — ohne sie antwortet die API mit 403. */
@@ -911,7 +913,7 @@ export async function fetchRoster(teamId: string, seasonId: number): Promise<Han
     });
 }
 
-/** Klassifikation für Job und Dienste-Karte. */
+/** Klassifikation für Job und Einstellungsseite. */
 export function klassifiziereHandballFehler(err: unknown): 'auth_error' | 'transient_error' {
   const name = err instanceof Error ? err.name : '';
   return name === 'HandballBlockedError' || name === 'HandballEmptyError' ? 'auth_error' : 'transient_error';
