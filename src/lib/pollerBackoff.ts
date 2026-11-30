@@ -14,6 +14,18 @@
 
 export const AUTH_BACKOFF_MS = 30 * 60 * 1000;
 export const TRANSIENT_BACKOFF_MS = 10 * 60 * 1000;
+/**
+ * Die Pause nach einem vorübergehenden Fehler wächst mit der Serie: 1, 2, 5, dann
+ * 10 Minuten. Ein einzelnes Zucken der Leitung kostet so eine Minute statt zehn —
+ * im Live-Takt der Unterschied zwischen einem verpassten Abruf und einer verpassten
+ * Viertelstunde Spiel. Wer länger ausfällt, wird wie bisher alle zehn Minuten gefragt.
+ */
+export const TRANSIENT_BACKOFF_STUFEN_MS = [1, 2, 5, 10].map(min => min * 60 * 1000);
+
+/** `bisher`: wie viele Fehler in Folge es vor diesem schon gab. */
+export function transientBackoffMs(bisher: number): number {
+  return TRANSIENT_BACKOFF_STUFEN_MS[Math.min(Math.max(0, bisher), TRANSIENT_BACKOFF_STUFEN_MS.length - 1)]!;
+}
 export const DEFAULT_LOG_THRESHOLD = 3;
 
 interface BackoffState {

@@ -47,7 +47,8 @@ async function taktLauf(vonHand: boolean): Promise<void> {
   try {
     const result = await syncHandballTeams(vonHand);
     if (result.status === 'not_configured') { serviceLog.warn('[sync] Keine Mannschaft eingetragen (TEAM_IDS)'); return; }
-    if (result.status !== 'ok') return;
+    // Ein Lauf, der nur für einen Teil der Mannschaften scheiterte, verteilt, was er hat.
+    if (result.status !== 'ok' && !result.teilweise) return;
     const bot = await pushHandballBot();
     const site = await pushHandballSite();
     try { await pflegeHandballBotBeschreibung(); } catch (err) {

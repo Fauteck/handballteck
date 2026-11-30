@@ -54,7 +54,7 @@ import {
 } from './handballNetClient';
 import type { HandballPalette } from './handballTableImage';
 import { meldeBetreiber, entwarnung } from './alerts';
-import { KeyedBackoff, DEFAULT_LOG_THRESHOLD, AUTH_BACKOFF_MS, TRANSIENT_BACKOFF_MS } from './pollerBackoff';
+import { KeyedBackoff, DEFAULT_LOG_THRESHOLD, AUTH_BACKOFF_MS, transientBackoffMs } from './pollerBackoff';
 import { serviceLog } from './serviceLogger';
 import type { HandballTeamView, HandballMatchView, HandballStandingsView } from './handballSicht';
 
@@ -1213,7 +1213,19 @@ export interface HandballSyncResult {
   teams: number;
   fetched: number;
   detail?: string;
+  /**
+   * Der Lauf endete mit einem Fehler, hat aber für mindestens eine Mannschaft frische
+   * Daten gespeichert — Bot und Seite verteilen dann, was da ist.
+   */
+  teilweise?: boolean;
 }
+
+/**
+ * So viele vorübergehende Fehler verträgt ein Lauf, bevor er abbricht: Der erste trifft
+ * eine Mannschaft, der zweite spricht für einen Ausfall der Quelle — dann nicht noch
+ * für jede weitere Mannschaft auf die Zeitüberschreitung warten.
+ */
+const TEAM_FEHLER_JE_LAUF = 2;
 
 /**
  * Ein Lauf des Hintergrund-Jobs. `force` überspringt die Tagesprüfung — für
@@ -1222,7 +1234,7 @@ export interface HandballSyncResult {
 export async function syncHandballTeams(force = false): Promise<HandballSyncResult> {
   const teams = readTeamIds();
   if (teams.length === 0) return { status: 'not_configured', teams: 0, fetched: 0 };
-  // PRF-2-006: Nach einem 403 (30 min) oder Ausfall (10 min) fragt der Takt handball.net nicht
+  // PRF-2-006: Nach einem 403 (30 min) oder Ausfall (gestaffelt 1 bis 10 min) fragt der Takt handball.net nicht
   // erneut — vorher wiederholte jeder Takt den Abruf, im Live-Fenster jede Minute. Ein Lauf von
   // Hand (`force`: Knopf der Einstellungsseite) geht trotzdem raus. Gemeldet wird der Fehler des
   // letzten Laufs; die Form der Antwort bleibt (Vertrag mit Todoteck).
@@ -1246,6 +1258,21 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
   // Eine leere Antwort betrifft nur ihre Mannschaft (falsche Team-ID) — die
   // übrigen werden trotzdem geholt, der Fehler meldet sich danach.
   let teamFehler: unknown = null;
+  let voruebergehend = 0;
+  let gelungen = 0;
+  /**
+   * Der Fehler einer Mannschaft hält die übrigen nicht auf — außer die Quelle weist ab
+   * (das trifft alle) oder es häuft sich. Gemeldet wird er nach dem Lauf.
+   */
+  const merkeTeamFehler = (teamId: string, err: unknown): void => {
+    const leer = err instanceof HandballEmptyError;
+    if (!leer) {
+      if (klassifiziereHandballFehler(err) === 'auth_error') throw err;
+      if (++voruebergehend >= TEAM_FEHLER_JE_LAUF) throw err;
+      serviceLog.warn({ team: teamId, err: err instanceof Error ? err.message : String(err) }, '[handball] Abruf einer Mannschaft gescheitert — die übrigen laufen weiter');
+    }
+    teamFehler ??= err;
+  };
 
   try {
     // --- Teil 1: der Tageslauf ----------------------------------------------
@@ -1255,20 +1282,17 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
       const tabellenSchon = new Set<number>();
       const gegnerSchon = new Set<string>();
       for (const teamId of faellig) {
-        let spiele: HandballMatch[];
         try {
-          spiele = await fetchTeamMatches(teamId, saison.id);
-        } catch (err) {
-          if (!(err instanceof HandballEmptyError)) throw err;
           fetched++;
-          teamFehler ??= err;
-          continue;
+          const spiele = await fetchTeamMatches(teamId, saison.id);
+          for (const m of spiele) upsertMatch(teamId, m);
+          gelungen++;
+          fetched += await tabellenHolen(teamId, tabellenSchon);
+          fetched += await kaderHolen(teamId, saison.id);
+          fetched += await gegnerSpielplanHolen(teamId, saison.id, gegnerSchon);
+        } catch (err) {
+          merkeTeamFehler(teamId, err);
         }
-        fetched++;
-        for (const m of spiele) upsertMatch(teamId, m);
-        fetched += await tabellenHolen(teamId, tabellenSchon);
-        fetched += await kaderHolen(teamId, saison.id);
-        fetched += await gegnerSpielplanHolen(teamId, saison.id, gegnerSchon);
       }
     }
 
@@ -1302,23 +1326,29 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
 
     const nachSchon = new Set<number>();
     for (const [teamId, saisonId] of nachzufassen) {
-      const vorher = db.select().from(handball_team_match)
-        .where(and(eq(handball_team_match.team_id, teamId), eq(handball_team_match.status, 'finished'))).all().length;
-      const spiele = await fetchTeamMatches(teamId, saisonId);
-      fetched++;
-      for (const m of spiele) upsertMatch(teamId, m);
-      const nachher = db.select().from(handball_team_match)
-        .where(and(eq(handball_team_match.team_id, teamId), eq(handball_team_match.status, 'finished'))).all().length;
-      // Ein neu beendetes Spiel ändert die Tabelle — einmal nachholen, nicht je Tick.
-      if (nachher > vorher) fetched += await tabellenHolen(teamId, nachSchon);
-      fetched += await liveStandHolen(teamId);
+      try {
+        const vorher = db.select().from(handball_team_match)
+          .where(and(eq(handball_team_match.team_id, teamId), eq(handball_team_match.status, 'finished'))).all().length;
+        fetched++;
+        const spiele = await fetchTeamMatches(teamId, saisonId);
+        for (const m of spiele) upsertMatch(teamId, m);
+        gelungen++;
+        const nachher = db.select().from(handball_team_match)
+          .where(and(eq(handball_team_match.team_id, teamId), eq(handball_team_match.status, 'finished'))).all().length;
+        // Ein neu beendetes Spiel ändert die Tabelle — einmal nachholen, nicht je Tick.
+        if (nachher > vorher) fetched += await tabellenHolen(teamId, nachSchon);
+        fetched += await liveStandHolen(teamId);
+      } catch (err) {
+        merkeTeamFehler(teamId, err);
+      }
     }
     if (teamFehler) throw teamFehler;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const status = klassifiziereHandballFehler(err);
     const isAuth = status === 'auth_error';
-    const { consecutiveFailures, logAsError } = backoff.recordFailure(BACKOFF_KEY, isAuth ? AUTH_BACKOFF_MS : TRANSIENT_BACKOFF_MS);
+    const bisher = backoff.snapshot(BACKOFF_KEY)?.consecutiveFailures ?? 0;
+    const { consecutiveFailures, logAsError } = backoff.recordFailure(BACKOFF_KEY, isAuth ? AUTH_BACKOFF_MS : transientBackoffMs(bisher));
     letzterFehlerStatus = isAuth ? 'auth_error' : 'transient_error';
     const line = `[handball] ${isAuth ? 'Zugangsfehler' : 'Vorübergehender Fehler'} (#${consecutiveFailures}): ${message}`;
     if (logAsError) serviceLog.error(line); else serviceLog.warn(line);
@@ -1329,7 +1359,7 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
     if (isAuth || consecutiveFailures >= DEFAULT_LOG_THRESHOLD) {
       void meldeBetreiber(HANDBALL_KIND, HANDBALL_LABEL, `${isAuth ? 'Zugangsfehler' : `Vorübergehender Fehler (#${consecutiveFailures})`}: ${message}`);
     }
-    return { status, teams: teams.length, fetched, detail: message };
+    return { status, teams: teams.length, fetched, detail: message, ...(gelungen > 0 ? { teilweise: true } : {}) };
   }
 
   backoff.recordSuccess(BACKOFF_KEY);
