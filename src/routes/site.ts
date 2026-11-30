@@ -105,7 +105,8 @@ export async function siteRoutes(fastify: FastifyInstance) {
 
   /** Ob der Browser diesen Stand schon hat. Ein Proxy, der komprimiert, macht daraus ein schwaches `W/"…"`; mehrere Werte kommen durch Komma getrennt. */
   function schonDa(request: { headers: Record<string, unknown> }, etag: string): boolean {
-    return String(request.headers['if-none-match'] ?? '').split(',').map(t => t.trim().replace(/^W\//, '')).includes(etag);
+    const roh = request.headers['if-none-match'];
+    return (typeof roh === 'string' ? roh : '').split(',').map(t => t.trim().replace(/^W\//, '')).includes(etag);
   }
 
   /**

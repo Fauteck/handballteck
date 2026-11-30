@@ -71,6 +71,7 @@ decisions go to the wiki.
 ```bash
 npm ci
 npm run typecheck
+npm run lint      # oxlint with type-aware rules (.oxlintrc.json)
 npm test          # test files run in parallel, each in its own worker with its own database
 npm run test:e2e  # the settings page in Chromium (after npx playwright-core install chromium)
 ```

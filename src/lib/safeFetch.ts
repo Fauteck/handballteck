@@ -120,7 +120,7 @@ export async function assertUrlFetchable(rawUrl: string, resolver: AddressResolv
   let addresses: LookupAddress[];
   try {
     addresses = await resolver(hostname);
-  } catch (err) {
+  } catch {
     throw new SsrfBlockedError(`DNS-Auflösung fehlgeschlagen: ${hostname}`);
   }
   if (!addresses.length) {

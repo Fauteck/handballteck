@@ -14,11 +14,8 @@ export interface ServiceLogger {
 }
 
 const consoleFallback: ServiceLogger = {
-  // eslint-disable-next-line no-console
   info: (obj, msg) => console.info(msg ?? obj, msg ? obj : ''),
-  // eslint-disable-next-line no-console
   warn: (obj, msg) => console.warn(msg ?? obj, msg ? obj : ''),
-  // eslint-disable-next-line no-console
   error: (obj, msg) => console.error(msg ?? obj, msg ? obj : ''),
 };
 

@@ -315,6 +315,7 @@ assets/webfonts/      the same fonts as WOFF2 for the browser (`python -m fontTo
 ```bash
 npm run dev          # watch mode
 npm run typecheck
+npm run lint         # oxlint with type-aware rules (.oxlintrc.json), e.g. promises nobody waits for
 npm test             # vitest, test files in parallel (each its own worker and SQLite file)
 npm run test:e2e     # settings page in Chromium (playwright-core; once: npx playwright-core install chromium)
 npm run build        # dist/
