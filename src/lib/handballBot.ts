@@ -424,7 +424,7 @@ function textHilfe(teams: HandballTeamView[]): string {
   ].join('\n');
 }
 
-/** `/status` für den Betreiber — der Betriebsstand ohne Blick in die Dienste-Seite. */
+/** `/status` für den Betreiber — der Betriebsstand ohne Blick auf die Einstellungsseite. */
 export function textStatus(sicht: ReturnType<typeof handballOverview>, now = new Date()): string {
   const abos = listSubscribers();
   const gruppen = abos.filter(a => a.chatId.startsWith('-')).length;
@@ -481,7 +481,7 @@ function micrositeZeile(now = new Date()): string {
   return teile.join(', ');
 }
 
-/** Eine Zeile zum Webhook für `/status` — dieselbe Quelle wie die Dienste-Zeile `handball_bot`. */
+/** Eine Zeile zum Webhook für `/status` — dieselbe Quelle wie die Einstellungsseite. */
 function webhookZeile(): string {
   const state = botRegistrationState();
   if (state.source === null) return 'kein Token';

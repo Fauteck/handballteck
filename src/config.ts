@@ -2,8 +2,7 @@
  * Die Konfiguration von Handballteck — alles aus der Umgebung, bei jedem
  * Aufruf frisch gelesen.
  *
- * In Todoteck stand dasselbe in der Dienste-Zeile „Handball (handball.net)"
- * und war dort ohne Neustart änderbar. Hier ist die Grundlage die `.env`
+ * Die Grundlage ist die `.env`
  * neben der Compose (siehe `.env.example`); eine Auswahl davon lässt sich
  * zusätzlich auf der Einstellungsseite `/settings` ändern, und diese Werte
  * gehen der Umgebung vor (`setConfigOverrides`). Gelesen wird je Aufruf
@@ -362,14 +361,6 @@ export function siteOperator(): string | null {
 
 export function siteFeedbackMail(): string | null {
   return env('SITE_FEEDBACK_MAIL') ?? null;
-}
-
-/**
- * Pfad zu einer Todoteck-Datenbank (Kopie oder Backup), aus der beim Start
- * einmalig übernommen wird — siehe `src/import/todoteck.ts`. Leer: kein Import.
- */
-export function importTodoteckDb(): string | null {
-  return env('IMPORT_TODOTECK_DB') ?? null;
 }
 
 // --- Einstellungsseite ----------------------------------------------------------

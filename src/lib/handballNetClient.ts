@@ -911,7 +911,7 @@ export async function fetchRoster(teamId: string, seasonId: number): Promise<Han
     });
 }
 
-/** Klassifikation für Job und Dienste-Karte. */
+/** Klassifikation für Job und Einstellungsseite. */
 export function klassifiziereHandballFehler(err: unknown): 'auth_error' | 'transient_error' {
   const name = err instanceof Error ? err.name : '';
   return name === 'HandballBlockedError' || name === 'HandballEmptyError' ? 'auth_error' : 'transient_error';

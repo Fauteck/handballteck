@@ -2,8 +2,8 @@
  * Die Microsite — die öffentliche Mannschaftsseite im Vereins-CD samt allem,
  * was sie zum Leben braucht: Skript, Service Worker, Manifest, Logo,
  * Schriften, Bilder, Kalender, Feed und die Web-Push-Anmeldung. Alles unter
- * `/<Team-ID>/…`, alles **ohne Anmeldung** — es ist die Seite für Leute ohne
- * Todoteck-Konto und ohne Telegram.
+ * `/<Team-ID>/…`, alles **ohne Anmeldung** — es ist die Seite für alle, auch
+ * für Leute ohne Telegram.
  *
  * Was den offenen Zugang vertretbar macht:
  * - Die Seite antwortet nur mit `SITE_ENABLED`; sonst 404 für alles, ohne zu

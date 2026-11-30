@@ -1,15 +1,13 @@
 /**
  * Die Handball-Microsite (Wiki „Handball-Verfolgung (handball.net)“ §7): eine öffentliche
- * Mannschaftsseite im CD des Vereins, ohne Anmeldung, ohne Todoteck-Gewand
- * — zum Weitergeben an Eltern, Spieler und Freunde, die weder ein
- * Todoteck-Konto noch Telegram haben.
+ * Mannschaftsseite im CD des Vereins, ohne Anmeldung
+ * — zum Weitergeben an Eltern, Spieler und Freunde, auch an die ohne Telegram.
  *
- * **Warum eine gerenderte Seite aus der API und kein zweiter Frontend-Build:**
+ * **Warum eine gerenderte Seite aus dem Dienst und kein zweiter Frontend-Build:**
  * Alles, was die Seite zeigt, liegt schon in der Datenbank (Spielplan,
  * Tabelle, Bilder des Bots). Ein eigener React-Build hätte eine zweite
- * Auslieferung gebraucht — hier ist es eine Route, die HTML zurückgibt, wie
- * `/public/display.png` ein Bild zurückgibt. Kein Bundler, keine Abhängigkeit
- * von `apps/web`, kein Todoteck-Stylesheet: Das CSS steht in dieser Datei
+ * Auslieferung gebraucht — hier ist es eine Route, die HTML zurückgibt.
+ * Kein Bundler: Das CSS steht in `handballSiteAssets.ts`
  * und nimmt die Vereinsfarben aus derselben Palette wie die Bilder
  * (`themeFor`), die Schrift ist dieselbe Barlow.
  *
@@ -20,9 +18,9 @@
  * mit einem Schrägstrich (die Route ohne leitet dorthin um). Absolute
  * Adressen braucht nur, was außerhalb des Browsers gelesen wird: der
  * `webcal://`-Link, der Feed und die Open-Graph-Vorschau; die kommen aus
- * `siteBaseUrl`, also aus der Dienste-Zeile oder `PUBLIC_URL`.
+ * `siteBaseUrl`, also aus `SITE_URL` oder `PUBLIC_URL`.
  *
- * **Kein Inline-JavaScript.** Die CSP der API erlaubt Skripte nur von `'self'`
+ * **Kein Inline-JavaScript.** Die CSP des Dienstes erlaubt Skripte nur von `'self'`
  * — das Skript der Seite kommt deshalb als eigene Route (`./app.js`), Stile
  * stehen in `site.css` — auch die kleinen Abstände, die früher als style-Attribut im Tag
  * standen: `style-src` der CSP kommt ohne `'unsafe-inline'` aus.
@@ -62,9 +60,9 @@ export { SITE_SW_JS, SITE_APP_JS, SITE_THEME_JS };
 // ---------------------------------------------------------------------------
 
 export interface HandballSiteConfig {
-  /** Der Schalter „Microsite freigeben" der Dienste-Zeile. */
+  /** Der Schalter `SITE_ENABLED`. */
   enabled: boolean;
-  /** Absolute Adresse der Seite mit Schrägstrich am Ende — aus der Dienste-Zeile, sonst der Pfad unter `PUBLIC_URL`. */
+  /** Absolute Adresse der Seite mit Schrägstrich am Ende — aus `SITE_URL`, sonst der Pfad unter `PUBLIC_URL`. */
   baseUrl: string;
 }
 

@@ -2,7 +2,7 @@
   "name": "handballteck",
   "version": "1.0.0",
   "private": true,
-  "description": "Handball-Verfolgung für eine Amateur-Mannschaft von handball.net: Microsite, Telegram-Bot, Web-Push, Kalender-Abo, Feed — und eine kleine API für das Todoteck-Cockpit.",
+  "description": "Handball-Verfolgung für die Mannschaften eines Vereins von handball.net: Microsite, Telegram-Bot, Web-Push, Kalender-Abo und Feed.",
   "license": "MIT",
   "engines": {
     "node": ">=26"
@@ -14,8 +14,7 @@
     "start": "node --enable-source-maps dist/index.js",
     "test": "vitest run --no-file-parallelism",
     "test:e2e": "vitest run --config vitest.e2e.config.mts",
-    "test:coverage": "vitest run --no-file-parallelism --coverage",
-    "import:todoteck": "tsx scripts/import-todoteck.ts"
+    "test:coverage": "vitest run --no-file-parallelism --coverage"
   },
   "dependencies": {
     "@fastify/helmet": "^13.2.0",

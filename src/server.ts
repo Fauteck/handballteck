@@ -43,7 +43,7 @@ export function logUrl(url: string): string {
  */
 export const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()';
 
-/** Was sich auch mit `SITE_FRAME_ANCESTORS` nie einbetten lässt: Einstellungsseite, API, Webhook. */
+/** Was sich auch mit `SITE_FRAME_ANCESTORS` nie einbetten lässt: Einstellungsseite und Webhook. */
 const NIE_IM_RAHMEN = /^\/(settings|telegram)(\/|\?|$)/;
 
 export async function buildServer(opts: { logger?: boolean | object; onRoute?: (route: RouteOptions) => void; adminOnly?: boolean } = {}): Promise<FastifyInstance> {
@@ -107,7 +107,7 @@ export async function buildServer(opts: { logger?: boolean | object; onRoute?: (
   });
   fastify.addHook('onSend', async (request, reply) => {
     reply.header('Permissions-Policy', PERMISSIONS_POLICY);
-    // Einstellungsseite, API und Webhook bleiben auch mit SITE_FRAME_ANCESTORS ohne Rahmen (Clickjacking).
+    // Einstellungsseite und Webhook bleiben auch mit SITE_FRAME_ANCESTORS ohne Rahmen (Clickjacking).
     if (einbetter.length > 0 && NIE_IM_RAHMEN.test(request.url)) {
       const csp = reply.getHeader('content-security-policy');
       if (typeof csp === 'string') reply.header('Content-Security-Policy', csp.replace(/frame-ancestors [^;]*/, "frame-ancestors 'none'"));

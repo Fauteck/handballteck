@@ -1,15 +1,14 @@
 /**
  * Einstieg: Migrationen, Server, Bot-Registrierung, der Takt des Abrufs.
  *
- * Der Takt ist ein einfacher Zeitgeber statt Todotecks Sync-Kern: ein Job,
+ * Der Takt ist ein einfacher Zeitgeber: ein Job,
  * keine Laufhistorie in einer Tabelle — was der Lauf tat, steht im Log und
  * auf der Einstellungsseite. Ein Lauf, der noch läuft, wird nicht überholt.
  */
 import { runMigrations } from './db/migrate';
 import { buildServer } from './server';
-import { port, teamIds, publicUrl, importTodoteckDb, adminPort, adminPassword, ADMIN_PASSWORD_MIN } from './config';
+import { port, teamIds, publicUrl, adminPort, adminPassword, ADMIN_PASSWORD_MIN } from './config';
 import { beiAenderung, setzeSyncAktion } from './lib/settingsStore';
-import { importTodoteck } from './import/todoteck';
 import { syncHandballTeams, naechsterAbstandMs } from './lib/handballTeam';
 import { handballOverview } from './lib/handballSicht';
 import { clubdeskHolen, clubdeskFaelligMachen } from './lib/clubdesk';
@@ -98,23 +97,6 @@ async function main(): Promise<void> {
   const fastify = await buildServer();
   if (neu.length > 0) fastify.log.info(`Migrationen angewendet: ${neu.join(', ')}`);
 
-  // Übernahme aus Todoteck — einmalig, nur mit IMPORT_TODOTECK_DB, vor dem
-  // ersten Takt (sonst schickte der Bot womöglich, was dort schon raus war).
-  const importQuelle = importTodoteckDb();
-  if (importQuelle) {
-    try {
-      const r = importTodoteck(importQuelle);
-      if (r.status === 'schon_erledigt') fastify.log.info('Übernahme aus Todoteck lief schon — übersprungen. IMPORT_TODOTECK_DB kann aus dem Stack.');
-      else if (r.status === 'quelle_fehlt') fastify.log.error(`Übernahme aus Todoteck: ${importQuelle} nicht gefunden — nichts übernommen`);
-      else {
-        for (const t of r.tabellen) fastify.log.info(`Übernahme ${t.tabelle}: ${t.gelesen} gelesen, ${t.uebernommen} übernommen`);
-        for (const h of r.hinweise) fastify.log.warn(`Übernahme: ${h}`);
-        fastify.log.info(`Übernahme aus Todoteck fertig: ${r.zeilen} Zeilen, VAPID ${r.vapid}`);
-      }
-    } catch (err) {
-      fastify.log.error({ err: err instanceof Error ? err.message : String(err) }, 'Übernahme aus Todoteck gescheitert');
-    }
-  }
   // Einstellungsseite: ein Lauf auf Knopfdruck, und nach Änderungen an Mannschaften oder Quellen sofort.
   setzeSyncAktion(() => einTakt(true));
   beiAenderung(keys => {

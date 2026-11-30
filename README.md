@@ -63,29 +63,6 @@ npm run dev                 # tsx watch, http://localhost:3000/
 npm test
 ```
 
-### Migrating from Todoteck
-
-The Telegram subscribers, the browser subscriptions and the sent-markers cannot be
-re-fetched; they are copied once from the Todoteck database (its tables are called
-`legacy_handball_*` after Todoteck's migration 0105, or still `handball_*` before it).
-The copy also takes the VAPID key pair from Todoteck's `app_settings` — without it every
-browser subscription would silently fail with HTTP 403.
-
-The import runs **at startup**, not via `docker exec`:
-
-1. Mount a Todoteck backup snapshot (or its database file) read-only into the container.
-2. Set `IMPORT_TODOTECK_DB` to its path inside the container and redeploy.
-3. Read the log (`Übernahme aus Todoteck fertig: …`), then remove the variable.
-
-The import runs **once**: a marker in `settings` makes every later start skip it, so a
-chat that sent `/stop` after the move is not re-added. The source is copied to
-`DATA_DIR` before reading (a WAL database cannot be opened on a read-only mount) and the
-copy is deleted afterwards. Locally, `npm run import:todoteck -- /path/to/familytodo.db`
-runs the same import without the marker.
-
-Configuration (team IDs, colours, bot token, microsite switches) does **not** migrate —
-it lives in the environment and on the settings page now.
-
 ## Reverse proxy setup
 
 The microsite uses relative links only. To serve it under its own domain, proxy the
@@ -113,7 +90,7 @@ Set `TRUST_PROXY` to the addresses (IP or CIDR, comma separated) of the proxies 
   `SITE_ENABLED`, `SITE_PUSH_MAX`, `SITE_URL`, `SITE_OPERATOR`, `SITE_FEEDBACK_MAIL`,
   `SITE_PREVIEW_TOKEN`, `CLUBDESK_URL`, `CLUBDESK_TEAMS`, `SITE_PHOTOS`, `TEAM_GROUPS`, `CLUB_LOGO_TEAMS` (the last four inside the team rows of `TEAM_IDS`, which the page groups by area).
 - **Environment only:** `PUBLIC_URL`, `PORT`, `TRUST_PROXY`, `DATA_DIR`, `DATABASE_PATH`, `SQLITE_JOURNAL_MODE`,
-  `LOG_LEVEL`, `IMPORT_TODOTECK_DB`, `TELEGRAM_BOT_TOKEN`, `VAPID_*` and the `ADMIN_*` account.
+  `LOG_LEVEL`, `TELEGRAM_BOT_TOKEN`, `VAPID_*` and the `ADMIN_*` account.
   The page only shows whether the secrets are set. The bot token already runs through the same lookup, so
   moving it onto the page later is a registry entry, not a rewrite.
 - **Editing:** changes collect until "Speichern …" (bottom bar, Ctrl/Cmd+S), which first lists every change
@@ -167,7 +144,6 @@ See `.env.example` for every variable with its default. Values saved on the sett
 | `VAPID_PUBLIC_KEY` / `VAPID_PRIVATE_KEY` / `VAPID_SUBJECT` | generated | Web push keys; generated and stored on first use. |
 | `DATA_DIR` / `DATABASE_PATH` | `./data` | Where the SQLite file lives. |
 | `TRUST_PROXY` | – | Proxy addresses (IP/CIDR list) whose `X-Forwarded-For` is trusted. |
-| `IMPORT_TODOTECK_DB` | – | One-time import from a Todoteck database at startup. |
 
 ### Embedding in the club website
 
@@ -320,7 +296,6 @@ src/
   config.ts           everything from the environment (plus saved values of the settings page)
   db/                 connection, drizzle schema, migration runner
   routes/             site.ts (microsite), telegram.ts (webhook, inline), settings.ts (/settings)
-  import/             todoteck.ts (one-time import at startup)
   lib/                handballNetClient, handballTeam (fetch + DB),
                       handballBot (core: config, subscribers, handler, rounds),
                       handballBotTexts (pure texts + keyboards), handballBotImages (SVG),
@@ -330,7 +305,7 @@ src/
                       telegramClient, webPush, safeFetch, alerts, …
   __tests__/          vitest
 drizzle/              SQL migrations
-scripts/              build.js, import-todoteck.ts (local import)
+scripts/              build.js
 assets/fonts/         Barlow, Barlow Condensed (OFL) — TTF, for the images (sharp)
 assets/webfonts/      the same fonts as WOFF2 for the browser (`python -m fontTools.ttLib.woff2 compress`, lossless, no subsetting)
 ```

@@ -72,7 +72,7 @@ Vorbereiten, solange der alte Dienst noch läuft:
 - Auf der alten Einstellungsseite (`http://192.168.0.180:3411/`) „Als .env exportieren“.
   Notieren, ob dort `SITE_URL` gespeichert ist.
 - `.env` auf dem VPS fertig machen: die Werte aus dem alten Stack übernehmen, aber
-  `PUBLIC_URL=https://app.woelfe-voreifel.de`, kein `IMPORT_TODOTECK_DB`, kein `TRUST_PROXY`.
+  `PUBLIC_URL=https://app.woelfe-voreifel.de`, kein `TRUST_PROXY`.
 
 Dann umziehen:
 

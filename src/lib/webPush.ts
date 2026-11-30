@@ -4,10 +4,10 @@
  *
  * Push konfiguriert sich selbst: Das Schlüsselpaar wird beim ersten Bedarf
  * erzeugt und in `settings` abgelegt. Gesetzte `VAPID_PUBLIC_KEY`/
- * `VAPID_PRIVATE_KEY` gewinnen und werden in die Datenbank gespiegelt. Bei
- * einem Umzug aus Todoteck übernimmt `scripts/import-todoteck.ts` das Paar
- * von dort — sonst wären alle Browser-Anmeldungen der Microsite auf einen
- * Schlag ungültig (der Push-Dienst antwortet dann 403).
+ * `VAPID_PRIVATE_KEY` gewinnen und werden in die Datenbank gespiegelt. Das
+ * Paar gehört zu den Anmeldungen: Mit einem anderen wären alle Browser-
+ * Anmeldungen der Microsite auf einen Schlag ungültig (der Push-Dienst
+ * antwortet dann 403).
  */
 import * as webpush from 'web-push';
 import { getSetting, setSetting } from './settings';
@@ -115,8 +115,8 @@ const VORUEBERGEHEND = new Set(['ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNRESET', 'E
 /** Wirft nicht — der Aufrufer arbeitet eine Liste ab und darf nicht am ersten toten Gerät hängenbleiben. */
 export async function sendPush(target: PushTarget, payload: PushPayload): Promise<PushResult> {
   if (!isPushConfigured()) return { status: 'retry', reason: 'VAPID nicht konfiguriert' };
-  // SEC-1-001: Auch Zeilen, die vor der Prüfung in der Anmeldung (oder per
-  // Import aus Todoteck) hereinkamen, gehen nur an einen Push-Dienst; alle
+  // SEC-1-001: Auch Zeilen, die vor der Prüfung in der Anmeldung (oder 2026 per
+  // Übernahme aus Todoteck) hereinkamen, gehen nur an einen Push-Dienst; alle
   // anderen gelten als tot und werden vom Aufrufer gelöscht.
   if (!isPushServiceUrl(target.endpoint)) return { status: 'gone', reason: 'kein bekannter Push-Dienst' };
   try {

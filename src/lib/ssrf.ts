@@ -1,30 +1,16 @@
 /**
- * SSRF-Schutz fuer ausgehende HTTP-Requests aus dem Server (Widget-Proxies
- * wie RSS, Wetter-Proxy, etc.). Sperrt private/Loopback-Adressen und
- * Credentials-im-URL, damit ein User nicht ueber das Backend interne
- * Systeme abfragen kann.
+ * SSRF-Schutz für ausgehende Abrufe: sperrt interne Adressen und Zugangsdaten
+ * in der URL, damit niemand über diesen Dienst Systeme im eigenen Netz abfragt.
  *
- * Portiert aus Dashteck (lib/ssrf.js). Beachte: das ist eine
- * hostname-basierte Pruefung, kein DNS-Resolving.
+ * `isSafeExternalUrl` und `isPrivateHost` sehen nur an, was in der URL steht —
+ * sie lösen keinen Namen auf. Eine öffentlich aussehende Domain mit einem
+ * A-Record auf `192.168.x.x` besteht diese Prüfung. Deshalb geht jeder Abruf,
+ * dessen Ziel nicht fest im Code steht, über `lib/safeFetch.ts`: Namen
+ * auflösen, jede Adresse hier prüfen, die Verbindung an die geprüfte Adresse
+ * pinnen, jeden Weiterleitungs-Sprung erneut prüfen.
  *
- * ## Wann das hier reicht — und wann nicht (SSRF-PRIO-004, 06.09.2026)
- *
- * **Reicht nicht**, sobald der Aufrufer das Ziel bestimmt. Eine oeffentlich
- * aussehende Domain mit einem A-Record auf `192.168.x.x` besteht diese
- * Pruefung, weil sie den Namen ansieht und nicht die Adresse dahinter. Fuer
- * solche Ziele fuehrt der Weg ueber `lib/safeFetch.ts`: DNS aufloesen, jede
- * Adresse pruefen, Verbindung an die gepruefte Adresse pinnen, jeden
- * Weiterleitungs-Sprung erneut pruefen.
- *
- * **Reicht**, wenn die URL aus der Konfiguration kommt — Home Assistant,
- * AdGuard, Spoolman. Dort hat der Betreiber das Ziel eingetragen, nicht der
- * Angreifer; die Namenspruefung haelt nur noch Tippfehler und offensichtlich
- * Internes ab. Die volle Aufloesung waere dort sogar schaedlich: Zeigt der
- * eingetragene oeffentliche Name im eigenen Haus per Split-DNS auf eine
- * private Adresse, wuerde sie die Integration abschalten.
- *
- * Ausführlich samt Abgrenzung: Wiki „Ausgehende Requests: Ziel aus dem Request,
- * Ziel aus der Konfiguration“.
+ * Abgrenzung: Wiki „Ausgehende Requests: Ziel aus dem Request, Ziel aus der
+ * Konfiguration“.
  */
 import net from 'node:net';
 
@@ -61,12 +47,12 @@ function istGesperrteAdresse(h: string): boolean {
 }
 
 /**
- * Erkennt nicht-kanonische IP-Kodierungen, die zwar auf eine IP aufloesen
+ * Erkennt nicht-kanonische IP-Kodierungen, die zwar auf eine IP auflösen
  * (z.B. `getaddrinfo("2130706433")` -> 127.0.0.1), aber an der dotted-decimal
- * Pruefung der Adressbereiche vorbeirutschen wuerden: Integer (`2130706433`),
+ * Prüfung der Adressbereiche vorbeirutschen würden: Integer (`2130706433`),
  * Hex (`0x7f000001`, `0x7f.0.0.1`) und Oktal (`0177.0.0.1`). Echte Hostnames
  * enthalten Buchstaben/TLD und werden hier nicht erfasst — daher keine
- * False-Positives fuer regulaere Domains.
+ * False-Positives für reguläre Domains.
  */
 function isNonCanonicalNumericHost(h: string): boolean {
   if (/^0x[\da-f]+$/i.test(h)) return true; // reine Hex-Zahl

@@ -22,7 +22,7 @@
  *
  * Die Meldungen an Menschen gehen von hier aus über den Telegram-Bot
  * (lib/handballBot.ts) und die Microsite (lib/handballSitePush.ts). Die Spalten `notified_upcoming`/`notified_result` sind geblieben,
- * damit ein Import aus Todoteck eins zu eins geht — gesetzt werden sie hier
+ * weil die Zeilen 2026 eins zu eins aus Todoteck kamen — gesetzt werden sie hier
  * nicht mehr.
  */
 
@@ -160,7 +160,7 @@ const LOGOS_JE_LAUF = 10;
 /** Torfolgen beendeter Spiele je Takt — ein Aufruf je Spiel, einmalig (auch eine leere Antwort wird gespeichert). */
 const TORFOLGEN_JE_LAUF = 3;
 
-/** Für die Dienste-Karte: Fehler-Serie und Backoff unter `getBackoffSnapshot('handball', 'team')`. */
+/** Für `/healthz` und die Einstellungsseite: Fehler-Serie und Backoff unter `getBackoffSnapshot('handball', 'team')`. */
 const backoff = new KeyedBackoff(DEFAULT_LOG_THRESHOLD, 'handball');
 const BACKOFF_KEY = 'team';
 let lastError: string | null = null;
@@ -1229,7 +1229,7 @@ const TEAM_FEHLER_JE_LAUF = 2;
 
 /**
  * Ein Lauf des Hintergrund-Jobs. `force` überspringt die Tagesprüfung — für
- * den Knopf in den Diensten und die Aktualisierung im Tab — und das Backoff-Fenster.
+ * den Knopf „Jetzt abrufen“ der Einstellungsseite — und das Backoff-Fenster.
  */
 export async function syncHandballTeams(force = false): Promise<HandballSyncResult> {
   const teams = readTeamIds();
@@ -1237,7 +1237,7 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
   // PRF-2-006: Nach einem 403 (30 min) oder Ausfall (gestaffelt 1 bis 10 min) fragt der Takt handball.net nicht
   // erneut — vorher wiederholte jeder Takt den Abruf, im Live-Fenster jede Minute. Ein Lauf von
   // Hand (`force`: Knopf der Einstellungsseite) geht trotzdem raus. Gemeldet wird der Fehler des
-  // letzten Laufs; die Form der Antwort bleibt (Vertrag mit Todoteck).
+  // letzten Laufs.
   const wartezeit = force ? 0 : backoff.remainingBackoffMs(BACKOFF_KEY);
   if (wartezeit > 0) {
     return { status: letzterFehlerStatus, teams: teams.length, fetched: 0, detail: `Pause nach Fehler, noch ${Math.ceil(wartezeit / 60_000)} min: ${lastError ?? ''}`.trim() };

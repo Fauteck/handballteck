@@ -7,8 +7,7 @@
  *
  * Nicht im Register stehen Variablen, die vor der Datenbank gebraucht werden
  * (`PORT`, `DATA_DIR`, `DATABASE_PATH`, `SQLITE_JOURNAL_MODE`, `TRUST_PROXY`,
- * `PUBLIC_URL`, `LOG_LEVEL`) oder einmalig gelten (`IMPORT_TODOTECK_DB`), dazu
- * das Konto der Seite selbst (`ADMIN_*`). Sie bleiben Umgebung.
+ * `PUBLIC_URL`, `LOG_LEVEL`), dazu das Konto der Seite selbst (`ADMIN_*`). Sie bleiben Umgebung.
  */
 import { parseTeamEntries, ADMIN_PASSWORD_MIN, TEAM_GROUP_IDS, CLUBDESK_VERWEIS } from '../config';
 

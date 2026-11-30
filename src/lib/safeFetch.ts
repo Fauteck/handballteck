@@ -1,21 +1,22 @@
 /**
- * safeFetch — SSRF-gehaerteter Outbound-Fetch fuer BELIEBIGE, nutzergelieferte
- * URLs (Web-Capture / OG-Metadaten / lesbarer Snapshot).
+ * safeFetch — der gehärtete Abruf für Adressen, die nicht fest im Code stehen:
+ * aus der Konfiguration (`CLUBDESK_URL`) oder aus fremden Antworten (die
+ * Logo-Adressen von handball.net).
  *
- * Strenger als `isSafeExternalUrl` allein (das ist rein hostname-basiert, siehe
- * `lib/ssrf.ts`). Diese Schicht ergaenzt die dort im Kommentar geforderte
- * DNS-Aufloesung + IP-Pruefung vor dem Connect:
+ * Strenger als `isSafeExternalUrl` allein (das sieht nur den Namen an, siehe
+ * `lib/ssrf.ts`). Diese Schicht löst den Namen auf und prüft die Adresse vor
+ * dem Verbinden:
  *
  *   1. URL-Check via `isSafeExternalUrl` (Schema, Credentials-im-URL,
  *      nicht-kanonische IP-Kodierungen).
- *   2. DNS-Aufloesung -> JEDE aufgeloeste IP gegen `isPrivateHost` pruefen.
- *      Faengt DNS-basierte Umgehung ab (oeffentlich aussehende Domain, die auf
+ *   2. DNS-Auflösung -> JEDE aufgelöste IP gegen `isPrivateHost` prüfen.
+ *      Fängt DNS-basierte Umgehung ab (öffentlich aussehende Domain, die auf
  *      127.0.0.1 / 10.x / 169.254.169.254 zeigt).
  *   3. Verbindung an die validierte IP pinnen (lookup-Override) -> kein
- *      DNS-Rebinding zwischen Pruefung und Connect (TOCTOU geschlossen).
- *   4. Redirects manuell verfolgen und JEDEN Hop erneut voll pruefen (max. 5).
- *   5. Harte Frist ueber die gesamte Redirect-Kette (auch gegen troepfelnde
- *      Antworten) + harte Body-Groessenbegrenzung.
+ *      DNS-Rebinding zwischen Prüfung und Connect (TOCTOU geschlossen).
+ *   4. Redirects manuell verfolgen und JEDEN Hop erneut voll prüfen (max. 5).
+ *   5. Harte Frist über die gesamte Redirect-Kette (auch gegen tröpfelnde
+ *      Antworten) + harte Body-Größenbegrenzung.
  *   6. Optional `allowHost`: eine Host-Allowlist des Aufrufers, ebenfalls je
  *      Sprung geprüft.
  *
@@ -35,37 +36,37 @@ const dnsLookupAll = promisify(
     dnsLookupCb(hostname, { all: true }, cb),
 );
 
-/** Injizierbarer Resolver (Tests koennen DNS ohne Netz simulieren). */
+/** Injizierbarer Resolver (Tests können DNS ohne Netz simulieren). */
 export type AddressResolver = (hostname: string) => Promise<LookupAddress[]>;
 
 const defaultResolver: AddressResolver = (hostname) => dnsLookupAll(hostname);
 
 export interface SafeFetchOptions {
-  /** Gesamt-Timeout ueber alle Redirects hinweg (ms). Default 8000. */
+  /** Gesamt-Timeout über alle Redirects hinweg (ms). Default 8000. */
   timeoutMs?: number;
-  /** Harte Obergrenze fuer den Body (Bytes). Default 2 MB. */
+  /** Harte Obergrenze für den Body (Bytes). Default 2 MB. */
   maxBytes?: number;
   /**
-   * Bei Ueberschreiten von `maxBytes` den Body abschneiden statt mit Fehler
-   * abzubrechen. Fuer HTML sinnvoll (Parser kommt mit angeschnittenem Markup
-   * klar, der Seitenanfang traegt den Inhalt); fuer Bilder u. ae. nicht.
+   * Bei Überschreiten von `maxBytes` den Body abschneiden statt mit Fehler
+   * abzubrechen. Für HTML sinnvoll (Parser kommt mit angeschnittenem Markup
+   * klar, der Seitenanfang trägt den Inhalt); für Bilder u. ä. nicht.
    */
   truncateOnLimit?: boolean;
   /** Max. Anzahl gefolgter Redirects. Default 5. */
   maxRedirects?: number;
   /**
-   * Zusaetzliche Zusicherung ueber den Ziel-Host, **je Sprung** geprueft.
+   * Zusätzliche Zusicherung über den Ziel-Host, **je Sprung** geprüft.
    *
-   * Fuer Aufrufer, die nicht nur „irgendwas Oeffentliches" holen, sondern
+   * Für Aufrufer, die nicht nur „irgendwas Öffentliches" holen, sondern
    * einen bestimmten Dienst: Die Fotos der Vereinsseite etwa nur den Host aus
-   * `CLUBDESK_URL`. Ohne diese Pruefung an jedem Hop haette eine Weiterleitung des
-   * erlaubten Hosts den Abruf zu einem beliebigen anderen oeffentlichen Ziel
-   * gemacht — die Allowlist haette dann nur den ersten Sprung gedeckt.
+   * `CLUBDESK_URL`. Ohne diese Prüfung an jedem Hop hätte eine Weiterleitung des
+   * erlaubten Hosts den Abruf zu einem beliebigen anderen öffentlichen Ziel
+   * gemacht — die Allowlist hätte dann nur den ersten Sprung gedeckt.
    */
   allowHost?: (url: URL) => boolean;
   accept?: string;
   acceptLanguage?: string;
-  /** Nur fuer Tests: Resolver-Override. */
+  /** Nur für Tests: Resolver-Override. */
   resolver?: AddressResolver;
 }
 
@@ -77,7 +78,7 @@ export interface SafeFetchResult {
   finalUrl: string;
 }
 
-/** Ausgehender Fetch wurde aus SSRF-Gruenden blockiert. */
+/** Ausgehender Fetch wurde aus SSRF-Gründen blockiert. */
 export class SsrfBlockedError extends Error {
   constructor(message: string) {
     super(message);
@@ -89,8 +90,7 @@ export class SsrfBlockedError extends Error {
  * Der Body hat `maxBytes` überschritten und wurde abgebrochen (nur ohne
  * `truncateOnLimit`). Eigene Klasse statt generischem `Error`, damit Aufrufer
  * „zu groß" von „nicht erreichbar" unterscheiden können, ohne auf den
- * Meldungstext zu matchen — der Unterschied zählt, wenn die Größe eine
- * Konfigurationsfrage ist (siehe `haRundblickSync.ensureEditionPdfAttachment`).
+ * Meldungstext zu matchen.
  */
 export class ResponseTooLargeError extends Error {
   readonly limitBytes: number;
@@ -107,9 +107,9 @@ interface ResolvedTarget {
 }
 
 /**
- * Validiert eine URL vollstaendig (Hostname-Regeln + DNS-Aufloesung) und liefert
- * die gepinnte Ziel-IP zurueck. Wirft `SsrfBlockedError`, sobald die URL selbst
- * oder EINE der aufgeloesten IPs privat/reserviert ist. Separat exportiert, damit
+ * Validiert eine URL vollständig (Hostname-Regeln + DNS-Auflösung) und liefert
+ * die gepinnte Ziel-IP zurück. Wirft `SsrfBlockedError`, sobald die URL selbst
+ * oder EINE der aufgelösten IPs privat/reserviert ist. Separat exportiert, damit
  * die SSRF-Logik ohne Netzwerk unit-getestet werden kann (Resolver injizierbar).
  */
 export async function assertUrlFetchable(rawUrl: string, resolver: AddressResolver = defaultResolver): Promise<ResolvedTarget> {
@@ -121,14 +121,14 @@ export async function assertUrlFetchable(rawUrl: string, resolver: AddressResolv
   try {
     addresses = await resolver(hostname);
   } catch (err) {
-    throw new SsrfBlockedError(`DNS-Aufloesung fehlgeschlagen: ${hostname}`);
+    throw new SsrfBlockedError(`DNS-Auflösung fehlgeschlagen: ${hostname}`);
   }
   if (!addresses.length) {
-    throw new SsrfBlockedError(`Keine Adresse fuer ${hostname}`);
+    throw new SsrfBlockedError(`Keine Adresse für ${hostname}`);
   }
   for (const a of addresses) {
     if (isPrivateHost(a.address)) {
-      throw new SsrfBlockedError(`Aufgeloeste IP privat/reserviert: ${hostname} -> ${a.address}`);
+      throw new SsrfBlockedError(`Aufgelöste IP privat/reserviert: ${hostname} -> ${a.address}`);
     }
   }
   return { address: addresses[0].address, family: addresses[0].family };
@@ -142,7 +142,7 @@ interface RawResponse {
 
 /**
  * Ein einzelner Request an die bereits validierte, gepinnte IP. Folgt KEINEN
- * Redirects selbst (das steuert `safeFetch`), damit jeder Hop erneut geprueft
+ * Redirects selbst (das steuert `safeFetch`), damit jeder Hop erneut geprüft
  * werden kann. Der Connect geht an `target.address`, Host-Header und TLS-SNI
  * bleiben der Hostname aus der URL.
  */
@@ -174,7 +174,7 @@ export function requestOnce(
         protocol: url.protocol,
         // IP-Pinning ohne custom `lookup`: direkt zur validierten IP verbinden.
         // `Host`-Header und (bei TLS) `servername` bleiben der echte Hostname,
-        // damit Virtual-Hosting und Zertifikatspruefung korrekt sind.
+        // damit Virtual-Hosting und Zertifikatsprüfung korrekt sind.
         host: target.address,
         port: url.port || (isHttps ? 443 : 80),
         path: url.pathname + url.search,
@@ -231,8 +231,8 @@ export function requestOnce(
 }
 
 /**
- * SSRF-sicherer GET fuer beliebige oeffentliche URLs. Validiert Start-URL und
- * jeden Redirect-Hop (Hostname + aufgeloeste IP), pinnt die Verbindung an die
+ * SSRF-sicherer GET für öffentliche URLs. Validiert Start-URL und
+ * jeden Redirect-Hop (Hostname + aufgelöste IP), pinnt die Verbindung an die
  * validierte IP und begrenzt Body und Gesamtlaufzeit.
  */
 export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}): Promise<SafeFetchResult> {
@@ -258,7 +258,7 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}):
       acceptLanguage: options.acceptLanguage,
     });
 
-    // Redirect? Location gegen aktuelle URL aufloesen und Hop erneut pruefen.
+    // Redirect? Location gegen aktuelle URL auflösen und Hop erneut prüfen.
     if (res.status >= 300 && res.status < 400 && res.headers.location) {
       const next = new URL(res.headers.location, url).toString();
       currentUrl = next;
@@ -272,16 +272,15 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}):
 }
 
 /**
- * Convenience: laedt eine oeffentliche Seite und liefert das HTML als String.
+ * Convenience: lädt eine öffentliche Seite und liefert das HTML als String.
  * Wirft bei Nicht-2xx.
  */
 export async function safeFetchHtml(rawUrl: string, options: SafeFetchOptions = {}): Promise<string> {
   const res = await safeFetch(rawUrl, {
     accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     acceptLanguage: options.acceptLanguage ?? 'de-DE,de;q=0.9,en;q=0.8',
-    // Moderne Shop-/Portal-Seiten liegen unkomprimiert oft ueber 2 MB. Fuer
-    // HTML gilt: lieber den (inhaltstragenden) Seitenanfang behalten als den
-    // ganzen Snapshot mit „Antwort zu gross" scheitern zu lassen.
+    // Seiten von Baukästen liegen unkomprimiert oft über 2 MB. Für HTML gilt:
+    // lieber den Seitenanfang behalten als mit „Antwort zu groß" scheitern.
     maxBytes: options.maxBytes ?? 4 * 1024 * 1024,
     truncateOnLimit: options.truncateOnLimit ?? true,
     ...options,
@@ -300,8 +299,8 @@ export interface SafeFetchedImage {
 }
 
 /**
- * Convenience: laedt ein oeffentliches Bild (fuer OG-Vorschaubilder). Begrenzt
- * auf 10 MB und akzeptiert nur die gaengigen Rasterformate.
+ * Convenience: lädt ein öffentliches Bild (Logos, Fotos der Vereinsseite). Begrenzt
+ * auf 10 MB und akzeptiert nur die gängigen Rasterformate.
  */
 export async function safeFetchImage(rawUrl: string, options: SafeFetchOptions = {}): Promise<SafeFetchedImage> {
   const res = await safeFetch(rawUrl, {
@@ -316,7 +315,7 @@ export async function safeFetchImage(rawUrl: string, options: SafeFetchOptions =
   const raw = res.contentType ?? '';
   const mimeType = ALLOWED_IMAGE_MIMES.has(raw) ? raw : mimeFromExtension(rawUrl);
   if (!mimeType) {
-    throw new Error(`Bild-MIME nicht unterstuetzt: ${raw || 'unbekannt'}`);
+    throw new Error(`Bild-MIME nicht unterstützt: ${raw || 'unbekannt'}`);
   }
   return { buffer: res.buffer, mimeType };
 }

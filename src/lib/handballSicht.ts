@@ -1,5 +1,5 @@
 /**
- * Die Sicht auf alle Mannschaften, wie Microsite, Bot, Kalender und `/api` sie
+ * Die Sicht auf alle Mannschaften, wie Microsite, Bot und Kalender sie
  * lesen: Spiele, Tabellen, Labels und Bereiche aus der Datenbank, zwischen-
  * gespeichert und eingefroren (PRF-1-002). Aus `handballTeam.ts` gelöst
  * (ARC-3-001) — dort bleiben Abruf, Speichern und die Auswertungen je
@@ -338,7 +338,7 @@ export function automatischeBereiche(): Record<string, HandballGroup | null> {
  * der Ziffer der Quelle („Wölfe Voreifel II"); auch als Gegner einer anderen
  * eigenen. Dasselbe gilt für die Zeilen der Tabellen, sonst stünden zwei
  * eigene Mannschaften einer Staffel („D2 (RTV)", „D2 (SGO)") beide als
- * „Wölfe Voreifel II" darin. Bot, Kalender des Bots und `/api` behalten den Vereinsnamen, denn
+ * „Wölfe Voreifel II" darin. Bot und Kalender des Bots behalten den Vereinsnamen, denn
  * dort fehlt der Zusammenhang der Seite. Liefert eine Kopie; die übergebene
  * Sicht bleibt, wie sie ist (sie kann die eingefrorene aus dem Zwischenspeicher sein).
  */

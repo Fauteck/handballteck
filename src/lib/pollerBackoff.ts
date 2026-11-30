@@ -1,15 +1,12 @@
 /**
- * Gemeinsamer In-Memory-Backoff/Circuit-Breaker für externe Poller (HA-Müll,
- * HA-Snapshot, …). Zuvor implementierte jeder Poller denselben Zustand
- * (`consecutiveFailures`/`nextAllowedAt`/`lastSuccessAt`) samt Konstanten und
- * Log-Schwelle byte-nah dupliziert. Diese Klasse zentralisiert die Zustands-
- * maschine; poller-spezifisches (Fehler-Klassifikation, Log-Text, Persistenz)
- * bleibt beim jeweiligen Poller.
+ * Backoff für den Abruf von handball.net: Zustand im Speicher, je Schlüssel
+ * (`consecutiveFailures`, `nextAllowedAt`, `lastSuccessAt`).
  *
- * Zweck: ein down-Endpoint soll pro Schlüssel (i. d. R. User) Zyklen
- * überspringen (kein Hämmern) und Logs drosseln (WARN bis zur Schwelle, danach
- * ERROR), statt jeden Tick eine aussichtslose Anfrage + identische Fehlerzeile
- * zu produzieren.
+ * Zweck: Ist die Quelle nicht erreichbar, überspringt der Takt Läufe (kein
+ * Hämmern) und drosselt das Log (WARN bis zur Schwelle, danach ERROR), statt
+ * jeden Takt eine aussichtslose Anfrage und dieselbe Fehlerzeile zu erzeugen.
+ * Fehler-Klassifikation, Log-Text und Meldung an den Betreiber bleiben beim
+ * Aufrufer (`handballTeam.ts`).
  */
 
 export const AUTH_BACKOFF_MS = 30 * 60 * 1000;
@@ -41,10 +38,9 @@ export interface BackoffSnapshot {
 }
 
 /**
- * Registry benannter Backoff-Instanzen. Zweck: die Integrations-Gesundheits-
- * Route (`GET /sync/health`) kann Fehler-Serie und Backoff-Fenster der Poller
- * abfragen, ohne dass jedes Sync-Modul eine eigene Getter-Funktion exportieren
- * muss — der Zustand lebt ohnehin nur hier im Prozess.
+ * Benannte Backoff-Instanzen: `/healthz` und die Einstellungsseite lesen
+ * Fehler-Serie und Backoff-Fenster hier ab (`getBackoffSnapshot`), ohne dass
+ * `handballTeam.ts` dafür eine eigene Funktion exportiert.
  */
 const registry = new Map<string, KeyedBackoff>();
 
@@ -94,8 +90,7 @@ export class KeyedBackoff {
 
   /**
    * Fehler registrieren: Fehlerzähler erhöhen und das Backoff-Fenster auf
-   * `now + backoffMs` setzen (`backoffMs = 0` ⇒ zählen, aber nicht aussperren —
-   * z. B. für Konfigurationsfehler, die kein Endpunkt-Problem sind). Liefert
+   * `now + backoffMs` setzen (`backoffMs = 0` ⇒ zählen, aber nicht aussperren). Liefert
    * den neuen Zählerstand und ob die Log-Schwelle erreicht ist (WARN → ERROR).
    */
   recordFailure(
