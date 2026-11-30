@@ -300,9 +300,11 @@ src/
                       handballBot (core: config, subscribers, handler, rounds),
                       handballBotTexts (pure texts + keyboards), handballBotImages (SVG),
                       handballTableImage (SVG renderer), handballSite (HTML),
-                      handballSiteAssets (CSS, service worker, page script), handballSitePush,
+                      handballSiteAssets (colours, contrast tokens, dark scheme), clientDatei (reads src/client), handballSitePush,
                       settingsRegistry/settingsStore/settingsPage (settings page),
                       telegramClient, webPush, safeFetch, alerts, …
+  client/             what the browser gets, as real files: site.css, site-app.js, site-theme.js, site-sw.js,
+                      settings.css, settings.js, settings-sw.js (linted; minified into dist/client by the build)
   __tests__/          vitest
 drizzle/              SQL migrations
 scripts/              build.js

@@ -1,6 +1,11 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["typescript", "unicorn", "oxc", "promise"],
+  "plugins": [
+    "typescript",
+    "unicorn",
+    "oxc",
+    "promise"
+  ],
   "categories": {
     "correctness": "error"
   },
@@ -13,7 +18,9 @@
   },
   "overrides": [
     {
-      "files": ["src/__tests__/**"],
+      "files": [
+        "src/__tests__/**"
+      ],
       "rules": {
         "typescript/no-base-to-string": "off",
         "typescript/no-implied-eval": "off",
@@ -21,7 +28,29 @@
         "typescript/require-array-sort-compare": "off",
         "unicorn/no-useless-spread": "off"
       }
+    },
+    {
+      "files": [
+        "src/client/**"
+      ],
+      "env": {
+        "browser": true,
+        "serviceworker": true
+      },
+      "rules": {
+        "no-unused-vars": [
+          "error",
+          {
+            "caughtErrors": "none"
+          }
+        ],
+        "typescript/no-floating-promises": "warn"
+      }
     }
   ],
-  "ignorePatterns": ["dist", "coverage", "node_modules"]
+  "ignorePatterns": [
+    "dist",
+    "coverage",
+    "node_modules"
+  ]
 }
