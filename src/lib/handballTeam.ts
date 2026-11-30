@@ -26,39 +26,26 @@
  * nicht mehr.
  */
 
-import { and, eq, gt, sql } from 'drizzle-orm';
-import sharp from 'sharp';
+import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { handball_team_match, handball_standings, handball_roster, handball_match_player, handball_match_change, handball_team_logo, handball_opponent_form } from '../db/schema';
-import { safeFetchImage } from './safeFetch';
-import { teamIds as configTeamIds, palette as configPalette, syncLiveIntervalMs, syncIntervalMs, clubName, clubTeamIds, clubLogoTeams } from '../config';
-import {
-  HANDBALL_KIND,
-  fetchActiveSeason,
-  fetchTeamMatches,
-  fetchStandingsWithHistory,
-  fetchRoster,
-  fetchLineups,
-  fetchMatchEventList,
-  fetchMatchLive,
-  HANDBALL_LOGO_HOSTS,
-  klassifiziereHandballFehler,
-  HandballEmptyError,
-  type HandballMatch,
-  type HandballStandingRow,
-  type HandballLineupSide,
-  type HandballMatchEvents,
-  type HandballMatchEventItem,
-  type HandballLineup,
-  type HandballLiveSpieler,
-} from './handballNetClient';
+import { teamIds as configTeamIds, palette as configPalette, syncLiveIntervalMs, syncIntervalMs } from '../config';
+import { HANDBALL_KIND, HANDBALL_LABEL, fetchActiveSeason, fetchTeamMatches, fetchStandingsWithHistory, fetchRoster, fetchLineups, fetchMatchEventList, fetchMatchLive, klassifiziereHandballFehler, HandballEmptyError, type HandballMatch, type HandballStandingRow, type HandballLineupSide, type HandballMatchEventItem, type HandballLineup, type HandballLiveSpieler } from './handballNetClient';
 import type { HandballPalette } from './handballTableImage';
 import { meldeBetreiber, entwarnung } from './alerts';
 import { KeyedBackoff, DEFAULT_LOG_THRESHOLD, AUTH_BACKOFF_MS, transientBackoffMs } from './pollerBackoff';
 import { serviceLog } from './serviceLogger';
-import type { HandballTeamView, HandballMatchView, HandballStandingsView } from './handballSicht';
+import type { HandballTeamView, HandballMatchView } from './handballSicht';
+import { anzeigeName } from './handballNamen';
+import { bewerteZeitzone } from './handballZeitzone';
+import { alteLogosVerkleinern, logoGescheitert, logosNachholen } from './handballLogos';
+// Aus dieser Datei gelöst (2026-11-30); weiter von hier exportiert, damit Aufrufer bleiben, wie sie sind.
+export * from './handballStatistik';
+export * from './handballLogos';
+export * from './handballZeitzone';
+export * from './handballNamen';
 
-export const HANDBALL_LABEL = 'Handball (handball.net)';
+export { HANDBALL_LABEL } from './handballNetClient';
 
 /** Ab wann nach dem Anwurf nachgefasst wird: 2 × 25 Minuten plus Pause, minus etwas Luft. */
 const NACHFASSEN_AB_MS = 45 * 60 * 1000;
@@ -86,26 +73,6 @@ export function liveFensterOffen(now = Date.now()): boolean {
     && (r.status === 'scheduled' || r.status === 'live' || r.status === 'other')
     && now - Date.parse(r.starts_at) >= -LIVE_VORLAUF_MS
     && now - Date.parse(r.starts_at) < LIVE_BIS_MS);
-}
-
-/**
- * Wie die Mannschaft mit dieser ID angezeigt wird: Ist sie eine eigene
- * (`TEAM_IDS`) oder steht sie in `CLUB_TEAM_IDS`, heißt sie `CLUB_NAME` —
- * auch wenn handball.net sie anders schreibt („HSG …") oder noch unter dem
- * Namen ihres Stammvereins führt. Eine römische Ziffer am Ende des
- * Quellnamens („… II") bleibt erhalten, sie unterscheidet die Mannschaften
- * eines Vereins. Alle anderen Namen bleiben, wie die Quelle sie schreibt.
- */
-export function anzeigeName(teamId: string | number, quellname: string): string {
-  const id = String(teamId);
-  if (!clubTeamIds().has(id) && !configTeamIds().includes(id)) return quellname;
-  return vereinsName(quellname);
-}
-
-/** Der eingestellte Vereinsname (`CLUB_NAME`), mit der Mannschaftsnummer der Quelle („… II"). */
-export function vereinsName(quellname: string): string {
-  const zusatz = /\s(II|III|IV|V|VI|VII|VIII|IX|X)$/.exec(quellname.trim())?.[1];
-  return zusatz ? `${clubName()} ${zusatz}` : clubName();
 }
 
 /**
@@ -153,10 +120,6 @@ export const NACHFASSEN_BIS_MS = 6 * 60 * 60 * 1000;
 const AUFSTELLUNGEN_JE_LAUF = 5;
 /** Eine Änderung an einem Spiel, das länger her ist, ist Buchhaltung der Quelle, keine Nachricht. */
 const AENDERUNG_MAX_ALTER_MS = 24 * 60 * 60 * 1000;
-/** Das Vereinslogo wird nach dieser Frist erneut geholt — ein Verein wechselt sein Logo selten. */
-const LOGO_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-/** Logos je Tageslauf — der erste Lauf holt die eigene Mannschaft und die Gegner in Häppchen. */
-const LOGOS_JE_LAUF = 10;
 /** Torfolgen beendeter Spiele je Takt — ein Aufruf je Spiel, einmalig (auch eine leere Antwort wird gespeichert). */
 const TORFOLGEN_JE_LAUF = 3;
 
@@ -360,196 +323,6 @@ async function aufstellungenNachholen(teamId: string): Promise<number> {
   }
   return fetched;
 }
-
-export interface HandballPlayerStats {
-  playerId: string;
-  name: string;
-  /** Die zuletzt getragene Nummer. */
-  number: number;
-  games: number;
-  goals: number;
-  sevenMeterGoals: number;
-  sevenMeterAttempts: number;
-  twoMinutes: number;
-}
-
-/**
- * Die Saisonbilanz je Spieler aus den gespeicherten Aufstellungen — Tore
- * zuerst, dann Name. Der Name kommt aus dem Kader über die ID; wer dort
- * nicht steht, heißt „Nr. N".
- */
-export function playerStats(teamId: string, opts: { excludeMatchId?: string } = {}): HandballPlayerStats[] {
-  const namen = new Map(rosterFor(teamId).map(r => [r.playerId, r.name]));
-  const zeilen = db.select().from(handball_match_player).where(eq(handball_match_player.team_id, teamId)).all()
-    .filter(z => !opts.excludeMatchId || z.match_id !== opts.excludeMatchId)
-    .sort((a, b) => a.updated_at.localeCompare(b.updated_at));
-  const out = new Map<string, HandballPlayerStats>();
-  for (const z of zeilen) {
-    const bisher = out.get(z.player_id) ?? {
-      playerId: z.player_id, name: namen.get(z.player_id) ?? `Nr. ${z.number}`, number: z.number,
-      games: 0, goals: 0, sevenMeterGoals: 0, sevenMeterAttempts: 0, twoMinutes: 0,
-    };
-    bisher.number = z.number;
-    bisher.games++;
-    bisher.goals += z.goals;
-    bisher.sevenMeterGoals += z.seven_meter_goals;
-    bisher.sevenMeterAttempts += z.seven_meter_attempts;
-    bisher.twoMinutes += z.two_minutes;
-    out.set(z.player_id, bisher);
-  }
-  return [...out.values()].sort((a, b) => b.goals - a.goals || a.name.localeCompare(b.name, 'de'));
-}
-
-// ---------------------------------------------------------------------------
-// Zeitzonen-Selbsttest (Wiki „Handball-Verfolgung (handball.net)“ §6, Grenze 2)
-// ---------------------------------------------------------------------------
-
-/**
- * Das Urteil über die Lesart „Ortszeit mit UTC-Etikett" (§3, Punkt 2),
- * einmal je Spiel beim Wechsel auf beendet:
- * - `confirmed` — der beobachtete Anwurf liegt unter 15 Minuten neben dem gespeicherten.
- * - `suspect_late` / `suspect_early` — er liegt 50 bis 135 Minuten dahinter
- *   bzw. davor: Das ist die Spanne, in der ein falsch gelesenes Etikett läge
- *   (Berliner Versatz 60 Minuten im Winter, 120 im Sommer), samt der
- *   Unschärfe der Beobachtung.
- * - `inconclusive` — dazwischen, oder die Beobachtung war zu grob.
- */
-export type ZeitzonenUrteil = 'confirmed' | 'suspect_early' | 'suspect_late' | 'inconclusive';
-
-/** Anwurf bis „beendet" bei handball.net: 2 × 25 Minuten, Pause, Unterbrechungen, Abschluss durch den Zeitnehmer. */
-export const ANWURF_BIS_BEENDET_MIN = 70;
-/** Breiter darf das Fenster zwischen „zuletzt unbeendet" und „zuerst beendet" nicht sein, sonst sagt es nichts. */
-const STATUSFENSTER_MAX_MIN = 40;
-const BESTAETIGT_UNTER_MIN = 15;
-const VERDACHT_AB_MIN = 50;
-const VERDACHT_BIS_MIN = 135;
-
-export interface ZeitzonenPruefung {
-  urteil: ZeitzonenUrteil;
-  /** Beobachteter minus gespeicherter Anwurf in Minuten; positiv heißt: später als gespeichert. */
-  abweichungMin: number | null;
-  grundlage: 'torfolge' | 'statuswechsel' | null;
-}
-
-/**
- * Reine Funktion: Wo lag der Anwurf wirklich, gemessen an dem, was die
- * Instanz gesehen hat? Die Quelle liefert **keine** Uhrzeit je Ereignis und
- * kein Feld „Anwurf tatsächlich" (geprüft an `RawEvent` und den Fixtures:
- * nur `minute`, `global_minute`, `block`, `score`). Zwei Grundlagen, die
- * erste gewinnt:
- * 1. **Torfolge**: `kickoff_estimated_at`, gerechnet als Abrufzeit minus
- *    Spielminute des jüngsten Ereignisses (Halbzeit-Blick des Bots, `/live`).
- * 2. **Statuswechsel**: die Mitte zwischen „zuletzt unbeendet" und „zuerst
- *    beendet" gesehen, minus 70 Minuten. Gröber — der Zeitnehmer schließt
- *    den Bericht unterschiedlich schnell —, deshalb nur, wenn das Fenster
- *    höchstens 40 Minuten breit ist.
- */
-export function pruefeZeitzone(e: {
-  startsAt: string;
-  kickoffEstimatedAt?: string | null;
-  unfinishedSeenAt?: string | null;
-  finishedSeenAt?: string | null;
-}): ZeitzonenPruefung {
-  const start = Date.parse(e.startsAt);
-  let beobachtet: number | null = null;
-  let grundlage: ZeitzonenPruefung['grundlage'] = null;
-  if (e.kickoffEstimatedAt) {
-    beobachtet = Date.parse(e.kickoffEstimatedAt);
-    grundlage = 'torfolge';
-  } else if (e.unfinishedSeenAt && e.finishedSeenAt) {
-    const von = Date.parse(e.unfinishedSeenAt);
-    const bis = Date.parse(e.finishedSeenAt);
-    if (bis > von && bis - von <= STATUSFENSTER_MAX_MIN * 60_000) {
-      beobachtet = (von + bis) / 2 - ANWURF_BIS_BEENDET_MIN * 60_000;
-      grundlage = 'statuswechsel';
-    }
-  }
-  if (beobachtet === null || !Number.isFinite(beobachtet) || !Number.isFinite(start)) {
-    return { urteil: 'inconclusive', abweichungMin: null, grundlage: null };
-  }
-  const abweichung = Math.round((beobachtet - start) / 60_000);
-  const betrag = Math.abs(abweichung);
-  const urteil: ZeitzonenUrteil = betrag < BESTAETIGT_UNTER_MIN ? 'confirmed'
-    : betrag >= VERDACHT_AB_MIN && betrag <= VERDACHT_BIS_MIN ? (abweichung > 0 ? 'suspect_late' : 'suspect_early')
-    : 'inconclusive';
-  return { urteil, abweichungMin: abweichung, grundlage };
-}
-
-/** Der Satz für `sync_error` und `/status` — mit Richtung. */
-export function zeitzonenMeldung(p: ZeitzonenPruefung): string {
-  const min = Math.abs(p.abweichungMin ?? 0);
-  const richtung = (p.abweichungMin ?? 0) > 0 ? 'hinter' : 'vor';
-  const woher = p.grundlage === 'torfolge' ? 'Die Torfolge' : 'Der Statuswechsel auf beendet';
-  return `Zeitzonen-Lesart vermutlich falsch: ${woher} liegt ${min} min ${richtung} dem gespeicherten Anwurf — handball.net meint die Uhrzeit womöglich doch als UTC (Wiki „Handball-Verfolgung (handball.net)“ §3, Punkt 2).`;
-}
-
-/**
- * Den Anwurf aus einer live gelesenen Torfolge schätzen und am Spiel
- * merken: Abrufzeit minus Spielminute. Weil die Spieluhr hinter der Wanduhr
- * zurückbleibt (Pause, Auszeiten), ist das eine obere Grenze — deshalb
- * bleibt die früheste Schätzung stehen.
- */
-export function merkeAnwurfSchaetzung(teamId: string, matchId: string, events: HandballMatchEvents, now = new Date()): void {
-  if (events.count === 0 || events.latestGlobalMinute === null || events.latestGlobalMinute < 0) return;
-  const row = db.select().from(handball_team_match).where(eq(handball_team_match.id, `${teamId}:${matchId}`)).get();
-  if (!row || row.status === 'finished') return;
-  // In der zweiten Halbzeit liegt die Pause zwischen Anwurf und Spielminute.
-  const pause = events.latestGlobalMinute > 25 ? 10 : 0;
-  const schaetzung = new Date(now.getTime() - (events.latestGlobalMinute + pause) * 60_000).toISOString();
-  if (row.kickoff_estimated_at && row.kickoff_estimated_at <= schaetzung) return;
-  db.update(handball_team_match).set({ kickoff_estimated_at: schaetzung }).where(eq(handball_team_match.id, row.id)).run();
-}
-
-/**
- * Das Urteil für ein gerade beendetes Spiel schreiben — einmal. Ein Verdacht
- * geht über `sync_error` an alle, aber nur beim **ersten** Spiel mit
- * Verdacht: Wenn die Lesart falsch ist, ist sie es bei jedem Spiel, und
- * dieselbe Meldung jeden Samstag hilft niemandem.
- */
-function bewerteZeitzone(teamId: string, id: string): void {
-  const row = db.select().from(handball_team_match).where(eq(handball_team_match.id, id)).get();
-  if (!row || row.tz_check) return;
-  const p = pruefeZeitzone({
-    startsAt: row.starts_at, kickoffEstimatedAt: row.kickoff_estimated_at,
-    unfinishedSeenAt: row.unfinished_seen_at, finishedSeenAt: row.finished_seen_at,
-  });
-  const schonVerdacht = db.select({ c: handball_team_match.tz_check }).from(handball_team_match).all()
-    .some(r => r.c === 'suspect_late' || r.c === 'suspect_early');
-  db.update(handball_team_match).set({ tz_check: p.urteil }).where(eq(handball_team_match.id, id)).run();
-  if ((p.urteil === 'suspect_late' || p.urteil === 'suspect_early') && !schonVerdacht) {
-    const text = zeitzonenMeldung(p);
-    serviceLog.warn(`[handball] ${text} (Team ${teamId}, Spiel ${row.match_id})`);
-    void meldeBetreiber(`${HANDBALL_KIND}:zeitzone`, HANDBALL_LABEL, text);
-  }
-}
-
-export interface ZeitzonenStand {
-  stand: 'bestätigt' | 'ungeprüft' | 'Verdacht';
-  detail: string | null;
-}
-
-/**
- * Für `/status`: Verdacht schlägt Bestätigung — ein einziges Spiel, das eine
- * Stunde daneben lag, ist die Nachricht, auch nach drei passenden.
- */
-export function zeitzonenStand(): ZeitzonenStand {
-  const rows = db.select().from(handball_team_match).all().filter(r => r.tz_check)
-    .sort((a, b) => b.starts_at.localeCompare(a.starts_at));
-  const verdacht = rows.find(r => r.tz_check === 'suspect_late' || r.tz_check === 'suspect_early');
-  if (verdacht) {
-    const p = pruefeZeitzone({ startsAt: verdacht.starts_at, kickoffEstimatedAt: verdacht.kickoff_estimated_at, unfinishedSeenAt: verdacht.unfinished_seen_at, finishedSeenAt: verdacht.finished_seen_at });
-    const min = Math.abs(p.abweichungMin ?? 0);
-    return { stand: 'Verdacht', detail: `${min} min ${(p.abweichungMin ?? 0) > 0 ? 'später' : 'früher'} als gespeichert (${verdacht.home_name} – ${verdacht.away_name})` };
-  }
-  const bestaetigt = rows.filter(r => r.tz_check === 'confirmed').length;
-  if (bestaetigt > 0) return { stand: 'bestätigt', detail: `an ${bestaetigt} Spiel${bestaetigt === 1 ? '' : 'en'}` };
-  const offen = rows.filter(r => r.tz_check === 'inconclusive').length;
-  return { stand: 'ungeprüft', detail: offen > 0 ? `${offen} Spiel${offen === 1 ? '' : 'e'} ohne eindeutige Beobachtung` : null };
-}
-
-// ---------------------------------------------------------------------------
-// Wertung und Saisonende
-// ---------------------------------------------------------------------------
 
 /**
  * Ein Spiel, das die Quelle nicht auf beendet setzt, aber gewertet führt:
@@ -881,145 +654,6 @@ async function kaderHolen(teamId: string, seasonId: number): Promise<number> {
   }
 }
 
-/**
- * Das Vereinslogo nach bestem Bemühen: einmal geholt, dreißig Tage behalten,
- * bei neuer URL erneut. Nur von den Logo-Hosts der Quelle, über `safeFetch`
- * — die URL kommt aus einer fremden Antwort und wäre sonst ein SSRF-Weg.
- */
-function logoFehlt(teamId: string, url: string): boolean {
-  const vorhanden = db.select().from(handball_team_logo).where(eq(handball_team_logo.team_id, teamId)).get();
-  return !vorhanden || vorhanden.source_url !== url || Date.now() - Date.parse(vorhanden.fetched_at) >= LOGO_TTL_MS;
-}
-
-/**
- * PRF-1-001: Die Quelle liefert Logos bis 2 MB; gespeichert wurden sie
- * unverändert, und jede Seite trug bis zu 13 davon als Data-URI. Größer als
- * LOGO_MAX_PX wird kein Logo gezeichnet (die Bilder setzen es höchstens so
- * groß, die Seite holt eigene 240-px-Fassungen über `/logo/`). Was sharp
- * nicht lesen kann, bleibt, wie es kam.
- */
-const LOGO_MAX_PX = 512;
-/** Logos über dieser Größe verkleinert der Takt nachträglich, je Lauf ein paar. */
-const LOGO_ALT_BYTES = 96 * 1024;
-const LOGOS_VERKLEINERN_JE_LAUF = 20;
-
-export async function logoVerkleinern(buffer: Buffer, mimeType: string): Promise<{ buffer: Buffer; mimeType: string }> {
-  try {
-    const meta = await sharp(buffer).metadata();
-    if ((meta.width ?? 0) <= LOGO_MAX_PX && (meta.height ?? 0) <= LOGO_MAX_PX) return { buffer, mimeType };
-    const klein = await sharp(buffer).resize(LOGO_MAX_PX, LOGO_MAX_PX, { fit: 'inside', withoutEnlargement: true }).png().toBuffer();
-    return klein.length < buffer.length ? { buffer: klein, mimeType: 'image/png' } : { buffer, mimeType };
-  } catch {
-    return { buffer, mimeType };
-  }
-}
-
-/** Den Altbestand nachziehen: Logos, die vor der Verkleinerung gespeichert wurden. */
-async function alteLogosVerkleinern(): Promise<void> {
-  const gross = db.select({ id: handball_team_logo.team_id, mime: handball_team_logo.mime_type, image: handball_team_logo.image })
-    .from(handball_team_logo).where(gt(sql`length(${handball_team_logo.image})`, LOGO_ALT_BYTES)).limit(LOGOS_VERKLEINERN_JE_LAUF).all();
-  for (const r of gross) {
-    const klein = await logoVerkleinern(Buffer.from(r.image), r.mime);
-    if (klein.buffer.length < r.image.length) {
-      db.update(handball_team_logo).set({ image: klein.buffer, mime_type: klein.mimeType }).where(eq(handball_team_logo.team_id, r.id)).run();
-    }
-  }
-}
-
-/**
- * Die Fassung eines Logos für Verweise (`?v=`): ändert sich, wenn ein neues
- * Logo gespeichert oder das alte verkleinert wird. Null ohne Logo.
- */
-export function logoVersion(teamId: string): string | null {
-  const quelle = logoQuelle(teamId);
-  if (!quelle) return null;
-  const row = db.select({ at: handball_team_logo.fetched_at, laenge: sql<number>`length(${handball_team_logo.image})` })
-    .from(handball_team_logo).where(eq(handball_team_logo.team_id, quelle)).get();
-  // Die Quelle gehört zur Fassung: Wer das Vereinslogo ein- oder ausschaltet, bekommt eine neue Adresse.
-  return row ? `${Date.parse(row.at).toString(36)}${Number(row.laenge).toString(36)}${quelle === teamId ? '' : `v${quelle}`}` : null;
-}
-
-/**
- * Das Vereinslogo: das Logo der ersten eigenen Mannschaft (Reihenfolge der
- * Einstellungen), die selbst nicht auf das Vereinslogo umgestellt ist und von
- * handball.net eins hat. Null, wenn keine eins hat.
- */
-export function vereinsLogoTeam(): string | null {
-  const umgestellt = clubLogoTeams();
-  const kandidaten = [...configTeamIds(), ...clubTeamIds()].filter(id => !umgestellt.has(id));
-  if (kandidaten.length === 0) return null;
-  const mitLogo = new Set(db.select({ id: handball_team_logo.team_id }).from(handball_team_logo).all().map(r => r.id));
-  return kandidaten.find(id => mitLogo.has(id)) ?? null;
-}
-
-/**
- * Wessen gespeichertes Logo für diese Team-ID gilt: das eigene — oder, wenn
- * die Mannschaft auf der Einstellungsseite auf das Vereinslogo umgestellt
- * ist, das des Vereins. Ohne Vereinslogo bleibt es beim eigenen (oder den
- * Initialen).
- */
-function logoQuelle(teamId: string): string {
-  if (!clubLogoTeams().has(teamId)) return teamId;
-  return vereinsLogoTeam() ?? teamId;
-}
-
-/**
- * Bildadressen, die zuletzt scheiterten (404, falscher Typ, Leitung), mit dem
- * Zeitpunkt. Ohne diese Sperre fragte jeder Takt (im Live-Betrieb alle 20
- * Sekunden) dieselben fehlenden Logos erneut, schrieb je eine Warnung und
- * verbrauchte die zehn Plätze je Lauf. Nach einem Tag wird wieder gefragt;
- * je Adresse, weil mehrere Mannschaften eines Vereins dieselbe tragen. Ein
- * Neustart leert die Sperre — dann gibt es einen Versuch mehr.
- */
-const LOGO_SPERRE_MS = 24 * 60 * 60 * 1000;
-const logoGescheitert = new Map<string, number>();
-
-async function logoHolen(teamId: string, url: string | null): Promise<number> {
-  if (!url || !logoFehlt(teamId, url)) return 0;
-  const gescheitert = logoGescheitert.get(url);
-  if (gescheitert !== undefined && Date.now() - gescheitert < LOGO_SPERRE_MS) return 0;
-  try {
-    const bild = await safeFetchImage(url, {
-      allowHost: u => HANDBALL_LOGO_HOSTS.includes(u.hostname),
-      maxBytes: 2 * 1024 * 1024,
-    });
-    const now = new Date().toISOString();
-    const klein = await logoVerkleinern(bild.buffer, bild.mimeType);
-    db.insert(handball_team_logo)
-      .values({ team_id: teamId, source_url: url, mime_type: klein.mimeType, image: klein.buffer, fetched_at: now })
-      .onConflictDoUpdate({ target: handball_team_logo.team_id, set: { source_url: url, mime_type: klein.mimeType, image: klein.buffer, fetched_at: now } })
-      .run();
-    logoGescheitert.delete(url);
-  } catch (err) {
-    logoGescheitert.set(url, Date.now());
-    serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Logo für Team ${teamId} nicht abrufbar (nächster Versuch in 24 Stunden)`);
-  }
-  return 1;
-}
-
-/**
- * Die Logos aller Mannschaften im gespeicherten Spielplan — die eigene und
- * jeder Gegner, damit die Endstand-Karte beide zeigt. Läuft in jedem Takt
- * und kostet nichts, solange alles da ist; je Lauf höchstens zehn, damit der
- * erste Tag nach dem Umbau keine Salve wird. Aus der Datenbank statt aus
- * der frischen Antwort, damit es nicht am Tageslauf hängt (der am 27.09.2026
- * vor dem Deploy schon gelaufen war — und `/spieler` bis zum nächsten Tag
- * „noch keine Aufstellung" sagte).
- */
-async function logosNachholen(teamId: string): Promise<number> {
-  const urls = new Map<string, string>();
-  for (const r of db.select().from(handball_team_match).where(eq(handball_team_match.team_id, teamId)).all()) {
-    if (r.home_id && r.home_logo_url && !urls.has(r.home_id)) urls.set(r.home_id, r.home_logo_url);
-    if (r.away_id && r.away_logo_url && !urls.has(r.away_id)) urls.set(r.away_id, r.away_logo_url);
-  }
-  let fetched = 0;
-  for (const [id, url] of urls) {
-    if (fetched >= LOGOS_JE_LAUF) break;
-    fetched += await logoHolen(id, url);
-  }
-  return fetched;
-}
-
 /** Was noch nachzuholen ist — für `/status` des Betreibers. */
 export function backlogFor(teamId: string): { lineupsMissing: number; logosMissing: number } {
   const rows = db.select().from(handball_team_match).where(eq(handball_team_match.team_id, teamId)).all();
@@ -1032,180 +666,6 @@ export function backlogFor(teamId: string): { lineupsMissing: number; logosMissi
   const vorhanden = new Set(db.select({ id: handball_team_logo.team_id }).from(handball_team_logo).all().map(r => r.id));
   const logosMissing = [...ids].filter(id => !vorhanden.has(id)).length;
   return { lineupsMissing, logosMissing };
-}
-
-/** Das gespeicherte Logo als Data-URI für die SVG-Bilder — null, wenn keins da ist. */
-export function logoDataUri(teamId: string): string | null {
-  const row = db.select().from(handball_team_logo).where(eq(handball_team_logo.team_id, logoQuelle(teamId))).get();
-  if (!row) return null;
-  return `data:${row.mime_type};base64,${Buffer.from(row.image).toString('base64')}`;
-}
-
-export interface HandballRosterName {
-  playerId: string;
-  name: string;
-  number: number | null;
-  /** Woher die Nummer kommt: aus dem Kader, oder zuletzt im Spiel getragen (Kader ohne Nummer). */
-  numberSource: 'roster' | 'lineup' | null;
-  /** In mindestens einer gespeicherten Aufstellung als Torwart. */
-  goalkeeper: boolean;
-  /** In der letzten gespeicherten Aufstellung als Kapitän. */
-  captain: boolean;
-  role: 'player' | 'staff';
-}
-
-/** Je Spieler: zuletzt getragene Nummer, ob er je im Tor stand und ob er zuletzt Kapitän war — aus den aufgehobenen Aufstellungen. */
-function aufstellungsMerkmale(teamId: string): Map<string, { number: number; goalkeeper: boolean; captain: boolean }> {
-  const start = new Map(db.select({ id: handball_team_match.match_id, s: handball_team_match.starts_at }).from(handball_team_match)
-    .where(eq(handball_team_match.team_id, teamId)).all().map(r => [r.id, r.s]));
-  const zeilen = db.select().from(handball_match_player).where(eq(handball_match_player.team_id, teamId)).all()
-    .sort((a, b) => (start.get(a.match_id) ?? '').localeCompare(start.get(b.match_id) ?? ''));
-  const out = new Map<string, { number: number; goalkeeper: boolean; captain: boolean }>();
-  for (const z of zeilen) {
-    const bisher = out.get(z.player_id);
-    // Torwart: je einmal genügt. Kapitän: nur die letzte Aufstellung zählt — die Binde wandert.
-    out.set(z.player_id, { number: z.number, goalkeeper: (bisher?.goalkeeper ?? false) || z.is_goalkeeper, captain: z.is_captain });
-  }
-  return out;
-}
-
-/**
- * Der gespeicherte Kader einer Mannschaft — Spieler zuerst, nach Nummer,
- * dann Stab. Wer im Kader ohne Nummer steht, aber gespielt hat, bekommt die
- * zuletzt getragene aus der Aufstellung (drei von neunzehn am 27.09.2026);
- * wer je im Tor stand, ist als Torwart markiert.
- */
-export function rosterFor(teamId: string): HandballRosterName[] {
-  const merkmale = aufstellungsMerkmale(teamId);
-  return db.select().from(handball_roster).where(eq(handball_roster.team_id, teamId)).all()
-    .map(r => {
-      const m = merkmale.get(r.player_id);
-      const number = r.number ?? m?.number ?? null;
-      // Die Quelle maskiert manche Namen auch im Kader („*" „*") — dann zählt die Nummer, nicht „* *".
-      const klarname = `${r.first_name} ${r.last_name}`.replace(/\*+/g, ' ').replace(/\s+/g, ' ').trim();
-      return {
-        playerId: r.player_id,
-        name: klarname || `Nr. ${number ?? '?'}`,
-        number,
-        numberSource: r.number !== null ? 'roster' as const : m ? 'lineup' as const : null,
-        goalkeeper: m?.goalkeeper ?? false,
-        captain: m?.captain ?? false,
-        role: r.role === 'staff' ? 'staff' as const : 'player' as const,
-      };
-    })
-    .sort((a, b) => (a.role === b.role ? (a.number ?? 999) - (b.number ?? 999) : a.role === 'player' ? -1 : 1));
-}
-
-/** Bester Torschütze je Spiel — für die Ergebnisliste. */
-export function matchTopScorers(teamId: string): Map<string, { name: string; goals: number }> {
-  const namen = new Map(rosterFor(teamId).map(r => [r.playerId, r.name]));
-  const out = new Map<string, { name: string; goals: number }>();
-  for (const z of db.select().from(handball_match_player).where(eq(handball_match_player.team_id, teamId)).all()) {
-    if (z.goals <= 0) continue;
-    const bisher = out.get(z.match_id);
-    if (!bisher || z.goals > bisher.goals) out.set(z.match_id, { name: namen.get(z.player_id) ?? `Nr. ${z.number}`, goals: z.goals });
-  }
-  return out;
-}
-
-export interface HandballPlayerMatch {
-  matchId: string;
-  startsAt: string;
-  opponent: string;
-  /** Team-ID des Gegners — für sein Logo unter dem Balken. */
-  opponentId: string | null;
-  isHome: boolean;
-  goals: number;
-}
-
-/** Der Verlauf eines Spielers über die Saison — Tore je Spiel, chronologisch. */
-export function playerMatchLog(teamId: string, playerId: string): HandballPlayerMatch[] {
-  const spiele = new Map(db.select().from(handball_team_match).where(eq(handball_team_match.team_id, teamId)).all().map(r => [r.match_id, r]));
-  return db.select().from(handball_match_player).where(and(eq(handball_match_player.team_id, teamId), eq(handball_match_player.player_id, playerId))).all()
-    .map(z => {
-      const m = spiele.get(z.match_id);
-      const heim = m ? m.home_id === teamId : true;
-      return { matchId: z.match_id, startsAt: m?.starts_at ?? '', opponent: m ? (heim ? anzeigeName(m.away_id, m.away_name) : anzeigeName(m.home_id, m.home_name)) : '?', opponentId: m ? (heim ? m.away_id : m.home_id) : null, isHome: heim, goals: z.goals };
-    })
-    .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-}
-
-export interface HandballPlayerGame {
-  playerId: string;
-  name: string;
-  number: number;
-  matchId: string;
-  goals: number;
-  sevenMeterGoals: number;
-  twoMinutes: number;
-}
-
-/**
- * Jede gespeicherte Aufstellungszeile mit Namen — die Rohform für `/rekorde`
- * („meiste Tore eines Spielers in einem Spiel"). Sortiert nach Toren, dann
- * nach Name, damit ein Gleichstand stabil bleibt.
- */
-export function playerGames(teamId: string): HandballPlayerGame[] {
-  const namen = new Map(rosterFor(teamId).map(r => [r.playerId, r.name]));
-  return db.select().from(handball_match_player).where(eq(handball_match_player.team_id, teamId)).all()
-    .map(z => ({
-      playerId: z.player_id, name: namen.get(z.player_id) ?? `Nr. ${z.number}`, number: z.number,
-      matchId: z.match_id, goals: z.goals, sevenMeterGoals: z.seven_meter_goals, twoMinutes: z.two_minutes,
-    }))
-    .sort((a, b) => b.goals - a.goals || a.name.localeCompare(b.name, 'de'));
-}
-
-export interface HandballPositionPoint {
-  round: number;
-  position: number;
-  points: number;
-  /** Wie viele Mannschaften in der Staffel — die Untergrenze der Achse. */
-  teams: number;
-}
-
-/**
- * Der Tabellenplatz je gespieltem Spieltag aus der Historie (`history_rows`)
- * — eine Zeile je Spieltag, aufsteigend. Leer, solange der Verlauf noch nie
- * geholt wurde (Spalte seit Migration 0097, der nächste Tageslauf füllt sie).
- */
-export function positionHistory(standings: HandballStandingsView, teamId: string): HandballPositionPoint[] {
-  const jeRunde = new Map<number, HandballStandingRow[]>();
-  for (const r of standings.history_rows) {
-    const liste = jeRunde.get(r.round) ?? [];
-    liste.push(r);
-    jeRunde.set(r.round, liste);
-  }
-  const out: HandballPositionPoint[] = [];
-  for (const runde of [...jeRunde.keys()].sort((a, b) => a - b)) {
-    const zeilen = jeRunde.get(runde)!;
-    const eigene = zeilen.find(r => r.teamId === teamId);
-    if (!eigene) continue;
-    out.push({ round: runde, position: eigene.position, points: eigene.points, teams: zeilen.length });
-  }
-  return out;
-}
-
-/**
- * Der Stand, gegen den Tendenzpfeile und „von 3 auf 2 geklettert" gemessen
- * werden: die Tabelle **nach dem vorigen Spieltag** aus der Historie — nicht
- * der letzte Abruf, der anders aussah (`previous_rows`).
- *
- * Der Unterschied ist kein Detail. Am 28.09.2026 stand ein ▼ neben den
- * Wölfen, die auf Platz 2 geblieben waren: Sie hatten am Samstag gespielt,
- * der Tabellenführer erst am Sonntag, und der Abruf dazwischen sah sie kurz
- * auf 1. Gegen diesen Zwischenstand gemessen war der Sonntag ein Abstieg —
- * gegen den Stand nach dem 2. Spieltag ein Verharren. Ein Zwischenstand
- * während eines Spieltags ist kein Stand, gegen den sich etwas bewegt.
- *
- * Null, solange es keinen vorigen Spieltag gibt (erster Spieltag) oder die
- * Historie noch nie geholt wurde — dann gibt es keine Pfeile; wer den alten
- * Vergleich als Rückfall will, nimmt `previous_rows` selbst.
- */
-export function tendenzReferenz(standings: HandballStandingsView): HandballStandingRow[] | null {
-  const spieltag = standings.rows[0]?.round ?? 0;
-  if (spieltag < 2) return null;
-  const vorig = standings.history_rows.filter(r => r.round === spieltag - 1);
-  return vorig.length > 0 ? vorig : null;
 }
 
 export interface HandballSyncResult {

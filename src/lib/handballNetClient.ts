@@ -39,6 +39,8 @@
 import { z, type ZodTypeAny } from 'zod';
 
 export const HANDBALL_KIND = 'handball';
+/** Unter diesem Namen erscheint die Quelle in Meldungen an den Betreiber. */
+export const HANDBALL_LABEL = 'Handball (handball.net)';
 
 const BASE_URL = 'https://www.handball.net';
 /** Eine gewöhnliche Browser-Kennung — ohne sie antwortet die API mit 403. */
