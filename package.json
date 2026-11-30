@@ -12,9 +12,9 @@
     "build": "node scripts/build.js",
     "typecheck": "tsc --noEmit",
     "start": "node --enable-source-maps dist/index.js",
-    "test": "vitest run --no-file-parallelism",
+    "test": "vitest run",
     "test:e2e": "vitest run --config vitest.e2e.config.mts",
-    "test:coverage": "vitest run --no-file-parallelism --coverage"
+    "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
     "@fastify/helmet": "^13.2.0",

@@ -1,10 +1,10 @@
 import { defineConfig } from 'vitest/config';
 
 /**
- * `--no-file-parallelism` steht im npm-Skript: Mehrere Testdateien legen je
- * eine eigene SQLite-Datei an, teilen sich aber den Prozess-Zustand der
- * Module (Token-Cache, Bot-Zustand) — nacheinander ist sicher, nebeneinander
- * nicht.
+ * Die Testdateien laufen nebeneinander: Jede bekommt ihren eigenen Worker mit
+ * eigenem Modul-Zustand (Token-Cache, Bot-Zustand) und legt ihre eigene
+ * SQLite-Datei an. Innerhalb einer Datei laufen die Tests nacheinander.
+ * (Bis 2026-11-30 stand `--no-file-parallelism` im npm-Skript.)
  */
 export default defineConfig({
   test: {

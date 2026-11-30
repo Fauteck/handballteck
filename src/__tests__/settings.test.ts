@@ -85,6 +85,8 @@ describe('Einstellungsseite', () => {
 
   beforeEach(() => {
     sessions.__resetSettingsSessionsForTests();
+    // Ohne die Pause nach einer falschen Anmeldung — sie kostete die Suite je Fehlversuch 400 ms.
+    sessions.__setzeFehlPauseForTests(0);
     store.speichere([{ key: 'CLUB_NAME', wert: null }, { key: 'SITE_PREVIEW_TOKEN', wert: null }], 'test');
     delete process.env.CLUB_NAME;
   });

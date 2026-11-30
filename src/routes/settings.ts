@@ -86,6 +86,12 @@ function fehlversuchMerken(jetzt: number, absender: string): void {
   }
 }
 
+/** Die Pause nach einer falschen Anmeldung — bremst das Durchprobieren zusätzlich zum Limit je Adresse. */
+let fehlPauseMs = 400;
+
+/** Nur für Tests: Die Pause kostete die Suite sonst je Fehlversuch 400 ms. */
+export function __setzeFehlPauseForTests(ms: number): void { fehlPauseMs = ms; }
+
 function anmeldungGesperrt(jetzt: number, absender: string): boolean {
   return jetzt < gesperrtBis || jetzt < (adresseGesperrtBis.get(absender) ?? 0);
 }
@@ -254,7 +260,7 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
     const pwOk = soll !== null && gleich(pw, soll);
     if (!(userOk && pwOk)) {
       fehlversuchMerken(Date.now(), absender);
-      await new Promise(r => setTimeout(r, 400));
+      await new Promise(r => setTimeout(r, fehlPauseMs));
       serviceLog.warn({ ip: request.ip }, '[settings] Anmeldung fehlgeschlagen');
       return sendeNein(reply, 401, 'unauthorized', 'Name oder Passwort stimmt nicht.');
     }
