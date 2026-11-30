@@ -380,6 +380,14 @@ html.eingebettet dialog.popup[open]{position:absolute;top:calc(var(--sicht-oben,
 h3.unter{font-family:'Barlow Condensed',sans-serif;font-size:var(--fs-md);font-weight:700;text-transform:uppercase;color:var(--hd);margin:12px 0 4px}
 .legende{list-style:none;margin:6px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:var(--space-1) var(--space-4);font-size:var(--fs-sm)}
 .legende i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+.legende .tf0{background:var(--ad)}.legende .tf1{background:#e0891a}.legende .tf2{background:#8a63d2}.legende .tf3{background:#c9403a}.legende .tf4{background:#1f9d55}
+/* Kleine Abstände und Einzelfälle, die früher als style="…" im Tag standen (CSP: style-src ohne 'unsafe-inline'). Wie ein Attribut gehen sie den Regeln der Komponenten vor. */
+.mt-3{margin-top:var(--space-3)!important}.mt-14{margin-top:14px!important}
+.abs-1{margin:var(--space-1) 0 0!important}.abs-25{margin:var(--space-25) 0 0!important}.abs-3{margin:var(--space-3) 0 0!important}.abs-u25{margin:0 0 var(--space-25)!important}
+.zwischen{justify-content:space-between!important}
+.stand .muted.stand-zusatz{font-size:var(--fs-base);font-weight:500}
+.rollbar{overflow-x:auto}
+.h2-zusatz{font-family:'Barlow',sans-serif!important;text-transform:none!important;font-weight:500!important}
 .hero .theme{position:absolute;top:12px;right:16px;z-index:2;width:44px;height:44px;border-radius:50%;border:1px solid var(--glass-line);background:var(--glass-2);color:var(--on-dark);font-size:var(--fs-md);line-height:1;cursor:pointer}
 .hero .theme:hover{background:var(--glass-line)}
 html.kompakt .hero img.logo,html.kompakt .hero .initialen,html.kompakt .hero .kicker,html.kompakt .hero .theme,html.kompakt footer .betreiber{display:none}

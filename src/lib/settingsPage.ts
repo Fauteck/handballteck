@@ -2,19 +2,12 @@
  * Die Seite `/settings`: eine feste HTML-Hülle und ein Skript, das alles
  * Weitere über die JSON-Aufrufe unter `/settings/api/*` holt. Das Skript ist
  * eine eigene Route (kein Inline-JavaScript, CSP); Texte der Daten kommen nur
- * über `textContent` in die Seite, nie als HTML.
+ * über `textContent` in die Seite, nie als HTML. Auch der Stil ist eine eigene
+ * Route (`settings.css`): `style-src` der CSP kommt ohne `'unsafe-inline'` aus.
  */
+import { inhaltsHash } from './handballSiteAssets';
 
-export function settingsHtml(): string {
-  return `<!doctype html>
-<html lang="de">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex, nofollow">
-<title>Einstellungen · Handballteck</title>
-<style>
-:root{--bg:#f5f7f8;--card:#fff;--text:#14232b;--muted:#5d6e77;--line:#d5dde1;--accent:#003e51;--on-accent:#fff;--warn:#9a4b00;--err:#b00020;--ok:#1b6e3a}
+export const SETTINGS_CSS = String.raw`:root{--bg:#f5f7f8;--card:#fff;--text:#14232b;--muted:#5d6e77;--line:#d5dde1;--accent:#003e51;--on-accent:#fff;--warn:#9a4b00;--err:#b00020;--ok:#1b6e3a}
 @media (prefers-color-scheme:dark){:root{--bg:#10181c;--card:#18242a;--text:#e6eef1;--muted:#97a8b0;--line:#2c3c44;--accent:#2fb7b2;--on-accent:#06161a;--warn:#f0a95a;--err:#ff8a9b;--ok:#6ccf93}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,sans-serif}
@@ -85,7 +78,18 @@ dialog li{margin:4px 0;word-break:break-word}
 .meldung button{margin-left:10px;min-height:32px;padding:4px 10px}
 .qr{width:180px;height:180px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:6px;display:block;margin:8px 0}
 code{word-break:break-all}
-</style>
+`;
+export const SETTINGS_CSS_HASH = inhaltsHash(SETTINGS_CSS);
+
+export function settingsHtml(): string {
+  return `<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Einstellungen · Handballteck</title>
+<link rel="stylesheet" href="/settings/settings.css?v=${SETTINGS_CSS_HASH}">
 </head>
 <body>
 <main id="app"><p>Lädt …</p></main>

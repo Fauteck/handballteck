@@ -115,8 +115,8 @@ export function renderSpielHtml(team: HandballTeamView, matchId: string, opts: S
     <span class="muted small">${h(wettbewerb)}${ausgang ? ` · ${ausgang}${m.rated ? ' (gewertet)' : ''}` : ''}${hz ? ` · ${hz}` : ''}</span>
     ${halle ? `<span>${ico('pin')} ${h(halle)}</span>` : ''}
   </div>
-  ${bild ? `<img class="bild" style="margin-top:14px" src="${h(bild)}" width="800" height="450" alt="${h(`Endstand ${m.home_name} ${m.score_home}:${m.score_away} ${m.away_name}`)}" loading="lazy">` : ''}
-  <div class="row" style="margin-top:14px">
+  ${bild ? `<img class="bild mt-14" src="${h(bild)}" width="800" height="450" alt="${h(`Endstand ${m.home_name} ${m.score_home}:${m.score_away} ${m.away_name}`)}" loading="lazy">` : ''}
+  <div class="row mt-14">
     ${teilenHtml({ url: `${opts.baseUrl}spiel/${encodeURIComponent(m.match_id)}`, titel, text: stand ? `Endstand: ${m.home_name} ${stand} ${m.away_name}` : `${paarung} · ${DATUM_LANG.format(start)}, ${ZEIT.format(start)} Uhr`, bild })}
     ${routen.map(r => `<a class="btn" href="${h(r.href)}" target="_blank" rel="noopener noreferrer">${ico('route')} ${h(r.label)}</a>`).join('')}
     ${m.report_url ? `<a class="btn" href="${h(m.report_url)}" target="_blank" rel="noopener noreferrer">Spielberichtsbogen (PDF)</a>` : ''}
@@ -186,7 +186,7 @@ export function renderStartHtml(teams: HandballTeamView[], opts: { teams: SiteTe
       <span class="e" data-key="${h(t.team_id)}" data-label="${h(t.label)}" data-heim="${m.is_home ? '1' : '0'}" data-stand="${/^\d+:\d+$/.test(stand) ? stand : ''}">${stand}</span>
     </li>`;
   }).join('')}</ul>
-  <div class="row livesteuerung" style="margin-top:12px">${VIBRATION_KNOPF}<span class="muted small" data-stumm-hinweis hidden>Mit „Tore melden“ wählst du, bei welchen Spielen dieses Gerät Tore anzeigt und vibriert.</span></div>
+  <div class="row livesteuerung mt-3">${VIBRATION_KNOPF}<span class="muted small" data-stumm-hinweis hidden>Mit „Tore melden“ wählst du, bei welchen Spielen dieses Gerät Tore anzeigt und vibriert.</span></div>
 </section>` : '';
 
   // Ohne laufendes Spiel steht hier, wann es wieder losgeht — sonst sieht man von der Live-Ansicht nichts.
@@ -450,7 +450,7 @@ export function renderTafelHtml(teams: readonly HandballTeamView[], opts: { base
     <thead><tr><th scope="col">Anwurf</th><th scope="col">Mannschaft</th><th scope="col">Gegner</th><th scope="col">Spielort</th><th scope="col">Stand</th></tr></thead>
     <tbody>${zeilen.join('')}</tbody>
   </table></div>` : '<p class="muted">Zurzeit ist kein Spiel angesetzt.</p>'}
-  <p class="row nur-seite" style="margin-top:14px"><a class="btn" href="./?monitor=1">Als Hallenmonitor anzeigen</a></p>
+  <p class="row nur-seite mt-14"><a class="btn" href="./?monitor=1">Als Hallenmonitor anzeigen</a></p>
 </section>`;
   const fuss = `<div>Daten von <a href="https://www.handball.net" target="_blank" rel="noopener noreferrer">handball.net</a>${opts.stand ? ` · Stand ${h(STAND.format(new Date(opts.stand)))} Uhr` : ''}. Spielzeiten in deutscher Ortszeit.</div>`;
   return unterseiteHtml({

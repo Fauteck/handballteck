@@ -600,7 +600,7 @@ describe('Handball-Microsite', () => {
       const html = (await get(`/${TEAM}/`)).body;
       expect(html).toContain('Tore im Saisonverlauf');
       expect(html).toContain('aria-label="Tore der besten Torschützen je Spiel, aufsummiert"');
-      expect(html).toContain('<li><i style="background:var(--ad)"></i>Nr. 7 <b>13</b></li>');
+      expect(html).toContain('<li><i class="tf0"></i>Nr. 7 <b>13</b></li>');
       expect(html).toContain('Nr. 11 <b>9</b>');
       // Chips heißen wie die Überschriften; Torverlauf und Torjäger stehen unter „Statistiken".
       expect(html).toContain('<li><a href="#statistiken">Statistiken</a></li>');

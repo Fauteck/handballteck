@@ -24,7 +24,8 @@
  *
  * **Kein Inline-JavaScript.** Die CSP der API erlaubt Skripte nur von `'self'`
  * — das Skript der Seite kommt deshalb als eigene Route (`./app.js`), Stile
- * dürfen inline stehen (`'unsafe-inline'` für `style-src` ist gesetzt).
+ * stehen in `site.css` — auch die kleinen Abstände, die früher als style-Attribut im Tag
+ * standen: `style-src` der CSP kommt ohne `'unsafe-inline'` aus.
  *
  * **Spielernamen immer.** Torjäger, Kader, Saisonkarte und Live-Ticker nennen
  * Namen, auch von Jugendspielern — der Verein hat das so entschieden
@@ -1102,7 +1103,7 @@ function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now: Date):
       <li><span class="lbl">Wettbewerb</span> ${h(m.competition_name)}${m.round ? `, ${m.round}. Spieltag` : ''}</li>
       ${halle ? `<li><span class="lbl">Halle</span> ${ico('pin')} ${h(halle)}</li>` : ''}
     </ul>
-    ${routen.length > 0 ? `<div class="row" style="margin-top:var(--space-3)">${routen.map(r => `<a class="btn ghost" href="${h(r.href)}" target="_blank" rel="noopener noreferrer">${ico('route')} ${h(r.label)}</a>`).join('')}</div>` : ''}`;
+    ${routen.length > 0 ? `<div class="row mt-3">${routen.map(r => `<a class="btn ghost" href="${h(r.href)}" target="_blank" rel="noopener noreferrer">${ico('route')} ${h(r.label)}</a>`).join('')}</div>` : ''}`;
   const vorMin = live ? Math.max(0, Math.round((now.getTime() - Date.parse(live.fetched_at)) / 60000)) : null;
   const ansage = letztes ? ereignisKlartext(m, letztes, namen) : '';
   const uhrZeile = [uhr.html, live?.block && !pause ? h(live.block) : null, hz ? `Halbzeit ${h(hz)}` : null].filter(Boolean).join(' · ');
@@ -1122,8 +1123,8 @@ function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now: Date):
     { art: 'kader', titel: 'Aufstellung', inhalt: kaderFeld },
     { art: 'info', titel: 'Spielinfo', inhalt: infoFeld },
   ])}
-  <p class="muted small" style="margin:10px 0 0">${vorMin !== null ? (vorMin < 1 ? 'Stand gerade eben' : `Stand vor ${vorMin} Min.`) : 'Der Zwischenstand kommt, sobald handball.net ihn liefert'} · die Seite aktualisiert sich selbst · Quelle: <a href="${h(m.url)}" target="_blank" rel="noopener noreferrer">handball.net</a></p>
-  <div class="row" style="margin-top:14px">
+  <p class="muted small abs-25">${vorMin !== null ? (vorMin < 1 ? 'Stand gerade eben' : `Stand vor ${vorMin} Min.`) : 'Der Zwischenstand kommt, sobald handball.net ihn liefert'} · die Seite aktualisiert sich selbst · Quelle: <a href="${h(m.url)}" target="_blank" rel="noopener noreferrer">handball.net</a></p>
+  <div class="row mt-14">
     ${VIBRATION_KNOPF}
   </div>
 </section>`;
@@ -1160,7 +1161,7 @@ function fazitHtml(team: HandballTeamView, m: HandballMatchView, live: HandballL
     .map(([id, t]) => `${namen.get(id) ?? (nummer.has(id) ? `Nr. ${nummer.get(id)}` : 'Unbekannt')} (${t})`);
   const saetze = spielGeschichte({ ...m, events: live.items.filter(e => e.goal) });
   const zeilen = ereignisse.map(e => tickerZeile(m, e, namen)).reverse();
-  const naechstesZeile = naechstes ? `<p class="muted small" style="margin:var(--space-3) 0 0">Nächstes Spiel: ${h(DATUM_LANG.format(new Date(naechstes.starts_at)))}, ${h(ZEIT.format(new Date(naechstes.starts_at)))} Uhr ${naechstes.is_home ? 'gegen' : 'bei'} ${h(gegnerVon(naechstes))}</p>` : '';
+  const naechstesZeile = naechstes ? `<p class="muted small abs-3">Nächstes Spiel: ${h(DATUM_LANG.format(new Date(naechstes.starts_at)))}, ${h(ZEIT.format(new Date(naechstes.starts_at)))} Uhr ${naechstes.is_home ? 'gegen' : 'bei'} ${h(gegnerVon(naechstes))}</p>` : '';
   return `<section class="card dark next s-next fazit" id="naechstes">
   <h2>Abpfiff <span class="badge">${h(ausgang)}</span></h2>
   <div class="livestand" aria-label="Endstand">
@@ -1201,7 +1202,7 @@ function naechstesSpielHtml(team: HandballTeamView, now: Date, baseUrl: string):
   <p class="livehinweis"><span class="punkt" aria-hidden="true"></span><span><b>Live ab Anwurf:</b> Ab ${h(ZEIT.format(start))} Uhr zeigt diese Seite hier den Spielstand und die Tore. Sie aktualisiert sich alle 15 Sekunden, meldet Tore mit Vibration und schaltet sich 20 Minuten vorher selbst um.</span></p>
   ${m.vorab_aufstellung && m.vorab_aufstellung.length > 0 ? vorabKaderHtml(m.vorab_aufstellung, new Map(rosterFor(team.team_id).map(r => [r.playerId, r.name] as const))) : ''}
   ${gegnerSteckbriefHtml(team, m, now)}
-  <div class="row" style="margin-top:14px">
+  <div class="row mt-14">
     ${teilenHtml({ url: baseUrl, titel: `${m.home_name} gegen ${m.away_name}`, text: `${m.home_name} gegen ${m.away_name} · ${DATUM_LANG.format(start)}, ${ZEIT.format(start)} Uhr${halle ? ` · ${halle}` : ''}`, bild: './bild/spiel.png' }).replace('class="btn teilen"', 'class="btn ghost teilen"')}
     ${routen.map(r => `<a class="btn ghost" href="${h(r.href)}" target="_blank" rel="noopener noreferrer">${ico('route')} ${h(r.label)}</a>`).join('')}
     <a class="btn ghost" href="${h(m.url)}" target="_blank" rel="noopener noreferrer">Spielseite auf handball.net</a>
@@ -1218,9 +1219,9 @@ function letztesSpielHtml(team: HandballTeamView, baseUrl: string): string {
   return `<section class="card result s-last" id="letztes">
   <h2>Letztes Spiel</h2>
   <img class="bild" src="./bild/endstand.png?match=${encodeURIComponent(m.match_id)}" width="800" height="450" alt="${h(`Endstand ${m.home_name} ${m.score_home}:${m.score_away} ${m.away_name}`)}" loading="lazy">
-  <div class="row" style="margin-top:12px;justify-content:space-between">
+  <div class="row mt-3 zwischen">
     <div>
-      <div class="stand">${standHeimGast(m)} <span class="muted" style="font-size:1rem;font-weight:500">${ausgang}${m.rated ? ' (gewertet)' : ''}</span></div>
+      <div class="stand">${standHeimGast(m)} <span class="muted stand-zusatz">${ausgang}${m.rated ? ' (gewertet)' : ''}</span></div>
       <div class="muted">${m.is_home ? 'gegen' : 'bei'} ${h(gegnerVon(m))} · ${h(DATUM_LANG.format(start))}${hz ? ` · ${hz}` : ''}</div>
     </div>
     <div class="row">
@@ -1281,9 +1282,9 @@ function tabelleHtml(team: HandballTeamView, now: Date, saison = ''): string {
   const overlays = [...steckbriefe].map(([id, html]) => `<dialog class="popup steckbrief" id="sb-${h(id)}" aria-label="${h(`Steckbrief ${s.rows.find(r => r.teamId === id)?.teamName ?? ''}`)}">${html}<form method="dialog" class="schliessen"><button class="btn ghost" type="submit">Schließen</button></form></dialog>`).join('');
   return `<section class="card s-table" id="tabelle">
   <h2>Tabelle</h2>
-  <p class="muted small" style="margin:0 0 10px">${h(s.competition_name)}${spieltag ? ` · nach dem ${spieltag}. Spieltag` : ''}${unvollstaendig ? ' · Spieltag noch nicht komplett' : ''}</p>
+  <p class="muted small abs-u25">${h(s.competition_name)}${spieltag ? ` · nach dem ${spieltag}. Spieltag` : ''}${unvollstaendig ? ' · Spieltag noch nicht komplett' : ''}</p>
   ${kennzahlen}
-  <div style="overflow-x:auto"><table>
+  <div class="rollbar"><table>
     <thead><tr><th>#</th><th class="name">Mannschaft</th><th>Sp</th><th class="hide-sm">S</th><th class="hide-sm">U</th><th class="hide-sm">N</th><th class="hide-sm">Tore</th><th>Diff</th><th>Pkt</th></tr></thead>
     <tbody>${zeilen}</tbody>
   </table></div>
@@ -1323,7 +1324,7 @@ function spielplanHtml(team: HandballTeamView, now: Date): string {
   }).join('');
   const bilanz = gespielt(team);
   const kPlan = klappe('spielplan', `${team.matches.length > 3 ? `${kurz.size} von ${team.matches.length} Spielen` : ''}`);
-  return `<section class="card s-plan" id="spielplan"${team.matches.length > 3 ? kPlan.attr : ''}><h2>Spielplan${bilanz.length > 0 ? ` <span class="muted small" style="font-family:'Barlow',sans-serif;text-transform:none;font-weight:500">${bilanz.length} von ${team.matches.length} gespielt</span>` : ''}</h2>
+  return `<section class="card s-plan" id="spielplan"${team.matches.length > 3 ? kPlan.attr : ''}><h2>Spielplan${bilanz.length > 0 ? ` <span class="muted small h2-zusatz">${bilanz.length} von ${team.matches.length} gespielt</span>` : ''}</h2>
   <div class="filter" data-filter-bar role="group" aria-label="Spielplan filtern" hidden>
     <span class="ansicht" role="group" aria-label="Ansicht">${[['liste', 'Liste'], ['kalender', 'Kalender']].map(([k, l]) => `<button type="button" data-ansicht="${k}" aria-pressed="${k === 'liste'}">${l}</button>`).join('')}</span>
     ${[['alle', 'Alle'], ['heim', 'Heim'], ['aus', 'Auswärts'], ['kommend', 'Kommend'], ['gespielt', 'Gespielt']].map(([k, l]) => `<button type="button" class="liste-nur" data-filter="${k}" aria-pressed="${k === 'alle'}">${l}</button>`).join('')}
@@ -1407,7 +1408,7 @@ function saisonTeilHtml(team: HandballTeamView): string {
   ${hatVerlauf ? `<img class="bild" src="./bild/verlauf.png" alt="Tabellenplatz je Spieltag" loading="lazy" width="800">` : ''}
   ${zeilen.length > 0 ? `<ul class="lines">${zeilen.map(z => `<li>${h(z)}</li>`).join('')}</ul>` : ''}
   </div>
-  ${karte ? `<img class="bild" src="./bild/saison.png" alt="Saisonkarte" loading="lazy" width="800" height="450" style="margin-top:14px">` : ''}
+  ${karte ? `<img class="bild mt-14" src="./bild/saison.png" alt="Saisonkarte" loading="lazy" width="800" height="450">` : ''}
 </details>`;
 }
 
@@ -1424,7 +1425,7 @@ function saisonHtml(team: HandballTeamView): string {
   ${hatVerlauf ? `<img class="bild" src="./bild/verlauf.png" alt="Tabellenplatz je Spieltag" loading="lazy" width="800">` : ''}
   ${zeilen.length > 0 ? `<ul class="lines">${zeilen.map(z => `<li>${h(z)}</li>`).join('')}</ul>` : ''}
   </div>
-  ${bildSaison(team) ? `<img class="bild" src="./bild/saison.png" alt="Saisonkarte" loading="lazy" width="800" height="450" style="margin-top:14px">` : ''}
+  ${bildSaison(team) ? `<img class="bild mt-14" src="./bild/saison.png" alt="Saisonkarte" loading="lazy" width="800" height="450">` : ''}
 </section>`;
 }
 
@@ -1453,10 +1454,10 @@ export function torverlaufHtml(team: HandballTeamView): string | null {
   const achse = [0, Math.round(maximum / 2), maximum].map(v => `<line x1="${L}" y1="${y(v).toFixed(1)}" x2="${W - R}" y2="${y(v).toFixed(1)}" stroke="var(--line)"/><text x="${L - 6}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)">${v}</text>`).join('');
   const marken = spiele.map((_, i) => (i === 0 || i === spiele.length - 1 || (i + 1) % 5 === 0)
     ? `<text x="${x(i).toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="11" fill="var(--muted)">${i + 1}</text>` : '').join('');
-  const legende = reihen.map((r, i) => `<li><i style="background:${TOR_FARBEN[i]}"></i>${h(r.p.name)} <b>${r.p.goals}</b></li>`).join('');
+  const legende = reihen.map((r, i) => `<li><i class="tf${i}"></i>${h(r.p.name)} <b>${r.p.goals}</b></li>`).join('');
   return `<div class="verlauf"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Tore der besten Torschützen je Spiel, aufsummiert">${achse}${linien}${marken}</svg></div>
   <ul class="legende">${legende}</ul>
-  <p class="muted small" style="margin:4px 0 0">Summe der Tore nach dem n-ten Spiel</p>`;
+  <p class="muted small abs-1">Summe der Tore nach dem n-ten Spiel</p>`;
 }
 
 /**
@@ -1493,10 +1494,10 @@ function teamHtml(team: HandballTeamView, anhang: string, vorschau: boolean): st
   <h2>Team${vorschau && fotos ? ' <span class="badge">Vorschau</span>' : ''}</h2>
   ${k.zeile}
   ${gruppe ? `<img class="bild" src="./foto/gruppe.jpg${h(anhang)}" alt="${h(`Gruppenbild ${vereinsName(team.name)} ${team.label}`)}" loading="lazy" width="1600">` : ''}
-  ${kader ? `<img class="bild" src="./bild/kader.png" alt="Kader" loading="lazy" width="800" height="450"${gruppe ? ' style="margin-top:14px"' : ''}>` : ''}
+  ${kader ? `<img class="bild${gruppe ? ' mt-14' : ''}" src="./bild/kader.png" alt="Kader" loading="lazy" width="800" height="450">` : ''}
   ${[...abschnitte].map(([titel, leute]) => `<h3 class="unter">${h(titel)}</h3>
   <ul class="portraets">${leute.map(p => `<li><img src="./foto/${h(p.contactId)}.jpg${h(anhang)}" alt="" loading="lazy" width="400" height="500"><b>${h(p.name)}</b>${p.position ? `<span>${h(p.position)}</span>` : ''}</li>`).join('')}</ul>`).join('')}
-  ${fotos ? '<p class="muted small" style="margin:10px 0 0">Fotos: Vereinsseite der Wölfe Voreifel (ClubDesk).</p>' : ''}
+  ${fotos ? '<p class="muted small abs-25">Fotos: Vereinsseite der Wölfe Voreifel (ClubDesk).</p>' : ''}
 </section>`;
 }
 

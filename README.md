@@ -131,7 +131,9 @@ Set `TRUST_PROXY` to the addresses (IP or CIDR, comma separated) of the proxies 
 - **Security:** sessions in memory (8 h, ended after 60 minutes without activity — background refreshes with
   `X-Hintergrund: 1` do not count —, lost on restart, "Überall abmelden" ends all), cookie `HttpOnly; SameSite=Strict; Path=/settings`
   (`Secure` on https), JSON-only writes with `X-CSRF-Token` and an Origin check, login limited to 5 per minute and
-  per address, constant-time comparison, `no-store`, `noindex`, no inline JavaScript. A forgotten password or
+  per address, constant-time comparison, `no-store`, `noindex`, no inline JavaScript. Ten failed logins within
+  ten minutes lock that sender (an address, for IPv6 its /64) for 15 minutes; 20 failed logins from at least five
+  senders lock the login for everyone for 15 minutes. A forgotten password or
   a wrong value is repaired in the environment: remove `ADMIN_PASSWORD`/change it and redeploy; saved values
   are reset on the page or by deleting the `cfg.*` rows.
 
@@ -221,7 +223,7 @@ Without the script the frame keeps its fixed height and scrolls inside; everythi
 
 | Route | Auth | Purpose |
 |---|---|---|
-| `/settings`, `/settings/settings.js`, `/settings/sw.js`, `/settings/vorschau`, `/settings/api/*` | admin session (except the page and its two scripts) | Settings page (login, state, save, live check, change log, team lookup, invite QR code, test message and test push, sync, `.env` export, log out everywhere, redirect to the secret preview). 404 without `ADMIN_PASSWORD`. |
+| `/settings`, `/settings/settings.js`, `/settings/settings.css`, `/settings/sw.js`, `/settings/vorschau`, `/settings/api/*` | admin session (except the page, its two scripts and its style) | Settings page (login, state, save, live check, change log, team lookup, invite QR code, test message and test push, sync, `.env` export, log out everywhere, redirect to the secret preview). 404 without `ADMIN_PASSWORD`. |
 | `GET /healthz` | none | Liveness, version, fetch state (`sync`: last success, failures, counters — no error text). |
 | `GET /`, `GET /:teamId/…` | none | Microsite (start page `/` „Wölfe live - Handball im Revier“ with home and away games of the coming weekend — in holidays the next weekend with a match —, HTML, match pages `spiel/:matchId`, `app.js`, `sw.js`, manifest, logo, fonts, `bild/*.png`, `feed.xml`, `kalender.ics`, `push`; at the root `/push` for the club subscription and `/bild/wochenende.png`, the weekend's home games as a shareable image; `/tafel/`, the next throw-offs of all teams in time order, weekdays included, with their state (running, finished, postponed, new date) — `?monitor=1` turns it into a hall monitor with large type that reloads itself every minute; the start page also shows today's games, the results of the last weekend with a match, and per team place, points as plus:minus („6:4“) and the league). 404 while `SITE_ENABLED=false`. |
 | `POST /telegram/webhook/:secret` | path + header secret | Telegram updates. |
@@ -246,7 +248,10 @@ each and recorded in `migrations`.
   other endpoint is refused at subscription and dropped at delivery — the server never
   sends to an address a visitor chose.
 - Request logs show `/telegram/webhook/***` and `t=***` instead of the secrets.
-- CSP forbids inline scripts; the page's script is a separate route. Logos are fetched
+- CSP forbids inline scripts and inline styles (no `'unsafe-inline'`); script and style are separate routes. The one
+  `<style>` block is the fixed one of the error page, allowed by its hash.
+- Unknown addresses and errors answer uniformly (`src/lib/fehlerSeite.ts`): a browser gets a small page with a link to
+  the start page, everything else JSON. A 5xx never carries the text of the exception; it goes to the log. Logos are fetched
   through `safeFetch` with a host allowlist and stored locally, never hot-linked.
 - Player names are shown for all teams, youth included — the club decided so on 2026-10-23 (there is no switch for it any more). Photos of youth teams still need the release per team (`SITE_PHOTOS`).
 - Security headers on every response: CSP (scripts only from `'self'`), `nosniff`, `Referrer-Policy: no-referrer`, HSTS, COOP, `Permissions-Policy`. `security.test.ts` pins them and fails for any route that has neither its own rate limit nor a listed reason.

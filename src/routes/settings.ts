@@ -20,7 +20,7 @@ import qrcode from 'qrcode-generator';
 import { adminUser, adminPassword, adminPort, publicUrl, siteUrl, sitePreviewToken, botToken, configOverride, teamIds } from '../config';
 import { EINSTELLUNGEN, GRUPPEN, STATUS_GEHEIMNISSE, findeEinstellung } from '../lib/settingsRegistry';
 import { speichere, protokoll, protokollAnzahl, alsEnvBlock, quelleVon, wirksamerText, syncJetzt, type Aenderung } from '../lib/settingsStore';
-import { settingsHtml, SETTINGS_JS, SETTINGS_SW } from '../lib/settingsPage';
+import { settingsHtml, SETTINGS_JS, SETTINGS_SW, SETTINGS_CSS } from '../lib/settingsPage';
 import { getBackoffSnapshot } from '../lib/pollerBackoff';
 import { getHandballNetStats, fetchActiveSeason, fetchTeamMatches, HandballEmptyError } from '../lib/handballNetClient';
 import { getHandballHealth } from '../lib/handballTeam';
@@ -31,6 +31,7 @@ import { countSiteSubscribers } from '../lib/handballSitePush';
 import { getVapidPublicKey, sendPush, SETTING_PRIVATE_KEY } from '../lib/webPush';
 import { getSetting } from '../lib/settings';
 import { serviceLog } from '../lib/serviceLogger';
+import { sendeNichtGefunden } from '../lib/fehlerSeite';
 import { rateLimitSchluessel } from '../lib/rateLimitKey';
 
 const COOKIE = 'hb_admin';
@@ -207,8 +208,8 @@ function pruefeAenderungen(roh: unknown): { aenderungen: Aenderung[]; fehler: Re
 
 export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
   // Ohne Konto gibt es die Seite nicht.
-  fastify.addHook('onRequest', async (_request, reply) => {
-    if (adminPassword() === null) return sendeNein(reply, 404, 'not_found', 'Diese Seite gibt es nicht.');
+  fastify.addHook('onRequest', async (request, reply) => {
+    if (adminPassword() === null) return sendeNichtGefunden(request, reply);
     reply.header('Cache-Control', 'no-store').header('X-Robots-Tag', 'noindex, nofollow');
   });
 
@@ -232,6 +233,9 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
   fastify.get('/settings/', limit(60), async (_request, reply) => reply.redirect('/settings'));
   fastify.get('/settings/settings.js', limit(60), async (_request, reply) => {
     return reply.header('Content-Type', 'application/javascript; charset=utf-8').send(SETTINGS_JS);
+  });
+  fastify.get('/settings/settings.css', limit(60), async (_request, reply) => {
+    return reply.header('Content-Type', 'text/css; charset=utf-8').send(SETTINGS_CSS);
   });
   // Nur für den Test-Push an diesen Browser: zeigt eine Nachricht, sonst nichts.
   fastify.get('/settings/sw.js', limit(60), async (_request, reply) => {

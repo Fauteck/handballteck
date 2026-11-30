@@ -39,6 +39,7 @@ import sharp from 'sharp';
 import { handballOverview, seitenUebersicht } from '../lib/handballSicht';
 import { vervollstaendigePalette } from '../lib/handballTableImage';
 import { serviceLog } from '../lib/serviceLogger';
+import { sendeNichtGefunden } from '../lib/fehlerSeite';
 import { isPushServiceUrl } from '../lib/ssrf';
 import { sitePushMax, sitePreviewToken } from '../config';
 
@@ -128,7 +129,7 @@ export async function siteRoutes(fastify: FastifyInstance) {
   }
 
   function nichtDa(reply: FastifyReply) {
-    return reply.code(404).header('Cache-Control', 'no-store').send({ error: 'not_found', message: 'Diese Seite gibt es nicht.' });
+    return sendeNichtGefunden(reply.request, reply);
   }
 
   const limit = (max: number) => ({ config: { rateLimit: { max, timeWindow: '1 minute' } } });
