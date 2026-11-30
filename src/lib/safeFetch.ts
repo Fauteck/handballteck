@@ -14,7 +14,8 @@
  *   3. Verbindung an die validierte IP pinnen (lookup-Override) -> kein
  *      DNS-Rebinding zwischen Pruefung und Connect (TOCTOU geschlossen).
  *   4. Redirects manuell verfolgen und JEDEN Hop erneut voll pruefen (max. 5).
- *   5. Timeout ueber die gesamte Redirect-Kette + harte Body-Groessenbegrenzung.
+ *   5. Harte Frist ueber die gesamte Redirect-Kette (auch gegen troepfelnde
+ *      Antworten) + harte Body-Groessenbegrenzung.
  *   6. Optional `allowHost`: eine Host-Allowlist des Aufrufers, ebenfalls je
  *      Sprung geprüft.
  *
@@ -150,7 +151,12 @@ export function requestOnce(
   target: ResolvedTarget,
   opts: { deadline: number; maxBytes: number; truncateOnLimit?: boolean; accept?: string; acceptLanguage?: string },
 ): Promise<RawResponse> {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolveRoh, rejectRoh) => {
+    // Die harte Frist: `timeout` unten misst nur Stille auf der Leitung. Eine Antwort, die
+    // tröpfelt, hielte den Abruf sonst beliebig lange offen — und mit ihm den Takt.
+    let frist: NodeJS.Timeout | undefined;
+    const resolve = (v: RawResponse) => { clearTimeout(frist); resolveRoh(v); };
+    const reject = (e: unknown) => { clearTimeout(frist); rejectRoh(e); };
     const isHttps = url.protocol === 'https:';
     const transport = isHttps ? https : http;
     const timeoutMs = Math.max(1, opts.deadline - Date.now());
@@ -214,6 +220,11 @@ export function requestOnce(
     req.on('timeout', () => {
       req.destroy(new Error('Timeout'));
     });
+    frist = setTimeout(() => {
+      const fehler = new Error('Timeout');
+      reject(fehler);
+      req.destroy(fehler);
+    }, timeoutMs);
     req.on('error', reject);
     req.end();
   });
