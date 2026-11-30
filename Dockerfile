@@ -18,6 +18,8 @@ WORKDIR /app
 RUN apk add --no-cache fontconfig font-dejavu
 COPY assets/fonts /usr/share/fonts/truetype/barlow
 RUN fc-cache -f
+# Dieselben Schriften als WOFF2 für den Browser (src/lib/handballSite.ts, siteFontPath).
+COPY assets/webfonts ./assets/webfonts
 COPY --from=builder /app/package.json ./package.json
 COPY --from=builder /app/node_modules ./node_modules
 COPY --from=builder /app/dist ./dist

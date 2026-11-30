@@ -363,9 +363,9 @@ export async function siteRoutes(fastify: FastifyInstance) {
 
   fastify.get<{ Params: { teamId: string; datei: string } }>('/:teamId/fonts/:datei', limit(120), async (request, reply) => {
     if (!freigabeOhneSicht(request.params.teamId)) return nichtDa(reply);
-    const pfad = siteFontPath(request.params.datei);
-    if (!pfad) return nichtDa(reply);
-    return reply.header('Content-Type', 'font/ttf').header('Cache-Control', 'public, max-age=31536000, immutable').send(fs.createReadStream(pfad));
+    const schrift = siteFontPath(request.params.datei);
+    if (!schrift) return nichtDa(reply);
+    return reply.header('Content-Type', schrift.typ).header('Cache-Control', 'public, max-age=31536000, immutable').send(fs.createReadStream(schrift.pfad));
   });
 
   /** `spiel.png`, `endstand.png?match=…`, `tabelle.png`, `verlauf.png` — mit Spielernamen auch `torjaeger`, `kader`, `saison`. */

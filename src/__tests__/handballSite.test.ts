@@ -762,8 +762,16 @@ describe('Handball-Microsite', () => {
     const logo = await get(`/${TEAM}/logo.png`);
     expect(logo.statusCode).toBe(200);
     expect(logo.headers['content-type']).toBe('image/png');
-    const font = await get(`/${TEAM}/fonts/Barlow-Regular.ttf`);
-    expect([200, 404]).toContain(font.statusCode);
+    // Die Seite lädt WOFF2; die TTF bleiben für Stile aus einem alten Zwischenspeicher erreichbar.
+    const font = await get(`/${TEAM}/fonts/Barlow-Regular.woff2`);
+    expect(font.statusCode).toBe(200);
+    expect(font.headers['content-type']).toBe('font/woff2');
+    expect(font.rawPayload.subarray(0, 4).toString('latin1')).toBe('wOF2');
+    const alt = await get(`/${TEAM}/fonts/Barlow-Regular.ttf`);
+    expect(alt.statusCode).toBe(200);
+    expect(alt.headers['content-type']).toBe('font/ttf');
+    expect((await get(`/${TEAM}/site.css`)).body).not.toContain('.ttf');
+    expect((await get(`/${TEAM}/fonts/constructor`)).statusCode).toBe(404);
     expect((await get(`/${TEAM}/fonts/../../etc/passwd`)).statusCode).toBe(404);
   });
 

@@ -418,32 +418,36 @@ async function logoPng512(team: HandballTeamView, palette: FullPalette): Promise
 // Schrift
 // ---------------------------------------------------------------------------
 
-/** Die Schriftdateien, die die Seite ausliefert — eine Allowlist, kein Verzeichnis-Listing. */
-export const SITE_FONTS: Record<string, string> = {
-  'BarlowCondensed-Bold.ttf': 'BarlowCondensed-Bold.ttf',
-  'BarlowCondensed-SemiBold.ttf': 'BarlowCondensed-SemiBold.ttf',
-  'Barlow-Regular.ttf': 'Barlow-Regular.ttf',
-  'Barlow-Medium.ttf': 'Barlow-Medium.ttf',
-  'Barlow-SemiBold.ttf': 'Barlow-SemiBold.ttf',
-};
+/**
+ * Die Schriftdateien, die die Seite ausliefert — eine Allowlist, kein Verzeichnis-Listing.
+ * Die Seite lädt WOFF2 (`assets/webfonts`, verlustfrei aus den TTF gepackt: gut ein Drittel
+ * der Größe, alle Zeichen). Die TTF bleiben erreichbar, weil ein Stil aus dem Speicher eines
+ * Browsers oder des Service Workers sie noch nennen kann; die Bilder rastert `sharp` ohnehin
+ * mit den TTF des Systems.
+ */
+const SITE_FONT_NAMEN = ['BarlowCondensed-Bold', 'BarlowCondensed-SemiBold', 'Barlow-Regular', 'Barlow-Medium', 'Barlow-SemiBold'];
+export const SITE_FONTS: Record<string, { ordner: 'webfonts' | 'fonts'; typ: string }> = Object.fromEntries(SITE_FONT_NAMEN.flatMap(n => [
+  [`${n}.woff2`, { ordner: 'webfonts', typ: 'font/woff2' }],
+  [`${n}.ttf`, { ordner: 'fonts', typ: 'font/ttf' }],
+]));
 
 /**
- * Wo die Barlow-Dateien liegen: im Repo unter `apps/api/assets/fonts`, im
- * Image unter `/usr/share/fonts/truetype/barlow` (der Dockerfile kopiert nur
- * dorthin). Der erste Ort, an dem die Datei existiert, gewinnt; null heißt
- * 404, und das CSS fällt auf die Systemschrift zurück.
+ * Wo die Barlow-Dateien liegen: im Repo unter `assets/webfonts` und `assets/fonts`, im
+ * Image unter `/app/assets/webfonts` und — die TTF — unter
+ * `/usr/share/fonts/truetype/barlow`. Der erste Ort, an dem die Datei existiert,
+ * gewinnt; null heißt 404, und das CSS fällt auf die Systemschrift zurück.
  */
-export function siteFontPath(datei: string): string | null {
-  const name = SITE_FONTS[datei];
-  if (!name) return null;
+export function siteFontPath(datei: string): { pfad: string; typ: string } | null {
+  const eintrag = Object.hasOwn(SITE_FONTS, datei) ? SITE_FONTS[datei] : undefined;
+  if (!eintrag) return null;
   const kandidaten = [
-    path.resolve(process.cwd(), 'assets/fonts'),
-    path.resolve(__dirname, '../../assets/fonts'),
-    '/usr/share/fonts/truetype/barlow',
+    path.resolve(process.cwd(), 'assets', eintrag.ordner),
+    path.resolve(__dirname, '../../assets', eintrag.ordner),
+    ...(eintrag.ordner === 'fonts' ? ['/usr/share/fonts/truetype/barlow'] : []),
   ];
   for (const dir of kandidaten) {
-    const p = path.join(dir, name);
-    if (fs.existsSync(p)) return p;
+    const p = path.join(dir, datei);
+    if (fs.existsSync(p)) return { pfad: p, typ: eintrag.typ };
   }
   return null;
 }
