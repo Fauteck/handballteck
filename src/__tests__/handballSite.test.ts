@@ -1163,6 +1163,17 @@ describe('Handball-Microsite', () => {
   });
 
   it('liefert Feed und Kalender', async () => {
+    // Feed und Kalender: ohne neuen Stand ein 304 — auch wenn der Abruf eine Sekunde später kommt.
+    for (const datei of ['feed.xml', 'kalender.ics']) {
+      const erster = await get(`/${TEAM}/${datei}`);
+      expect(erster.statusCode).toBe(200);
+      const etag = String(erster.headers.etag);
+      expect(etag).toMatch(/^"[\w-]+"$/);
+      await new Promise(r => setTimeout(r, 1100));
+      const zweiter = await fastify.inject({ method: 'GET', url: `/${TEAM}/${datei}`, headers: { 'if-none-match': `W/${etag}` } });
+      expect(zweiter.statusCode, datei).toBe(304);
+      expect(zweiter.body).toBe('');
+    }
     const feed = await get(`/${TEAM}/feed.xml`);
     expect(feed.statusCode).toBe(200);
     expect(feed.headers['content-type']).toContain('rss+xml');

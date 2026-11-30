@@ -128,6 +128,19 @@ export async function siteRoutes(fastify: FastifyInstance) {
     return eintrag;
   }
 
+  /**
+   * Feed und Kalender: Feed-Leser und Kalender-Apps fragen im festen Takt nach, meist
+   * ohne dass sich etwas geändert hat — mit ETag bekommen sie dann ein 304 statt der
+   * ganzen Datei. Zeilen, die nur den Zeitpunkt des Abrufs tragen (`lastBuildDate`,
+   * `DTSTAMP`), zählen nicht zum Stand.
+   */
+  function mitEtag(request: { headers: Record<string, unknown> }, reply: FastifyReply, text: string) {
+    const etag = `"${inhaltsHash(text.replace(/^\s*(<lastBuildDate>.*<\/lastBuildDate>|DTSTAMP:.*)\r?$/gm, ''))}"`;
+    reply.header('ETag', etag);
+    if (schonDa(request, etag)) return reply.code(304).send();
+    return reply.send(text);
+  }
+
   function nichtDa(reply: FastifyReply) {
     return sendeNichtGefunden(reply.request, reply);
   }
@@ -383,13 +396,15 @@ export async function siteRoutes(fastify: FastifyInstance) {
   fastify.get<{ Params: { teamId: string } }>('/:teamId/feed.xml', limit(60), async (request, reply) => {
     const t = freigegeben(request.params.teamId);
     if (!t) return nichtDa(reply);
-    return reply.header('Content-Type', 'application/rss+xml; charset=utf-8').header('Cache-Control', 'public, max-age=300').send(renderFeedXml(t.team, t.cfg.baseUrl));
+    reply.header('Content-Type', 'application/rss+xml; charset=utf-8').header('Cache-Control', 'public, max-age=300');
+    return mitEtag(request, reply, renderFeedXml(t.team, t.cfg.baseUrl));
   });
 
   fastify.get<{ Params: { teamId: string } }>('/:teamId/kalender.ics', limit(60), async (request, reply) => {
     const t = freigegeben(request.params.teamId);
     if (!t) return nichtDa(reply);
-    return reply.header('Content-Type', 'text/calendar; charset=utf-8').header('Cache-Control', 'public, max-age=900').send(renderSiteIcs(t.team));
+    reply.header('Content-Type', 'text/calendar; charset=utf-8').header('Cache-Control', 'public, max-age=900');
+    return mitEtag(request, reply, renderSiteIcs(t.team));
   });
 
   // --- Web-Push ---
