@@ -296,12 +296,18 @@ src/
   config.ts           everything from the environment (plus saved values of the settings page)
   db/                 connection, drizzle schema, migration runner
   routes/             site.ts (microsite), telegram.ts (webhook, inline), settings.ts (/settings)
-  lib/                handballNetClient, handballTeam (fetch + DB),
-                      handballBot (core: config, subscribers, handler, rounds),
+  lib/                handballNetClient, handballTeam (fetch + DB) with handballNamen, handballZeitzone,
+                      handballLogos, handballStatistik,
+                      handballBot (commands, update handler) with handballBotSenden (Telegram senders),
+                      handballBotZustellung (delivery, log, sent-markers), handballBotInline, handballBotAntworten,
+                      handballBotBasis (config, subscribers), handballBotPush (rounds),
                       handballBotTexts (pure texts + keyboards), handballBotImages (SVG),
-                      handballTableImage (SVG renderer), handballSite (HTML),
+                      handballTableImage (SVG renderer),
+                      handballSite (team page) with handballSiteBasis (helpers), handballSiteLive (ticker, summary),
+                      handballSiteFeeds (manifest, RSS, calendar), handballSiteDateien (images, fonts, style),
+                      handballSitePages (start page, match page, board),
                       handballSiteAssets (colours, contrast tokens, dark scheme), clientDatei (reads src/client), handballSitePush,
-                      settingsRegistry/settingsStore/settingsPage (settings page),
+                      settingsRegistry/settingsStore/settingsPage (settings page), fehlerSeite (404 and error answers),
                       telegramClient, webPush, safeFetch, alerts, …
   client/             what the browser gets, as real files: site.css, site-app.js, site-theme.js, site-sw.js,
                       settings.css, settings.js, settings-sw.js (linted; minified into dist/client by the build)
