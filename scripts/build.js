@@ -22,6 +22,6 @@ function findTsFiles(dir) {
 
 const files = findTsFiles('src');
 execSync(
-  `npx esbuild ${files.join(' ')} --outdir=dist --platform=node --target=es2020 --format=cjs --outbase=src`,
+  `npx esbuild ${files.join(' ')} --outdir=dist --platform=node --target=node26 --format=cjs --outbase=src --sourcemap`,
   { stdio: 'inherit' },
 );
