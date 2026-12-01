@@ -1072,7 +1072,7 @@ describe('Handball-Microsite', () => {
     }
   });
 
-  it('zeigt eine Stunde nach dem Abpfiff das Fazit und vor dem Anwurf die gemeldete Aufstellung', async () => {
+  it('zeigt nach dem Abpfiff das Fazit und vor dem Anwurf die gemeldete Aufstellung', async () => {
     const fertig = `${TEAM}:m2`;
     const naechstes = `${TEAM}:m3`;
     const items = [
@@ -1091,9 +1091,19 @@ describe('Handball-Microsite', () => {
       expect(html).toContain('<span class="lbl">Beste Werfer</span> Ennie Wiese (1)');
       expect(html).toContain('Ticker zum Nachlesen (2)');
       expect(html).toMatch(/Nächstes Spiel: .+ Uhr gegen HV Erftstadt/);
-      // Älter als eine Stunde: wieder „Nächstes Spiel“, und dort die gemeldete Aufstellung.
+      // Nach der ersten Stunde bleibt das Fazit stehen (bis Montagabend, mindestens 24 Stunden) …
+      const vorZweiStunden = JSON.stringify({ fetched_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), home: 1, away: 1, minute: '60:00', block: '2. Halbzeit', halftime: null, items });
+      db.update(schema.handball_team_match).set({ live_payload: vorZweiStunden }).where(eq(schema.handball_team_match.id, fertig)).run();
+      html = (await get(`/${TEAM}/`)).body;
+      expect(html).toContain('<h2>Abpfiff <span class="badge">Niederlage</span></h2>');
+      // … außer, das nächste Spiel ist heute: Dann zählt wieder die Ankündigung.
+      db.update(schema.handball_team_match).set({ starts_at: new Date(Date.now() + 60 * 1000).toISOString() }).where(eq(schema.handball_team_match.id, naechstes)).run();
+      html = (await get(`/${TEAM}/`)).body;
+      expect(html).toContain('<h2>Nächstes Spiel');
+      db.update(schema.handball_team_match).set({ starts_at: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString() }).where(eq(schema.handball_team_match.id, naechstes)).run();
+      // Nach dem Montag (hier: acht Tage später): wieder „Nächstes Spiel“, und dort die gemeldete Aufstellung.
       db.update(schema.handball_team_match).set({
-        live_payload: JSON.stringify({ fetched_at: new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString(), home: 1, away: 1, minute: '60:00', block: '2. Halbzeit', halftime: null, items }),
+        live_payload: JSON.stringify({ fetched_at: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString(), home: 1, away: 1, minute: '60:00', block: '2. Halbzeit', halftime: null, items }),
       }).where(eq(schema.handball_team_match.id, fertig)).run();
       db.update(schema.handball_team_match).set({
         live_payload: JSON.stringify({ fetched_at: new Date().toISOString(), home: null, away: null, minute: null, block: null, halftime: null, items: [], aufstellung }),
@@ -1104,8 +1114,23 @@ describe('Handball-Microsite', () => {
     } finally {
       db.delete(schema.handball_roster).where(eq(schema.handball_roster.id, `${TEAM}:p9`)).run();
       db.update(schema.handball_team_match).set({ live_payload: null }).where(eq(schema.handball_team_match.id, fertig)).run();
-      db.update(schema.handball_team_match).set({ live_payload: null }).where(eq(schema.handball_team_match.id, naechstes)).run();
+      db.update(schema.handball_team_match).set({ live_payload: null, starts_at: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString() }).where(eq(schema.handball_team_match.id, naechstes)).run();
     }
+  });
+
+  it('lässt das Fazit bis zum Ende des Montags stehen, mindestens 24 Stunden', async () => {
+    const { nachlaufEnde } = await import('../lib/handballSicht');
+    const ende = (iso: string) => new Date(nachlaufEnde(Date.parse(iso))).toISOString();
+    // Samstag, 28.11.2026, 20:30 Uhr (MEZ) → Dienstag, 0 Uhr.
+    expect(ende('2026-11-28T19:30:00Z')).toBe('2026-11-30T23:00:00.000Z');
+    // Sonntagabend ebenso.
+    expect(ende('2026-11-29T17:00:00Z')).toBe('2026-11-30T23:00:00.000Z');
+    // Montag, 21:30 Uhr: Der Montag endet zu früh, also 24 Stunden.
+    expect(ende('2026-11-30T20:30:00Z')).toBe('2026-12-01T20:30:00.000Z');
+    // Mittwoch → Montag der Folgewoche.
+    expect(ende('2026-12-02T20:00:00Z')).toBe('2026-12-07T23:00:00.000Z');
+    // Sommerzeit: Samstag, 12.09.2026 → Dienstag, 0 Uhr MESZ.
+    expect(ende('2026-09-12T17:00:00Z')).toBe('2026-09-14T22:00:00.000Z');
   });
 
   it('nennt im Live-Ticker den Werfer: eigene mit Namen aus dem Kader, Gegner mit Rückennummer', async () => {

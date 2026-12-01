@@ -39,7 +39,7 @@
 
 import { sitePhotos, siteOperator, siteFeedbackMail, clubName } from '../config';
 import { vereinsName, rosterFor, playerStats, playerMatchLog, readPalette, tendenzReferenz, opponentFormFor } from './handballTeam';
-import { seitenUebersicht, aktuellesSpiel, HANDBALL_GROUPS, type HandballGroup, type HandballTeamView, type HandballMatchView } from './handballSicht';
+import { seitenUebersicht, aktuellesSpiel, HANDBALL_GROUPS, NACHLAUF_FEST_MS, type HandballGroup, type HandballTeamView, type HandballMatchView } from './handballSicht';
 import { vervollstaendigePalette } from './handballTableImage';
 import { bildKader, bildVerlauf, bildSaison, textSaison, alsKlartext } from './handballBot';
 import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
@@ -232,9 +232,14 @@ function steckbriefHtml(team: HandballTeamView, gid: string, name: string, ausse
 
 function naechstesSpielHtml(team: HandballTeamView, now: Date, baseUrl: string): string {
   const m = team.next_match;
-  // Eine Stunde nach dem Abpfiff steht hier das Fazit — außer, das nächste Spiel läuft schon.
+  // Bis Montagabend steht hier das Fazit (`nachlaufEnde`) — außer, das nächste Spiel läuft schon
+  // oder ist heute: Dann zählt nach der ersten Stunde wieder die Ankündigung.
   const vorbei = team.matches.filter(x => x.nachlauf).sort((a, b) => b.starts_at.localeCompare(a.starts_at))[0];
-  if (vorbei?.nachlauf && !m?.is_live) return fazitHtml(team, vorbei, vorbei.nachlauf, m ?? null);
+  if (vorbei?.nachlauf && !m?.is_live) {
+    const frisch = now.getTime() - Date.parse(vorbei.nachlauf.fetched_at) <= NACHLAUF_FEST_MS;
+    const spieltag = !!m && tageBis(new Date(m.starts_at), now) <= 0;
+    if (frisch || !spieltag) return fazitHtml(team, vorbei, vorbei.nachlauf, m ?? null);
+  }
   if (!m) {
     return `<section class="card dark next s-next" id="naechstes"><h2>Nächstes Spiel</h2><p class="muted">Kein weiteres Spiel angesetzt.</p></section>`;
   }
