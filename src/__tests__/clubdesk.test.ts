@@ -161,6 +161,36 @@ describe('ClubDesk lesen', () => {
     expect(cd.istJugend('2. Herren', 'Wölfe U23')).toBe(false);
   });
 
+  it('nennt für die Einstellungsseite die Teamseiten und die Gruppen zur Auswahl', async () => {
+    delete process.env.CLUBDESK_URL; delete process.env.CLUBDESK_TEAMS;
+    cd.__resetClubdeskForTests();
+    expect(await cd.clubdeskSeiten()).toEqual([]);
+    process.env.CLUBDESK_URL = 'https://verein.clubdesk.com';
+    try {
+      // Keine Seite antwortet: ein Fehler, keine leere Liste.
+      netz.seiten.clear();
+      await expect(cd.clubdeskSeiten()).rejects.toThrow();
+      // Fehlt nur die Übersicht, bleibt der Kinderhandball.
+      netz.seiten.set('/spielbetrieb/kinderhandball', KINDERHANDBALL);
+      expect((await cd.clubdeskSeiten()).map(s => s.verweis)).toEqual(['kinderhandball:1000129', 'kinderhandball:1000130']);
+      cd.__resetClubdeskForTests();
+      netz.seiten.set('/spielbetrieb/teams-und-tabellen', UEBERSICHT);
+      expect(await cd.clubdeskSeiten()).toEqual([
+        { verweis: 'woelfe_1', name: 'Wölfe I', gruppe: 'Mannschaften' },
+        { verweis: 'woelfe_b', name: 'B-Jugend (2010/2011)', gruppe: 'Mannschaften' },
+        { verweis: 'kinderhandball:1000129', name: 'RTV D-Jugend 1 (2014/2015)', gruppe: 'Kinderhandball' },
+        { verweis: 'kinderhandball:1000130', name: 'RTV Minis', gruppe: 'Kinderhandball' },
+      ]);
+      // Zehn Minuten zwischengespeichert: Die Vereinsseite wird nicht je Aufruf gefragt.
+      netz.seiten.clear();
+      expect(await cd.clubdeskSeiten()).toHaveLength(4);
+    } finally {
+      netz.seiten.clear();
+      cd.__resetClubdeskForTests();
+      delete process.env.CLUBDESK_URL;
+    }
+  });
+
   it('holt ohne Konfiguration nichts', async () => {
     delete process.env.CLUBDESK_URL; delete process.env.CLUBDESK_TEAMS;
     expect((await cd.clubdeskHolen(new Map())).status).toBe('aus');

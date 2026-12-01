@@ -189,6 +189,66 @@ export function istJugend(...namen: Array<string | null | undefined>): boolean {
 }
 
 // ---------------------------------------------------------------------------
+// Auswahl für die Einstellungsseite
+// ---------------------------------------------------------------------------
+
+/** Eine Seite oder Gruppe der Vereinsseite, wie sie in `CLUBDESK_TEAMS` stehen kann. */
+export interface ClubdeskSeite {
+  /** Der Wert für `CLUBDESK_TEAMS`: `woelfe_1` oder `kinderhandball:1000129`. */
+  verweis: string;
+  name: string;
+  /** Unter welcher Überschrift die Auswahl sie zeigt. */
+  gruppe: string;
+}
+
+/** Seiten mit Gruppenkacheln, die auch ohne Eintrag in `CLUBDESK_TEAMS` gelesen werden. */
+const GRUPPENSEITEN = ['kinderhandball'];
+const SEITEN_FRIST_MS = 10 * 60 * 1000;
+let seitenCache: { basis: string; bis: number; seiten: ClubdeskSeite[] } | null = null;
+
+/**
+ * Was die Vereinsseite zur Auswahl hat: die Teamseiten der Übersicht und die
+ * Gruppen der Seiten mit Gruppenkacheln. Zehn Minuten zwischengespeichert;
+ * eine Seite, die nicht antwortet, fehlt in der Liste — scheitern alle, wirft
+ * der Abruf.
+ */
+export async function clubdeskSeiten(now = Date.now()): Promise<ClubdeskSeite[]> {
+  const basis = clubdeskUrl();
+  if (!basis) return [];
+  if (seitenCache && seitenCache.basis === basis && seitenCache.bis > now) return seitenCache.seiten;
+  const host = new URL(basis).hostname;
+  const nurHost = (u: URL) => u.hostname === host;
+  const gruppenseiten = new Set(GRUPPENSEITEN);
+  for (const slug of clubdeskTeams().values()) {
+    const [seite, gruppe] = slug.split(':');
+    if (gruppe) gruppenseiten.add(seite);
+  }
+  const seiten: ClubdeskSeite[] = [];
+  let gelesen = 0;
+  let fehler: unknown = null;
+  const lesen = async (pfad: string, uebernehmen: (html: string) => void) => {
+    try {
+      uebernehmen(await safeFetchHtml(`${basis}${pfad}`, { allowHost: nurHost }));
+      gelesen++;
+    } catch (err) {
+      fehler = err;
+    }
+  };
+  await lesen(TEAMS_PFAD, html => {
+    for (const g of parseUebersicht(html)) seiten.push({ verweis: g.slug, name: g.caption, gruppe: 'Mannschaften' });
+  });
+  for (const seite of gruppenseiten) {
+    await lesen(`${SPIELBETRIEB_PFAD}/${seite}`, html => {
+      const titel = seite.charAt(0).toUpperCase() + seite.slice(1);
+      for (const k of parseGruppenkacheln(html, seite)) seiten.push({ verweis: `${seite}:${k.groupId}`, name: k.name, gruppe: titel });
+    });
+  }
+  if (gelesen === 0) throw fehler instanceof Error ? fehler : new Error('Vereinsseite nicht abrufbar');
+  seitenCache = { basis, bis: now + SEITEN_FRIST_MS, seiten };
+  return seiten;
+}
+
+// ---------------------------------------------------------------------------
 // Abruf
 // ---------------------------------------------------------------------------
 
@@ -197,6 +257,7 @@ let letzterAbruf = 0;
 /** Nur für Tests. */
 export function __resetClubdeskForTests(): void {
   letzterAbruf = 0;
+  seitenCache = null;
 }
 
 /** Macht den nächsten Abruf fällig — nach einer geänderten Foto-Freigabe auf der Einstellungsseite. */

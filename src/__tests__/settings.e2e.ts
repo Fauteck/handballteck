@@ -137,6 +137,35 @@ describe('Einstellungsseite im Browser', () => {
     expect([...konfig.clubLogoTeams()]).toEqual(['96254']);
   });
 
+  it('bietet die ClubDesk-Seiten zur Auswahl, schlägt die passende vor und meldet eine Seite ohne Freigabe', async () => {
+    // Die Vereinsseite gibt es im Test nicht: Die Auswahl kommt aus dieser Antwort.
+    await page.route('**/settings/api/clubdesk', route => route.fulfill({ json: { seiten: [
+      { verweis: 'woelfe_b', name: 'B-Jugend (2010/2011)', gruppe: 'Mannschaften' },
+      { verweis: 'kinderhandball:1000129', name: 'RTV D-Jugend 1 (2014/2015)', gruppe: 'Kinderhandball' },
+      { verweis: 'kinderhandball:1000159', name: 'RTV D-Jugend 2 (2014/2015)', gruppe: 'Kinderhandball' },
+      { verweis: 'kinderhandball:1000130', name: 'RTV D-Jugend Mädchen 1 (2014/2015)', gruppe: 'Kinderhandball' },
+    ] } }));
+    await page.reload();
+    await page.waitForSelector('[role=tablist]');
+    await page.click('#tab_mannschaften');
+    const seite = page.locator('select[aria-label="ClubDesk-Seite, Mannschaft 1"]');
+    await seite.waitFor();
+    // Der gespeicherte Verweis ist gewählt; ohne Foto-Freigabe steht der Hinweis da.
+    expect(await seite.inputValue()).toBe('kinderhandball:1000129');
+    expect(await page.textContent('.mrow .minfo .warn')).toContain('kein Foto freigegeben');
+    await page.check('[aria-label="Mannschaftsbild öffentlich, Mannschaft 1"]');
+    expect(await page.locator('.mrow .minfo .warn').count()).toBe(0);
+    // Eine neue Mannschaft bekommt die eine passende, noch freie Seite vorgeschlagen.
+    await page.click('text=+ Mannschaft hinzufügen');
+    await page.fill('[aria-label="Team-ID, Mannschaft 2"]', '96381');
+    await page.fill('[aria-label="Name, Mannschaft 2"]', 'D-Jugend II (RTV)');
+    await seite.selectOption('woelfe_b');
+    await page.click('button.vorschlag');
+    expect(await page.locator('select[aria-label="ClubDesk-Seite, Mannschaft 2"]').inputValue()).toBe('kinderhandball:1000159');
+    await page.click('.leiste >> text=Verwerfen');
+    await page.unroute('**/settings/api/clubdesk');
+  });
+
   it('läuft ohne Skriptfehler (auch nicht durch die CSP)', () => {
     expect(skriptFehler).toEqual([]);
   });

@@ -471,7 +471,7 @@ export function vorabKaderHtml(spieler: HandballLiveSpieler[], namen: Map<string
 }
 
 /**
- * Das Fazit eine Stunde lang nach dem Abpfiff anstelle von „Nächstes Spiel“:
+ * Das Fazit nach dem Abpfiff bis Montagabend anstelle von „Nächstes Spiel“:
  * Endstand, Halbzeit, beste Werfer, das Spiel in Sätzen und der ganze
  * Ticker zum Aufklappen. Liest den letzten Stand des Live-Takts.
  */

@@ -10,7 +10,7 @@ import { inArray } from 'drizzle-orm';
 import { db, sqlite } from '../db';
 import { handball_team_match, handball_standings } from '../db/schema';
 import { teamLabelAusConfig, konfigurationsStand, teamGroups } from '../config';
-import type { HandballLiveState, HandballMatchEventItem, HandballStandingRow } from './handballNetClient';
+import { sourceTimeToUtc, type HandballLiveState, type HandballMatchEventItem, type HandballStandingRow } from './handballNetClient';
 import { ausTeamSicht, laeuftGerade, anzeigeName, torfolgeAusZeile, readTeamIds, NACHFASSEN_BIS_MS, gewerteteSpiele } from './handballTeam';
 
 // ---------------------------------------------------------------------------
@@ -33,13 +33,33 @@ function liveAusZeile(payload: string | null): HandballLiveView | null {
   }
 }
 
-/** Wie lange nach dem letzten Live-Abruf das Fazit statt „Nächstes Spiel“ steht. */
-export const NACHLAUF_MS = 60 * 60 * 1000;
+/** So lange steht das Fazit in jedem Fall — auch am Tag des nächsten Spiels. */
+export const NACHLAUF_FEST_MS = 60 * 60 * 1000;
+/** So lange steht es mindestens, wenn der Montag früher endet (Spiel am Montag). */
+const NACHLAUF_MIN_MS = 24 * 60 * 60 * 1000;
+
+const BERLIN_TAG = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Europe/Berlin' });
+const BERLIN_WOCHENTAG = new Intl.DateTimeFormat('en-US', { weekday: 'short', timeZone: 'Europe/Berlin' });
+const WOCHENTAGE = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+/**
+ * Bis wann das Fazit statt „Nächstes Spiel“ steht: bis zum Ende des nächsten
+ * Montags in deutscher Ortszeit, mindestens 24 Stunden (Wunsch des Vereins,
+ * 01.12.2026 — das Wochenende soll am Montag noch nachzulesen sein).
+ */
+export function nachlaufEnde(abpfiffMs: number): number {
+  const [y, m, t] = BERLIN_TAG.format(abpfiffMs).split('-').map(Number);
+  const wochentag = WOCHENTAGE.indexOf(BERLIN_WOCHENTAG.format(abpfiffMs));
+  // Tage bis zum Dienstag, 0 Uhr: Montag → 1, Sonntag → 2, Samstag → 3 … Dienstag → 7.
+  const tage = ((1 - wochentag + 7) % 7) || 7;
+  const dienstag = new Date(Date.UTC(y, m - 1, t + tage)).toISOString().slice(0, 10);
+  return Math.max(Date.parse(sourceTimeToUtc(`${dienstag}T00:00`)), abpfiffMs + NACHLAUF_MIN_MS);
+}
 
 function nachlaufAus(status: string, payload: string | null, now = Date.now()): HandballLiveView | null {
   if (status !== 'finished') return null;
   const live = liveAusZeile(payload);
-  if (!live || live.items.length === 0 || now - Date.parse(live.fetched_at) > NACHLAUF_MS) return null;
+  if (!live || live.items.length === 0 || now > nachlaufEnde(Date.parse(live.fetched_at))) return null;
   return live;
 }
 
@@ -55,7 +75,7 @@ export interface HandballMatchView {
   live: HandballLiveView | null;
   /** Die Aufstellung, die der Live-Vorlauf kurz vor dem Anwurf geholt hat; sonst null. */
   vorab_aufstellung?: HandballLiveState['aufstellung'];
-  /** Der letzte Live-Stand eines Spiels, das seit höchstens einer Stunde vorbei ist — für das Fazit. */
+  /** Der letzte Live-Stand eines Spiels, dessen Fazit noch steht (`nachlaufEnde`). */
   nachlauf?: HandballLiveView | null;
   round: number | null;
   competition_name: string;
