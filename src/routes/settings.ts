@@ -31,6 +31,7 @@ import { countSiteSubscribers } from '../lib/handballSitePush';
 import { getVapidPublicKey, sendPush, SETTING_PRIVATE_KEY } from '../lib/webPush';
 import { getSetting } from '../lib/settings';
 import { serviceLog } from '../lib/serviceLogger';
+import { clubdeskSeiten } from '../lib/clubdesk';
 import { sendeNichtGefunden } from '../lib/fehlerSeite';
 import { rateLimitSchluessel } from '../lib/rateLimitKey';
 
@@ -386,6 +387,18 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
     } catch (err) {
       serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[settings] Team-Auskunft gescheitert');
       return sendeNein(reply, 502, 'upstream', 'handball.net ist gerade nicht erreichbar.');
+    }
+  });
+
+  // Die Seiten und Gruppen der Vereinsseite — für die Auswahl „ClubDesk-Seite“ je Mannschaft.
+  fastify.get('/settings/api/clubdesk', limit(20), async (request, reply) => {
+    const s = await geschuetzt(request, reply);
+    if (!s) return reply;
+    try {
+      return reply.header('Cache-Control', 'no-store').send({ seiten: await clubdeskSeiten() });
+    } catch (err) {
+      serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[settings] ClubDesk-Auswahl gescheitert');
+      return sendeNein(reply, 502, 'upstream', 'Die Vereinsseite ist gerade nicht erreichbar.');
     }
   });
 

@@ -14,6 +14,11 @@
   // Die Mannschaftszeilen in Arbeit; null heißt: aus dem Stand (und den offenen Änderungen) lesen.
   var entwurf = null;
   var teamInfo = {};
+  /** Die Seiten der Vereinsseite für die Auswahl; null, solange sie nicht geladen sind. */
+  var clubdeskSeiten = null;
+  var clubdeskGefragt = false;
+  /** Zeichnet den Mannschafts-Editor neu, der gerade auf der Seite steht. */
+  var clubdeskDa = null;
   var protokollDaten = null;
   var protokollFilter = '';
   var fehlerZiele = {};
@@ -269,6 +274,31 @@
     if (gruppe) return gruppe[1].toLowerCase() + ':' + gruppe[2];
     return t;
   }
+  /**
+   * Woran sich eine Mannschaft und eine ClubDesk-Seite wiedererkennen: Verein
+   * (Kürzel in Großbuchstaben), Altersklasse, Mädchen, Nummer. „D-Jugend II (RTV)“
+   * und „RTV D-Jugend 2 (2014/2015)“ ergeben dasselbe; ohne Kürzel oder
+   * Altersklasse gibt es keinen Schlüssel und damit keinen Vorschlag.
+   */
+  function clubdeskMerkmale(name) {
+    var t = String(name || '').replace(/_/g, ' ').replace(/\(\d{4}\/\d{4}\)/g, ' ').replace(/\b\d{2}-\d{2}\b/g, ' ');
+    var klasse = /\b([A-F])-Jugend/i.exec(t);
+    var minis = /\bMinis?\b/i.test(t);
+    var verein = null;
+    (t.match(/[A-ZÄÖÜ]{3,5}/g) || []).forEach(function (w) { if (!verein && !/^[IVX]+$/.test(w)) verein = w; });
+    if (!verein || (!klasse && !minis)) return null;
+    var roemisch = /(?:^|[\s(])(IV|III|II|I)(?=$|[\s)])/.exec(t);
+    var ziffer = /(?:^|\s)([1-9])(?=$|\s)/.exec(t);
+    var nummer = ziffer ? Number(ziffer[1]) : roemisch ? ['I', 'II', 'III', 'IV'].indexOf(roemisch[1]) + 1 : 1;
+    return [verein, klasse ? klasse[1].toUpperCase() : 'MINIS', /mädchen|weiblich/i.test(t) ? 'w' : 'm', nummer].join('|');
+  }
+  /** Die eine Seite, die zum Namen passt und noch keiner Mannschaft gehört — sonst null. */
+  function clubdeskVorschlag(name, seiten, vergeben) {
+    var ziel = clubdeskMerkmale(name);
+    if (!ziel) return null;
+    var treffer = seiten.filter(function (s) { return !vergeben[s.verweis] && clubdeskMerkmale(s.name) === ziel; });
+    return treffer.length === 1 ? treffer[0] : null;
+  }
   function bereicheText(liste) {
     return liste.filter(function (m) { return m.id && m.bereich; }).map(function (m) { return m.id + '=' + m.bereich; }).join(',');
   }
@@ -394,7 +424,40 @@
         bereichWahl.value = m.bereich;
         var idFeld = el('input', { type: 'text', inputmode: 'numeric', autocomplete: 'off', placeholder: '96254', 'aria-label': 'Team-ID, Mannschaft ' + nr });
         var nameFeld = el('input', { type: 'text', autocomplete: 'off', placeholder: 'z. B. B-Jugend', 'aria-label': 'Name, Mannschaft ' + nr });
-        var slugFeld = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'woelfe_1 oder Adresse', 'aria-label': 'ClubDesk-Seite, Mannschaft ' + nr });
+        // Mit der Liste der Vereinsseite eine Auswahl, sonst das Textfeld (Verweis oder eingefügte Adresse).
+        var slugFeld;
+        if (clubdeskSeiten && clubdeskSeiten.length > 0) {
+          slugFeld = el('select', { 'aria-label': 'ClubDesk-Seite, Mannschaft ' + nr });
+          slugFeld.appendChild(el('option', { value: '', text: '– keine –' }));
+          var bekannt = false, gruppeEl = null, gruppeName = null;
+          clubdeskSeiten.forEach(function (s) {
+            if (s.gruppe !== gruppeName) { gruppeName = s.gruppe; gruppeEl = el('optgroup', { label: s.gruppe }); slugFeld.appendChild(gruppeEl); }
+            gruppeEl.appendChild(el('option', { value: s.verweis, text: s.name }));
+            if (s.verweis === m.slug) bekannt = true;
+          });
+          if (m.slug && !bekannt) slugFeld.appendChild(el('option', { value: m.slug, text: m.slug + ' (nicht auf der Vereinsseite)' }));
+        } else {
+          slugFeld = el('input', { type: 'text', autocomplete: 'off', spellcheck: 'false', placeholder: 'woelfe_1 oder Adresse', 'aria-label': 'ClubDesk-Seite, Mannschaft ' + nr });
+        }
+        var hinweis = el('span', { 'aria-live': 'polite' });
+        // Was an der Zuordnung auffällt: Seite ohne Freigabe, oder ein passender Vorschlag.
+        function hinweisZeigen() {
+          hinweis.textContent = '';
+          hinweis.className = '';
+          if (m.slug && !m.gruppe && !m.spieler) {
+            hinweis.className = 'warn';
+            hinweis.textContent = 'ClubDesk-Seite zugeordnet, aber kein Foto freigegeben: Öffentlich erscheint nichts.';
+            return;
+          }
+          if (m.slug || !m.id || !clubdeskSeiten) return;
+          var vergeben = {};
+          entwurf.forEach(function (x) { if (x.slug) vergeben[x.slug] = true; });
+          var v = clubdeskVorschlag(m.name || (teamInfo[m.id] && teamInfo[m.id].name) || '', clubdeskSeiten, vergeben);
+          if (!v) return;
+          hinweis.appendChild(el('button', { type: 'button', class: 'vorschlag', text: 'Vorschlag übernehmen: ' + v.name, 'aria-label': 'ClubDesk-Seite ' + v.name + ' übernehmen, Mannschaft ' + nr, onclick: function () {
+            m.slug = v.verweis; neuZeichnen(); aenderung();
+          } }));
+        }
         var gruppeFeld = el('input', { type: 'checkbox', 'aria-label': 'Mannschaftsbild öffentlich, Mannschaft ' + nr });
         var spielerFeld = el('input', { type: 'checkbox', 'aria-label': 'Spielerbilder öffentlich, Mannschaft ' + nr });
         var logoWahl = el('input', { type: 'checkbox', 'aria-label': 'Vereinslogo statt handball.net-Logo, Mannschaft ' + nr });
@@ -404,14 +467,20 @@
         bereichWahl.addEventListener('change', function () { m.bereich = bereichWahl.value; sortieren(); neuZeichnen(); aenderung(); });
         idFeld.addEventListener('input', function () { m.id = idFeld.value.trim(); aenderung(); teamInfoHolen(m, info); });
         nameFeld.addEventListener('input', function () { m.name = nameFeld.value.trim(); aenderung(); });
-        slugFeld.addEventListener('input', function () { m.slug = clubdeskVerweis(slugFeld.value); aenderung(); });
-        // Eine eingefügte Adresse steht nach dem Verlassen des Felds in der gespeicherten Form da.
-        slugFeld.addEventListener('change', function () { if (slugFeld.value !== m.slug) slugFeld.value = m.slug; });
+        hinweisZeigen();
+        if (slugFeld.tagName === 'SELECT') {
+          // Eine andere Seite ändert auch, was den übrigen Zeilen noch vorgeschlagen wird.
+          slugFeld.addEventListener('change', function () { m.slug = slugFeld.value; neuZeichnen(); aenderung(); });
+        } else {
+          slugFeld.addEventListener('input', function () { m.slug = clubdeskVerweis(slugFeld.value); aenderung(); hinweisZeigen(); });
+          // Eine eingefügte Adresse steht nach dem Verlassen des Felds in der gespeicherten Form da.
+          slugFeld.addEventListener('change', function () { if (slugFeld.value !== m.slug) slugFeld.value = m.slug; });
+        }
         logoWahl.addEventListener('change', function () { m.logo = logoWahl.checked; aenderung(); });
-        gruppeFeld.addEventListener('change', function () { m.gruppe = gruppeFeld.checked; aenderung(); });
+        gruppeFeld.addEventListener('change', function () { m.gruppe = gruppeFeld.checked; aenderung(); hinweisZeigen(); });
         spielerFeld.addEventListener('change', function () {
           if (spielerFeld.checked && !window.confirm('Porträts mit Namen werden öffentlich gezeigt — bei Jugendmannschaften Fotos von Kindern. Nur, wenn die Bildrechte mit Verein und Eltern geklärt sind. Wirklich einschalten?')) { spielerFeld.checked = false; return; }
-          m.spieler = spielerFeld.checked; aenderung();
+          m.spieler = spielerFeld.checked; aenderung(); hinweisZeigen();
         });
         // Verschoben wird nur innerhalb des Bereichs — mit den Knöpfen oder am Griff gezogen.
         function schieben(d) {
@@ -443,7 +512,7 @@
                 zeigeMeldung('Wieder da — noch nicht gespeichert.', false);
               } });
             } })),
-          el('div', { class: 'minfo' }, info, vorschauLink));
+          el('div', { class: 'minfo' }, info, hinweis, vorschauLink));
         griff.addEventListener('dragstart', function (ev) { gezogen = i; ev.dataTransfer.effectAllowed = 'move'; ev.dataTransfer.setData('text/plain', String(i)); if (ev.dataTransfer.setDragImage) ev.dataTransfer.setDragImage(zeile, 10, 10); });
         griff.addEventListener('dragend', function () { gezogen = -1; });
         zeile.addEventListener('dragover', function (ev) {
@@ -483,6 +552,17 @@
       nachMannschaften.forEach(function (fn) { fn(); });
     }
     neuZeichnen();
+    // Die Auswahl der Vereinsseite einmal je Seitenaufruf holen; ohne Antwort bleibt das Textfeld.
+    // Nicht mitten in eine Eingabe hinein neu zeichnen — die nächste Änderung der Zeilen zeigt die Auswahl ohnehin.
+    clubdeskDa = function () { if (behaelter.isConnected && !behaelter.contains(document.activeElement)) neuZeichnen(); };
+    if (!clubdeskGefragt) {
+      clubdeskGefragt = true;
+      api('GET', '/settings/api/clubdesk', undefined, true).then(function (r) {
+        if (r.status !== 200 || !r.body || !Array.isArray(r.body.seiten) || r.body.seiten.length === 0) return;
+        clubdeskSeiten = r.body.seiten;
+        if (clubdeskDa) clubdeskDa();
+      });
+    }
     ziel.value = mannschaftenText(entwurf);
     // Offene Änderungen der versteckten Felder an den Entwurf angleichen (z. B. nach einem Wiederherstellen).
     nebenfeld(clubdeskFeld, startClubdesk, clubdeskText(entwurf));

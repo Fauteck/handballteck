@@ -318,6 +318,17 @@ describe('Einstellungsseite', () => {
     expect((await fastify.inject({ method: 'GET', url: '/settings/api/team/96254' })).statusCode).toBe(401);
     const { cookie, csrf } = await anmelden();
     expect((await fastify.inject({ method: 'GET', url: '/settings/api/team/abc', headers: { cookie } })).statusCode).toBe(400);
+    // Die Auswahl der Vereinsseite: nur angemeldet, und ohne CLUBDESK_URL leer statt eines Abrufs.
+    expect((await fastify.inject({ method: 'GET', url: '/settings/api/clubdesk' })).statusCode).toBe(401);
+    const vorher = process.env.CLUBDESK_URL;
+    delete process.env.CLUBDESK_URL;
+    try {
+      const auswahl = await fastify.inject({ method: 'GET', url: '/settings/api/clubdesk', headers: { cookie } });
+      expect(auswahl.statusCode).toBe(200);
+      expect(auswahl.json()).toEqual({ seiten: [] });
+    } finally {
+      if (vorher !== undefined) process.env.CLUBDESK_URL = vorher;
+    }
     const push = await fastify.inject({ method: 'POST', url: '/settings/api/test/push', headers: { cookie, 'x-csrf-token': csrf }, payload: { endpoint: 'x'.repeat(2000), keys: { p256dh: 'a', auth: 'b' } } });
     expect(push.statusCode).toBe(400);
     // Kein bekannter Push-Dienst: wird nicht angefragt.
