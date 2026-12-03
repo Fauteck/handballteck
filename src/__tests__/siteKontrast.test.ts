@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { KONTRAST, siteCss } from '../lib/handballSiteAssets';
 import { DEFAULT_PALETTE } from '../lib/handballTableImage';
+import { clientDatei } from '../lib/clientDatei';
 
 /**
  * Kontrast der Microsite (WCAG 2.1 AA): Text mindestens 4,5:1, Linien und
@@ -133,5 +134,17 @@ describe('Tippflächen der Microsite', () => {
     // Nur eine Mobil-Schwelle, und keine Sperrung über .04em.
     expect([...new Set([...css.matchAll(/max-width:(\d+)px\)/g)].map(m => m[1]))]).toEqual(['640']);
     expect(css).not.toMatch(/letter-spacing:(\.0[5-9]|\.[1-9])em|letter-spacing:-/);
+  });
+});
+
+describe('Tippflächen der Einstellungsseite', () => {
+  const css = clientDatei('settings.css');
+
+  it('macht alle Knöpfe mindestens 44 px hoch', () => {
+    // Jede Regel, die Knöpfen eine Höhe gibt, nimmt mindestens 44 px (auch Farbwähler neben Knöpfen).
+    const regeln = [...css.matchAll(/([^{}]*button[^{}]*|[^{}]*\.btn[^{}]*|[^{}]*\.vorschlag[^{}]*|[^{}]*input\[type=color\][^{}]*)\{([^}]*)\}/g)];
+    const hoehen = regeln.flatMap(([, sel, body]) => [...body.matchAll(/(?:min-)?height:(\d+)px/g)].map(m => [sel.trim(), Number(m[1])] as const));
+    expect(hoehen.length).toBeGreaterThan(0);
+    expect(hoehen.filter(([, px]) => px < 44)).toEqual([]);
   });
 });
