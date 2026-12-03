@@ -123,6 +123,11 @@ keine Tokens.
 Radien nur aus `--r-sm` (8 px: Ergebnis-Chips, Kalendertage), `--r-md` (12 px: Knöpfe, Kacheln,
 Bilder), `--r-lg` (16 px: Karten, Kästen, Dialoge, Toast) und `--r-pill` (Chips, Filter, Badges)
 sowie `50%` für Logos und Punkte. Der Guard in `siteKontrast.test.ts` lässt keinen anderen Wert zu.
+
+**Bewusste Abweichung vom geteilten Standard:** Die übrigen Fauteck-Apps zeichnen Knöpfe mit 8 px
+(Android 8 dp). Handballteck bleibt bei **12 px** (`--r-md`) — die Microsite hat ein eigenes,
+sportliches Erscheinungsbild (Barlow, Karten 16 px, Knöpfe 12 px), das zum Verein passt und nicht
+zur App-Familie. Nicht auf 8 px „angleichen“.
 Der Kopf trägt als Ornament feine Diagonalstreifen und einen großen Kreisring rechts oben
 (`.hero::before`, `.hero::after`).
 
