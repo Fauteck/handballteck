@@ -12,3 +12,6 @@ coverage/
 
 # Vorher/Nachher-Bilder aus site.e2e.ts (SHOTS=…)
 shots/
+
+# Design-Vorschau (scripts/design-vorschau.ts), wird bei Bedarf erzeugt
+design-vorschau/

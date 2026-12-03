@@ -11,6 +11,7 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { unlinkSync } from 'fs';
 import { eq } from 'drizzle-orm';
+import { themeFor } from '../lib/handballTableImage';
 
 const DB_FILE = `/tmp/handball-bot-test-${process.pid}.db`;
 process.env.DATABASE_PATH = DB_FILE;
@@ -1358,7 +1359,8 @@ describe('Wertung, Saisonkarte, Zeitzone im Betriebsstand', () => {
     const team = (await import('../lib/handballSicht')).handballOverview().teams[0];
     const tabelle = bot.bildTabelle(team, team.standings[0]);
     expect(tabelle).toContain('#8b0000');
-    expect(tabelle).toContain('#ffd700');
+    // Der Akzent als Balken der eigenen Zeile, auf 3:1 gezogen (`themeFor`).
+    expect(tabelle).toContain(themeFor({ primary: '#8b0000', secondary: '#a52a2a', accent: '#ffd700' }).L.ownBar);
     expect(tabelle).not.toContain('#003e51');
     expect(bot.bildSaison(team)).toContain('#8b0000');
   });

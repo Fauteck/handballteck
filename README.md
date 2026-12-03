@@ -313,7 +313,7 @@ src/
                       settings.css, settings.js, settings-sw.js (linted; minified into dist/client by the build)
   __tests__/          vitest
 drizzle/              SQL migrations
-scripts/              build.js
+scripts/              build.js, design-vorschau.ts (design preview, see DESIGN.md)
 assets/fonts/         Barlow, Barlow Condensed (OFL) — TTF, for the images (sharp)
 assets/webfonts/      the same fonts as WOFF2 for the browser (`python -m fontTools.ttLib.woff2 compress`, lossless, no subsetting)
 ```

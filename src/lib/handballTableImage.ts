@@ -43,6 +43,7 @@ sharp.cache({ memory: 16, items: 20, files: 0 });
 sharp.concurrency(2);
 import { escapeXml, estimateTextWidth, truncateToWidth } from './textMeasure';
 import type { HandballStandingRow } from './handballNetClient';
+import { bisLesbar, kontrast, mischen, schriftAuf, schriftFuerVerlauf, SCHWARZ, WEISS } from './farbkontrast';
 
 const WIDTH = 800;
 const PAD = 24;
@@ -119,6 +120,8 @@ interface LightTheme {
 }
 interface DarkTheme {
   bg0: string; bg1: string; bg2: string; accent: string; text: string; soft: string; muted: string; gold: string;
+  /** Ende des Trikot-Verlaufs: der Akzent, so weit zu `bg2` gezogen, dass die Nummer lesbar bleibt. */
+  trikot: string;
 }
 /** Die beiden Themen eines Bildes — hell (Tabelle, Diagramme) und dunkel (Karten) — aus einer Palette. */
 export interface Theme { L: LightTheme; D: DarkTheme }
@@ -130,32 +133,57 @@ function aufhellen(hex: string, anteil: number): string {
   return `#${k.map(c => c.toString(16).padStart(2, '0')).join('')}`;
 }
 
+/** Zeilengründe der hellen Bilder: Weiß, Zebra, „nächster Gegner“. */
+const ZEILEN_HELL = ['#ffffff', '#f1f6f7', '#fdf3e1'];
+const MUTED_HELL = '#5b6b73';
+
+/**
+ * Die beiden Themen eines Bildes. Jede Farbe, die Schrift oder Linie trägt, ist so
+ * gezogen, dass sie auf ihrem Grund mindestens 4,5:1 (Schrift) bzw. 3:1 (Linie,
+ * Punkt) erreicht — auch bei hellen Vereinsfarben (`farbkontrast.ts`):
+ *
+ * - hell: Kopf der Tabelle und Titel aus `primary`/`secondary`, zu Schwarz gezogen
+ *   (weiße Kopfschrift); `accent` (Punkte, ▲, Untertitel) aus `accentDark`; die
+ *   eigene Zeile so hell, dass Text, Nebentext und ▲/▼ darauf lesbar bleiben;
+ *   der Balken der eigenen Zeile 3:1.
+ * - dunkel: Schrift Weiß oder dunkel je nach Grund, sonst Gründe abgedunkelt
+ *   (wie die Microsite); `soft`, `muted`, `accent`, `gold` zur Schrift gezogen.
+ */
 export function themeFor(roh?: Partial<HandballPalette> | null): Theme {
   const p = vervollstaendigePalette(roh);
   const standard = p.primary === DEFAULT_PALETTE.primary && p.accent === DEFAULT_PALETTE.accent;
+  const header = bisLesbar(p.primary, SCHWARZ, ['#ffffff']);
+  const headerEnd = bisLesbar(p.secondary, SCHWARZ, ['#ffffff']);
+  let own = standard ? '#e4fbfa' : aufhellen(p.accent, 0.86);
+  const schriftHell = [TEXT_COLOR, MUTED_HELL, COLOR_DOWN];
+  for (let t = 0.86; t <= 1 && !schriftHell.every(c => kontrast(c, own) >= 4.5); t += 0.02) own = aufhellen(p.accent, t);
+  const accentHell = bisLesbar(p.accentDark, SCHWARZ, [...ZEILEN_HELL, own]);
+  const ownBar = bisLesbar(p.accent, SCHWARZ, ['#ffffff', own], 3);
+  const { schrift, gruende: [bg0, bg1, bg2] } = schriftFuerVerlauf([grundton(p.primary), p.primary, p.secondary], 0.08);
+  const flaechen = [bg0, bg1, bg2].flatMap(g => [g, mischen(schrift, g, 0.08)]);
+  const weiss = schrift === WEISS;
   return {
     L: {
       text: TEXT_COLOR,
-      muted: '#5b6b73',
-      header: p.primary,
-      headerEnd: p.secondary,
+      muted: MUTED_HELL,
+      header,
+      headerEnd,
       headerText: '#ffffff',
       zebra: '#f1f6f7',
-      own: standard ? '#e4fbfa' : aufhellen(p.accent, 0.86),
-      ownBar: p.accent,
-      accent: p.accentDark,
+      own,
+      ownBar,
+      accent: accentHell,
       line: '#dbe5e8',
       background: '#ffffff',
     },
     D: {
-      bg0: grundton(p.primary),
-      bg1: p.primary,
-      bg2: p.secondary,
-      accent: p.accent,
-      text: '#ffffff',
-      soft: '#cfe6ea',
-      muted: '#7fa3ac',
-      gold: '#f2c94c',
+      bg0, bg1, bg2,
+      accent: bisLesbar(p.accent, schrift, flaechen),
+      text: schrift,
+      soft: bisLesbar(weiss ? '#cfe6ea' : mischen(schrift, bg1, 0.8), schrift, flaechen),
+      muted: bisLesbar(weiss ? '#7fa3ac' : mischen(schrift, bg1, 0.65), schrift, flaechen),
+      gold: bisLesbar('#f2c94c', schrift, flaechen, 3),
+      trikot: bisLesbar(p.accent, bg2, [schrift]),
     },
   };
 }
@@ -202,7 +230,7 @@ function defsLight(th: Theme): string {
 function defsDark(th: Theme): string {
   return `<defs>`
     + `<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${th.D.bg1}"/><stop offset="0.55" stop-color="${th.D.bg0}"/><stop offset="1" stop-color="${th.D.bg2}"/></linearGradient>`
-    + `<linearGradient id="trikot" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${th.D.bg2}"/><stop offset="1" stop-color="${th.D.accent}"/></linearGradient>`
+    + `<linearGradient id="trikot" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${th.D.bg2}"/><stop offset="1" stop-color="${th.D.trikot}"/></linearGradient>`
     + `<radialGradient id="glow" cx="0.5" cy="0.5" r="0.5"><stop offset="0" stop-color="${th.D.accent}" stop-opacity="0.55"/><stop offset="0.6" stop-color="${th.D.accent}" stop-opacity="0.12"/><stop offset="1" stop-color="${th.D.accent}" stop-opacity="0"/></radialGradient>`
     + `</defs>`;
 }
@@ -287,11 +315,13 @@ function trikot(th: Theme, x: number, y: number, s: number, nummer: string, fill
 }
 
 function marke(th: Theme, x: number, y: number, label: string, fill: string, textFill = th.D.bg0): string {
+  textFill = schriftAuf(fill, [textFill]);
   const w = 12 + label.length * 8;
   return `<rect x="${x}" y="${y - 12}" width="${w}" height="16" rx="4" fill="${fill}"/>` + text(x + w / 2, y, 11, label, { cond: true, weight: 700, fill: textFill, anchor: 'middle', ls: 1 });
 }
 
 function pille(cx: number, cy: number, label: string, fill: string, textFill: string, size = 18): string {
+  textFill = schriftAuf(fill, [textFill]);
   const w = Math.max(80, breite(label, size, true, true) + 40);
   return `<rect x="${cx - w / 2}" y="${cy - 15}" width="${w}" height="30" rx="15" fill="${fill}"/>`
     + text(cx, cy + 7, size, label, { cond: true, weight: 700, fill: textFill, anchor: 'middle', ls: 3 });
@@ -386,9 +416,10 @@ export interface StandingsImageInput {
   palette?: Partial<HandballPalette> | null;
 }
 
-const COLOR_DOWN = '#c0392b';
-const COLOR_NEXT = '#fdf3e1';
-const COLOR_NEXT_BAR = '#e8a33d';
+export const COLOR_DOWN = '#c0392b';
+export const COLOR_NEXT = '#fdf3e1';
+// Balken und Schrift „nächster Gegner“: abgedunkeltes Orange (vorher `#e8a33d`, 2,2:1 auf Weiß).
+export const COLOR_NEXT_BAR = '#a3620f';
 
 export function renderStandingsSvg(input: StandingsImageInput): string {
   const th = themeFor(input.palette);
@@ -738,7 +769,8 @@ function nameInSpalte(name: string, maxWidth: number): { size: number; lines: st
 
 /** Beide Mannschaften mit Logo, Namen und HEIM/GAST — für Endstand und nächstes Spiel gleich. */
 function beideSeiten(th: Theme, parts: string[], input: { homeName: string; awayName: string; ownIsHome: boolean; homeLogo?: string | null; awayLogo?: string | null; opponentColor?: string | null }): void {
-  const gegner = input.opponentColor ?? th.D.soft;
+  // Die Vereinsfarbe des Gegners als Ring ums Logo — 3:1 gegen den Grund, sonst zur Schrift gezogen.
+  const gegner = bisLesbar(input.opponentColor ?? th.D.soft, th.D.text, [th.D.bg0, th.D.bg1, th.D.bg2], 3);
   const seiten = [
     { x: CARD_SIDE_X, name: input.homeName, logo: input.homeLogo, own: input.ownIsHome, label: 'HEIM' },
     { x: WIDTH - CARD_SIDE_X, name: input.awayName, logo: input.awayLogo, own: !input.ownIsHome, label: 'GAST' },

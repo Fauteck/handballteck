@@ -488,7 +488,8 @@ function saisonHtml(team: HandballTeamView): string {
 }
 
 // Nicht `--p`: die Vereinsfarbe ist dunkel und verschwindet auf der dunklen Karte.
-const TOR_FARBEN = ['var(--ad)', '#e0891a', '#8a63d2', '#c9403a', '#1f9d55'];
+// Die Werte stehen als Tokens `--tf1`–`--tf4` in `FEST` (`handballSiteAssets.ts`).
+const TOR_FARBEN = ['var(--lk)', 'var(--tf1)', 'var(--tf2)', 'var(--tf3)', 'var(--tf4)'];
 
 /**
  * Die Tore der besten Torschützen über die Saison — je Spieler eine

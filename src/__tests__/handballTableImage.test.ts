@@ -2,6 +2,7 @@
  * Die Handball-Tabelle und der Kader als Bild (Wiki „Handball-Verfolgung (handball.net)“ §5).
  */
 
+import { bisLesbar } from '../lib/farbkontrast';
 import { describe, it, expect } from 'vitest';
 import sharp from 'sharp';
 import {
@@ -38,7 +39,8 @@ describe('Tabelle als Bild', () => {
     // Sortiert nach Platz: die Wölfe stehen vor Siebengebirge.
     expect(svg.indexOf('Wölfe')).toBeLessThan(svg.indexOf('Siebengebirge'));
     // Eigene Zeile: Türkis-Balken im Vereins-CD.
-    expect(svg).toContain('fill="#0bdbd6"');
+    // Balken der eigenen Zeile: der Akzent, so weit abgedunkelt, dass er 3:1 hält (`themeFor`).
+    expect(svg).toContain(`fill="${themeFor(null).L.ownBar}"`);
     // Der lange Name ist gekürzt — und die Kürzung passt in die Spalte.
     const m = /HSG Siebengebirge[^<]*…/.exec(svg);
     expect(m).not.toBeNull();
@@ -152,10 +154,11 @@ describe('Endstand als Karte', () => {
     expect(svg).not.toContain('>TORE</text>');
     // Der lange Gastname steht in zwei Zeilen, ohne Kürzung — die eigene Seite in Türkis.
     expect(svg).toContain('>HSG</text>');
-    expect(svg).toMatch(/fill="#0bdbd6" text-anchor="middle" letter-spacing="1">SIEBENGEBIRGE-THOMASBERG II</);
+    expect(svg).toContain(`fill="${themeFor(null).D.accent}" text-anchor="middle" letter-spacing="1">SIEBENGEBIRGE-THOMASBERG II<`);
     expect(svg).not.toContain('THOM…');
     // Der Gegner in seiner Farbe: Ring ums Logo und die schräge Fläche.
-    expect(svg).toContain('stroke="#e82838"');
+    // Der Ring in der Farbe des Gegners, auf 3:1 gegen den Kartengrund gezogen.
+    expect(svg).toContain(`stroke="${bisLesbar('#e82838', '#ffffff', ['#001f2b', '#003e51', '#015069'], 3)}"`);
     expect(svg).toContain('fill="#e82838" opacity="0.18"');
     // Halle, Spieler des Spiels, Serie, Tabellenstand, Bot.
     expect(svg).toContain('Peter-Weber-Halle Kuchenheim');
@@ -353,7 +356,9 @@ describe('Vereinsfarben aus der Konfiguration', () => {
       expect(svg, art).toContain('#8b0000');
       expect(svg, art).not.toContain('#003e51');
     }
-    for (const svg of [tabelle, karte, kader, spiel, verlauf]) expect(svg).toContain('#ffd700');
+    // Der Akzent kommt so, wie `themeFor` ihn für Schrift und Balken lesbar zieht.
+    const akzente = [themeFor(rot).L.ownBar, themeFor(rot).L.accent, themeFor(rot).D.accent];
+    for (const svg of [tabelle, karte, kader, spiel, verlauf]) expect(akzente.some(a => svg.includes(a))).toBe(true);
     // Ohne Palette bleibt alles wie bisher.
     expect(renderStandingsSvg({ competitionName: 'Liga', ownTeamId: 'a', rows: [zeile(1, 'a', 'A', 6)] })).toContain('#003e51');
   });
@@ -390,6 +395,6 @@ describe('Saisonabschluss als Karte', () => {
     expect(svg).not.toContain('MEISTER');
     expect(svg).not.toContain('Torschützenkönig');
     expect(svg).not.toContain('TABELLENPLATZ');
-    expect(svg).toContain('#ff8800');
+    expect(svg).toContain(themeFor({ accent: '#ff8800' }).D.accent);
   });
 });
