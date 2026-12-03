@@ -103,6 +103,11 @@ function paareFuer(p: FullPalette): Paar[] {
       [`${schema}: Niederlage-Punkt auf Karte (Grafik)`, f('var(--loss)'), card, 3],
       [`${schema}: Sieg-Text in der eigenen Tabellenzeile`, f('var(--wint)'), mischen(f('var(--a-ton)'), card, schema === 'hell' ? 0.14 : 0.16), 4.5],
       [`${schema}: Niederlage-Text in der eigenen Tabellenzeile`, f('var(--losst)'), mischen(f('var(--a-ton)'), card, schema === 'hell' ? 0.14 : 0.16), 4.5],
+      // Fokusring (3 px mit 2 px Abstand): gegen Karte und Seitengrund.
+      [`${schema}: Fokusring auf Karte (Grafik)`, f('var(--fokus)'), card, 3],
+      [`${schema}: Fokusring auf Seitengrund (Grafik)`, f('var(--fokus)'), bg, 3],
+      // Fokus der Tabellenzeile (`tr[data-sb]`, innen): `--hd` auf Karte und eigener Zeile.
+      [`${schema}: Fokus der Tabellenzeile (Grafik)`, f('var(--hd)'), mischen(f('var(--a-ton)'), card, schema === 'hell' ? 0.14 : 0.16), 3],
       [`${schema}: Sprunglink auf Karte`, f('var(--text)'), card, 4.5],
       // Gedrückte Chips (`.filter`, `.sortieren`, `.sprung`): Schrift `--on-dark` auf `--p`.
       [`${schema}: gedrückter Chip`, f('var(--on-dark)'), f('var(--p)'), 4.5],
@@ -143,6 +148,7 @@ function paareFuer(p: FullPalette): Paar[] {
         // Auf Glas 2 steht Akzent-Schrift nur groß (Initialen im Kopf): 3:1.
         [`Akzent als Schrift auf ${name}${glas}`, f('var(--ag)'), flaeche, glas === ' mit Glas 2' ? 3 : 4.5],
         [`Ring auf ${name}${glas} (Grafik)`, an, flaeche, 3],
+        [`Fokusring auf ${name}${glas} (Grafik)`, f('var(--fokus-g)'), flaeche, 3],
       );
     }
   }
@@ -230,6 +236,13 @@ describe('Kontrast der Microsite — Regeln', () => {
 
   it('nimmt den Akzent als Schrift nur über --ag und Schrift auf dem Akzent nur über --on-a', () => {
     expect(clientDatei('site.css')).not.toMatch(/(?<![-\w])color:var\(--(a|g)\)/);
+  });
+
+  it('nimmt für den Fokusring --fokus, auf dem Verlauf --fokus-g', () => {
+    expect(regel(':focus-visible')).toContain('outline:3px solid var(--fokus)');
+    expect(css).toContain('.hero,.card.dark,dialog.popup,.mini,.kasten .liste{--fokus:var(--fokus-g)}');
+    expect(regel('tr[data-sb]:focus-visible')).toContain('outline:2px solid var(--hd)');
+    expect(clientDatei('site.css')).not.toMatch(/outline:[^;}]*var\(--(a|p)\)/);
   });
 
   it('blendet keine Schrift über opacity aus', () => {

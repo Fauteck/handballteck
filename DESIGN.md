@@ -65,6 +65,7 @@ Farben wie Signalrot/Orange), werden `--g`, `--p` und `--s` abgedunkelt, bis Wei
 | `--ag`, `--on-a` | Akzent als Schrift auf dem Verlauf; Schrift auf Akzent-Flächen |
 | `--a-ton` | Akzent für die Tönung der eigenen Tabellenzeile und des nächsten Spiels, so weit zur Karte gezogen, dass Text darauf lesbar bleibt |
 | `--weiss` | Weiß auf festen Farben (Kanalknöpfe, Bänder, Live-Badge), unabhängig von `--on-dark` |
+| `--fokus`, `--fokus-g` | Fokusring (`:focus-visible`): `--a`, gezogen auf 3:1 gegen Karte und Seitengrund je Schema; auf dem Verlauf (`.hero`, `.card.dark`, `dialog.popup`, `.mini`, Bereichsliste) setzt das Stylesheet `--fokus` auf `--fokus-g` |
 | `--glass-1`, `--glass-2`, `--glass-line` | Halbtransparente Flächen und Ränder auf dunklem Grund (Kacheln, Kästen, Geisterknöpfe) |
 | `--skeleton` | Platzhalter der Spielbilder, solange sie laden |
 
@@ -219,6 +220,9 @@ Eine Mobil-Schwelle, eine Spalten-Schwelle — beide am Fenster gemessen.
 - **Don't** dämpfe Schrift mit `opacity` (auch nicht im Puls): Halbtransparente Schrift verliert
   auf hellen Stellen des Verlaufs den Kontrast. Gedämpft wird über `--on-dark-2`.
 - **Don't** nimm `--a` oder `--g` als Schriftfarbe — `--ag` auf dem Verlauf, `--on-a` auf dem Akzent.
+- **Don't** nimm `--a` oder `--p` für einen Fokusring — `--fokus` (Zeilen innen: `--hd`). Die Rechnerei
+  (`kontrast`, `bisLesbar`, `schriftFuerVerlauf`) liegt in `src/lib/farbkontrast.ts`; die Bilder
+  (`themeFor()` in `handballTableImage.ts`) nutzen sie genauso, `bildKontrast.test.ts` prüft sie.
 
 ### Typography
 

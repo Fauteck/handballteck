@@ -254,7 +254,8 @@ table.heim tr.neu td{border-top:0}
 .skip{position:absolute;left:-999px;top:8px;z-index:10;padding:8px 14px;border-radius:var(--r-sm);background:var(--card);color:var(--text)}
 .skip:focus{left:8px}
 .offline{padding:8px 16px;text-align:center;background:var(--band-offline);color:var(--weiss);font-size:var(--fs-sm)}
-:focus-visible{outline:3px solid var(--a);outline-offset:2px}
+:focus-visible{outline:3px solid var(--fokus);outline-offset:2px}
+.hero,.card.dark,dialog.popup,.mini,.kasten .liste{--fokus:var(--fokus-g)}
 .filter{display:flex;flex-wrap:wrap;gap:var(--space-15);margin:0 0 10px}
 .filter button{font:inherit;font-size:var(--fs-base);min-height:44px;padding:8px 16px;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);color:var(--text);cursor:pointer}
 .filter button[aria-pressed=true]{background:var(--p);border-color:var(--p);color:var(--on-dark)}
@@ -290,7 +291,7 @@ table.heim tr.neu td{border-top:0}
 tr[data-sb]{cursor:pointer}
 tr[data-sb] td{padding-top:10px;padding-bottom:10px}
 tr[data-sb]:hover td{background:color-mix(in srgb,var(--p) 6%,transparent)}
-tr[data-sb]:focus-visible{outline:2px solid var(--p);outline-offset:-2px}
+tr[data-sb]:focus-visible{outline:2px solid var(--hd);outline-offset:-2px}
 dialog.steckbrief .gegner{margin-top:0}
 .klappe{margin-left:auto;font:inherit;font-family:'Barlow',sans-serif;font-size:var(--fs-sm);font-weight:500;text-transform:none;letter-spacing:0;min-height:44px;padding:6px 14px;border-radius:var(--r-pill);border:1px solid var(--line);background:var(--card);color:var(--text);cursor:pointer}
 .card.dark .klappe{background:var(--glass-1);border-color:var(--glass-line);color:var(--on-dark)}
