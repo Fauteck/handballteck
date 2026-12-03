@@ -735,7 +735,7 @@ describe('Handball-Microsite', () => {
     const css = (await get(`/${TEAM}/site.css`)).body;
     expect(css).toContain(':root[data-theme=dark]{--bg:#0c1a1f');
     expect(css).toContain('@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0c1a1f');
-    expect(css).toContain(':root[data-theme=dark] tr.own td{background:color-mix(in srgb,var(--a) 16%,var(--card))}');
+    expect(css).toContain(':root[data-theme=dark] tr.own td{background:color-mix(in srgb,var(--a-ton) 16%,var(--card))}');
     expect((await get(`/${TEAM}/app.js`)).body).toContain("themeWahl === 'auto' ? 'light'");
   });
 

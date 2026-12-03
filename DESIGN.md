@@ -7,7 +7,7 @@ ein Token hat und **welcher Baustein** wofür da ist. Die **Werte** stehen nur i
 | Was | Wo |
 |---|---|
 | Tokens (Farben, Abstände, Schriftstufen, Radien), helles Schema | `src/lib/handballSiteAssets.ts` → `siteCss()` (Wurzelblock `:root{…}`) |
-| Dunkles Schema und Kontrast-Tokens | `src/lib/handballSiteAssets.ts` → `DUNKEL`, `KONTRAST` |
+| Dunkles Schema und Kontrast-Tokens | `src/lib/handballSiteAssets.ts` → `DUNKEL`, `KONTRAST`, `vereinsTokens()` |
 | Vereinsfarben (Standard: Wölfe) | `src/lib/handballTableImage.ts` → `DEFAULT_PALETTE`, `vervollstaendigePalette()`; überschreibbar mit `PRIMARY_COLOR` / `SECONDARY_COLOR` / `ACCENT_COLOR` |
 | Regeln der Bausteine | `src/client/site.css` |
 | Markup der Bausteine | `src/lib/handballSite.ts`, `handballSiteBasis.ts`, `handballSiteLive.ts`, `handballSitePages.ts` |
@@ -42,12 +42,15 @@ Die Farben kommen in drei Schichten.
 |---|---|
 | `--p` (primary) | Grundton des Kopfes und der dunklen Karte, aktive Chips (`.sprung a[aria-current]`, `.filter`/`.sortieren` gedrückt), Rand von „heute“ im Kalender |
 | `--s` (secondary) | Endpunkt des Verlaufs im Kopf und in `.card.dark` |
-| `--a` (accent) | Akzent auf dunklem Grund: `.kicker`, Kennzahl `.stat b.a`, Überschriften in `.card.dark`, `.badge`, `.btn.primary`, Fokusring, Markierung der eigenen Tabellenzeile |
+| `--a` (accent) | Akzent als Fläche und Linie: `.badge`, `.btn.primary`, Fokusring, Rand der Bereichskästen, Markierung der eigenen Tabellenzeile. Als **Schrift** auf dem Verlauf nimmt man `--ag` (`.kicker`, `.stat b.a`, Überschriften in `.card.dark`), als Schrift **auf** dem Akzent `--on-a` |
 | `--ad` (accentDark) | Akzent, der auf Weiß lesbar sein muss — Grundlage für `--lk` |
 | `--g` (Grund) | Sehr dunkle Fassung von `--p`: Anfang des Verlaufs, Grund von `dialog.popup`, `.mini`, `.toast`, Liste der Bereichskästen |
 
-`--g` rechnet `siteCss()` selbst (Wölfe: fester Wert, sonst `--p` unverändert); die Bilder
-nehmen dafür `grundton()` aus `handballTableImage.ts`.
+`--g` rechnet `siteCss()` selbst (Wölfe: fester Wert, sonst `--p`); die Bilder nehmen dafür
+`grundton()` aus `handballTableImage.ts`. `vereinsTokens()` prüft den Verlauf `--g`/`--p`/`--s`:
+Hält Weiß dort (auch auf Glas) 4,5:1, bleibt `--on-dark` Weiß; bei hellen Vereinsfarben wird es
+dunkel (`#10262c`), und Glas, Ringe und `--on-dark-2` folgen. Hält keins von beiden (mittlere
+Farben wie Signalrot/Orange), werden `--g`, `--p` und `--s` abgedunkelt, bis Weiß hält.
 
 ### Flächen, Text, Ergebnis
 
@@ -58,7 +61,10 @@ nehmen dafür `grundton()` aus `handballTableImage.ts`.
 | `--text`, `--muted` | Text und Nebentext |
 | `--line` | Ränder und Trennlinien |
 | `--win`, `--loss`, `--draw` | Sieg, Niederlage, Unentschieden als **Fläche** (Formpunkte, getönte Chips, Live-Badge) |
-| `--on-dark`, `--on-dark-2` | Text auf Kopf, dunkler Karte, Dialog |
+| `--on-dark`, `--on-dark-2` | Text auf Kopf, dunkler Karte, Dialog; je nach Vereinsfarben Weiß oder dunkel. `--on-dark-2` ist deckend (gedämpfte Schrift, nie `opacity`) |
+| `--ag`, `--on-a` | Akzent als Schrift auf dem Verlauf; Schrift auf Akzent-Flächen |
+| `--a-ton` | Akzent für die Tönung der eigenen Tabellenzeile und des nächsten Spiels, so weit zur Karte gezogen, dass Text darauf lesbar bleibt |
+| `--weiss` | Weiß auf festen Farben (Kanalknöpfe, Bänder, Live-Badge), unabhängig von `--on-dark` |
 | `--glass-1`, `--glass-2`, `--glass-line` | Halbtransparente Flächen und Ränder auf dunklem Grund (Kacheln, Kästen, Geisterknöpfe) |
 | `--skeleton` | Platzhalter der Spielbilder, solange sie laden |
 
@@ -66,9 +72,11 @@ nehmen dafür `grundton()` aus `handballTableImage.ts`.
 
 `--lk` (Links), `--hd` (Überschriften auf hellem Grund), `--btn` (Text des einfachen Knopfs `.btn`),
 `--wint` / `--losst` (Sieg und Niederlage als **Text**). Sie sind je Schema so gewählt, dass Text 4,5:1 erreicht — die Rohfarben `--ad`,
-`--win`, `--loss` und `--p` tun das nicht überall. `siteKontrast.test.ts` rechnet das mit den
-Werten nach, die `siteCss()` ausgibt, für die Wölfe-Farben und zwei fremde Paletten (Rot/Gold,
-Weinrot/Gelb); jede denkbare Vereinsfarbe deckt das nicht ab.
+`--win`, `--loss` und `--p` tun das nicht überall. `--lk`, `--hd` und `--btn` rechnet
+`vereinsTokens()` aus den Vereinsfarben (nötigenfalls zu Schwarz bzw. im Dunklen zu Weiß gezogen),
+`--wint`/`--losst` stehen fest in `KONTRAST`. `siteKontrast.test.ts` rechnet das mit den Werten
+nach, die `siteCss()` ausgibt: Wölfe, Rot/Gold, Weinrot/Gelb, eine helle (Gold/Rot) und eine
+mittlere Palette (Signalrot/Orange).
 
 ### Dunkles Schema
 
@@ -86,7 +94,7 @@ in `localStorage`, Vorgabe der Vereinsseite per `?farbe=dunkel|hell`), danach vo
 Was nicht aus den Vereinsfarben kommt, steht in `FEST` (`handballSiteAssets.ts`) und als Token im
 Wurzelblock: `--tg`/`--rss` (Kanalknöpfe, weißes Icon ≥ 3:1, gegenüber den Markenfarben
 abgedunkelt), `--tf1`–`--tf4` (Linien und Legende im Torverlauf, ≥ 3:1 auf heller und dunkler
-Karte; `.tf0` ist `--ad`), `--karte-gelb`/`--karte-rot` (Strafkarten im Ticker),
+Karte; `.tf0` ist `--lk`), `--karte-gelb`/`--karte-rot` (Strafkarten im Ticker),
 `--band-offline`/`--band-vorschau` (weiße Schrift ≥ 4,5:1). Einziger Hex-Wert in `site.css` ist
 der Glanz der Lade-Animation. Sie sind Einzelfälle, keine Rollen.
 
@@ -207,9 +215,10 @@ Eine Mobil-Schwelle, eine Spalten-Schwelle — beide am Fenster gemessen.
   `--wint`/`--losst`; Weiß auf Fläche nur auf `--loss` (Live-Badge, 4,9:1).
 - **Do** setz Punkte und kleine Marken auf dem dunklen Verlauf (Formpunkte, Live- und
   Unterzahl-Punkt, Strafkarten) in einen Ring aus `--on-dark`: `--win`, `--loss` und `--draw`
-  erreichen auf `--p`/`--s` keine 3:1, der Ring tut es mit jeder dunklen Vereinsfarbe.
-- **Don't** blende Schrift für einen Effekt aus (`opacity` im Puls): Der Kontrast zählt in jedem
-  Bild der Animation.
+  erreichen auf `--p`/`--s` keine 3:1, der Ring tut es mit jeder Vereinsfarbe.
+- **Don't** dämpfe Schrift mit `opacity` (auch nicht im Puls): Halbtransparente Schrift verliert
+  auf hellen Stellen des Verlaufs den Kontrast. Gedämpft wird über `--on-dark-2`.
+- **Don't** nimm `--a` oder `--g` als Schriftfarbe — `--ag` auf dem Verlauf, `--on-a` auf dem Akzent.
 
 ### Typography
 

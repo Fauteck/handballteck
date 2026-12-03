@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { FEST, KONTRAST, siteCss } from '../lib/handballSiteAssets';
+import { FEST, KONTRAST, siteCss, vereinsTokens } from '../lib/handballSiteAssets';
 import { DEFAULT_PALETTE, vervollstaendigePalette, type FullPalette } from '../lib/handballTableImage';
 import { clientDatei } from '../lib/clientDatei';
 
@@ -50,10 +50,21 @@ function aufloeser(tokens: Record<string, string>) {
   return aufloesen;
 }
 
+/** `rgba(r,g,b,a)` (Glas) über einen Grund legen. */
+function glasUeber(ausdruck: string, grund: Rgb): Rgb {
+  const m = /^rgba\((\d+),(\d+),(\d+),([\d.]+)\)$/.exec(ausdruck.trim());
+  if (!m) throw new Error(`kein Glas: ${ausdruck}`);
+  return mischen([Number(m[1]), Number(m[2]), Number(m[3])], grund, Number(m[4]));
+}
+
 const PALETTEN: Array<[string, FullPalette]> = [
   ['Wölfe', { ...DEFAULT_PALETTE }],
   ['Rot/Gold', vervollstaendigePalette({ primary: '#8B0000', secondary: '#a52a2a', accent: '#FFD700' })],
   ['Weinrot/Gelb', vervollstaendigePalette({ primary: '#7a1f2b', secondary: '#a8323e', accent: '#f2c200' })],
+  // Helle Vereinsfarben: Schrift auf dem Verlauf wird dunkel.
+  ['Gold/Rot (hell)', vervollstaendigePalette({ primary: '#ffd700', secondary: '#ffe680', accent: '#c8102e' })],
+  // Mittlere Vereinsfarben: weder Weiß noch Dunkel hält, die Gründe werden abgedunkelt.
+  ['Signalrot/Orange (mittel)', vervollstaendigePalette({ primary: '#e30613', secondary: '#ff6a00', accent: '#ffffff' })],
 ];
 
 type Paar = [string, Rgb, Rgb, number];
@@ -66,69 +77,74 @@ function paareFuer(p: FullPalette): Paar[] {
   const paare: Paar[] = [];
   for (const [schema, tok] of [['hell', tokHell], ['dunkel', tokDunkel]] as const) {
     const f = aufloeser(tok);
-    const K = schema === 'hell' ? KONTRAST.hell : KONTRAST.dunkel;
     const card = f('var(--card)');
     const bg = f('var(--bg)');
     // Getönte Flächen wie im Stylesheet: hell 16 %/14 %, dunkel 24 %/22 % (`DUNKEL`).
     const siegFlaeche = mischen(f('var(--win)'), card, schema === 'hell' ? 0.16 : 0.24);
     const niederlageFlaeche = mischen(f('var(--loss)'), card, schema === 'hell' ? 0.14 : 0.22);
     paare.push(
-      [`${schema}: Link auf Karte`, f(K.lk), card, 4.5],
-      [`${schema}: Link auf Seitengrund`, f(K.lk), bg, 4.5],
-      [`${schema}: Überschrift auf Karte`, f(K.hd), card, 4.5],
-      [`${schema}: Knopftext auf Karte`, f(K.btn), card, 4.5],
+      [`${schema}: Link auf Karte`, f('var(--lk)'), card, 4.5],
+      [`${schema}: Link auf Seitengrund`, f('var(--lk)'), bg, 4.5],
+      [`${schema}: Überschrift auf Karte`, f('var(--hd)'), card, 4.5],
+      [`${schema}: Überschrift auf Seitengrund`, f('var(--hd)'), bg, 4.5],
+      [`${schema}: Knopftext auf Karte`, f('var(--btn)'), card, 4.5],
       [`${schema}: gedämpfter Text auf Karte`, f('var(--muted)'), card, 4.5],
       [`${schema}: gedämpfter Text auf Seitengrund`, f('var(--muted)'), bg, 4.5],
       // Sieg und Niederlage als Text (`--wint`/`--losst`): auf der Karte (▲/▼, `.erg`) und auf der getönten Fläche (`.plan .e`, `.kal .chip`).
-      [`${schema}: Sieg-Text auf Karte`, f(K.wint), card, 4.5],
-      [`${schema}: Niederlage-Text auf Karte`, f(K.losst), card, 4.5],
-      [`${schema}: Sieg-Text auf Siegfläche`, f(K.wint), siegFlaeche, 4.5],
-      [`${schema}: Niederlage-Text auf Niederlagefläche`, f(K.losst), niederlageFlaeche, 4.5],
-      // Sieg und Niederlage als Fläche mit Schrift: das Live-Badge.
-      [`${schema}: Live-Badge Weiß auf --loss`, f('var(--on-dark)'), f('var(--loss)'), 4.5],
+      [`${schema}: Sieg-Text auf Karte`, f('var(--wint)'), card, 4.5],
+      [`${schema}: Niederlage-Text auf Karte`, f('var(--losst)'), card, 4.5],
+      [`${schema}: Sieg-Text auf Siegfläche`, f('var(--wint)'), siegFlaeche, 4.5],
+      [`${schema}: Niederlage-Text auf Niederlagefläche`, f('var(--losst)'), niederlageFlaeche, 4.5],
+      // Text in der eigenen Tabellenzeile und im nächsten Spiel (Akzent-Tönung).
+      [`${schema}: Text in der eigenen Tabellenzeile`, f('var(--text)'), mischen(f('var(--a-ton)'), card, schema === 'hell' ? 0.14 : 0.16), 4.5],
+      [`${schema}: gedämpfter Text in der eigenen Tabellenzeile`, f('var(--muted)'), mischen(f('var(--a-ton)'), card, schema === 'hell' ? 0.14 : 0.16), 4.5],
       // Punkte ohne Text auf der Karte (`.livehinweis .punkt` in `.card.live-leer`).
       [`${schema}: Sieg-Punkt auf Karte (Grafik)`, f('var(--win)'), card, 3],
       [`${schema}: Niederlage-Punkt auf Karte (Grafik)`, f('var(--loss)'), card, 3],
+      [`${schema}: Sieg-Text in der eigenen Tabellenzeile`, f('var(--wint)'), mischen(f('var(--a-ton)'), card, schema === 'hell' ? 0.14 : 0.16), 4.5],
+      [`${schema}: Niederlage-Text in der eigenen Tabellenzeile`, f('var(--losst)'), mischen(f('var(--a-ton)'), card, schema === 'hell' ? 0.14 : 0.16), 4.5],
       [`${schema}: Sprunglink auf Karte`, f('var(--text)'), card, 4.5],
+      // Gedrückte Chips (`.filter`, `.sortieren`, `.sprung`): Schrift `--on-dark` auf `--p`.
+      [`${schema}: gedrückter Chip`, f('var(--on-dark)'), f('var(--p)'), 4.5],
       // Torverlauf: Linien und Legendenpunkte auf der Karte.
       ...(['tf0', 'tf1', 'tf2', 'tf3', 'tf4'] as const).map((n, i): Paar =>
-        [`${schema}: Torverlauf ${n} auf Karte (Grafik)`, f(i === 0 ? 'var(--ad)' : `var(--${n})`), card, 3]),
+        [`${schema}: Torverlauf ${n} auf Karte (Grafik)`, f(i === 0 ? 'var(--lk)' : `var(--${n})`), card, 3]),
     );
-    if (schema === 'dunkel') {
-      paare.push(
-        ['dunkel: gedämpfter Text in der eigenen Tabellenzeile', f('var(--muted)'), mischen(f('var(--a)'), card, 0.16), 4.5],
-        ['dunkel: Verlaufslinie auf Karte (Grafik)', f(K.hd), card, 3],
-      );
-    }
   }
-  // Gleich in beiden Schemata: Vereinsfarben, Kanalknöpfe, Bänder.
+  // Gleich in beiden Schemata: der Verlauf (Kopf, `.card.dark`, Dialog, Minileiste), feste Farben.
   const f = aufloeser(tokHell);
-  const weiss = f('var(--on-dark)');
+  const an = f('var(--on-dark)');
+  const weiss = f('var(--weiss)');
   paare.push(
-    ['Hauptknopf: Grund auf Akzent', f('var(--g)'), f('var(--a)'), 4.5],
-    ['Badge: Grund auf Akzent', f('var(--g)'), f('var(--a)'), 4.5],
-    // Geisterknopf: 8 % Weiß über dem hellsten Punkt des Verlaufs (`--s`) bzw. dem Dialoggrund.
-    ['Geisterknopf: Weiß auf Glas über --s', weiss, mischen(weiss, f('var(--s)'), 0.08), 4.5],
-    ['Geisterknopf: Weiß auf Glas über dem Dialoggrund', weiss, mischen(weiss, f('var(--g)'), 0.08), 4.5],
+    ['Hauptknopf, Badge, aktiver Bereich: Schrift auf Akzent', f('var(--on-a)'), f('var(--a)'), 4.5],
+    ['Initialen des Gegners: --p auf --on-dark-2', f('var(--p)'), f('var(--on-dark-2)'), 4.5],
     ['Telegram: weißes Icon auf --tg (Grafik)', weiss, f('var(--tg)'), 3],
     ['RSS: weißes Icon auf --rss (Grafik)', weiss, f('var(--rss)'), 3],
     ['Offline-Band: Weiß auf --band-offline', weiss, f('var(--band-offline)'), 4.5],
     ['Vorschau-Band: Weiß auf --band-vorschau', weiss, f('var(--band-vorschau)'), 4.5],
-    // Formpunkte, Unterzahl-Punkt, Live-Punkt und Strafkarten tragen einen Ring in `--on-dark`
-    // (`siteCss` unten): Der Ring hebt sie vom Verlauf ab, die Füllung vom Ring.
-    ['Formpunkt Sieg im Ring', f('var(--win)'), weiss, 3],
-    ['Formpunkt Niederlage im Ring', f('var(--loss)'), weiss, 3],
-    ['Formpunkt Unentschieden im Ring', f('var(--draw)'), weiss, 3],
-    ['Rote Karte im Ring', f('var(--karte-rot)'), weiss, 3],
+    ['Live-Badge: Weiß auf --loss', weiss, f('var(--loss)'), 4.5],
+    // Formpunkte, Unterzahl-Punkt, Live-Punkt und Strafkarten tragen einen Ring in `--on-dark`:
+    // Der Ring hebt sie vom Verlauf ab, die Füllung vom Ring.
+    ['Formpunkt Sieg im Ring', f('var(--win)'), an, 3],
+    ['Formpunkt Niederlage im Ring', f('var(--loss)'), an, 3],
+    ['Formpunkt Unentschieden im Ring', f('var(--draw)'), an, 3],
+    ['Rote Karte im Ring', f('var(--karte-rot)'), an, 3],
   );
-  // Der dunkle Verlauf von Kopf und `.card.dark` (`--g` → `--p` → `--s`), dazu `.gegner` mit 8 % Glas darüber.
-  for (const grund of ['--g', '--p', '--s']) {
-    const g = f(`var(${grund})`);
-    paare.push(
-      [`Ring auf ${grund} (Grafik)`, weiss, g, 3],
-      [`Ring auf Glas über ${grund} (Grafik)`, weiss, mischen(weiss, g, 0.08), 3],
-      [`Gelbe Karte auf ${grund} (Grafik)`, f('var(--karte-gelb)'), g, 3],
-    );
+  const gruende = ['--g', '--p', '--s'].map(n => [n, f(`var(${n})`)] as const);
+  // Die Gelbe Karte hebt sich vom Ring ab oder (Weiß als Ring) von jedem Grund.
+  const gelb = f('var(--karte-gelb)');
+  paare.push(['Gelbe Karte im Ring oder auf dem Grund (Grafik)', gelb,
+    kontrast(gelb, an) >= 3 ? an : gruende.map(([, g]) => g).sort((x, y) => kontrast(gelb, x) - kontrast(gelb, y))[0], 3]);
+  for (const [name, g] of gruende) {
+    for (const [glas, flaeche] of [['', g], [' mit Glas 1', glasUeber(tokHell['--glass-1'], g)], [' mit Glas 2', glasUeber(tokHell['--glass-2'], g)]] as const) {
+      paare.push(
+        [`Schrift auf ${name}${glas}`, an, flaeche, 4.5],
+        [`gedämpfte Schrift auf ${name}${glas}`, f('var(--on-dark-2)'), flaeche, 4.5],
+        // Auf Glas 2 steht Akzent-Schrift nur groß (Initialen im Kopf): 3:1.
+        [`Akzent als Schrift auf ${name}${glas}`, f('var(--ag)'), flaeche, glas === ' mit Glas 2' ? 3 : 4.5],
+        [`Ring auf ${name}${glas} (Grafik)`, an, flaeche, 3],
+      );
+    }
   }
   return paare;
 }
@@ -136,6 +152,23 @@ function paareFuer(p: FullPalette): Paar[] {
 describe.each(PALETTEN)('Kontrast der Microsite — %s', (_name, palette) => {
   it.each(paareFuer(palette))('%s', (_paar, vorn, hinten, soll) => {
     expect(kontrast(vorn, hinten)).toBeGreaterThanOrEqual(soll);
+  });
+});
+
+describe('Kontrast der Microsite — Umschalten bei hellen Vereinsfarben', () => {
+  const tok = (p: FullPalette) => block(siteCss(p), ':root');
+  it('behält Weiß und die Vereinsfarben bei dunklen Paletten', () => {
+    expect(tok({ ...DEFAULT_PALETTE })).toMatchObject({ '--on-dark': '#ffffff', '--g': '#001f2b', '--p': '#003e51', '--s': '#015069' });
+  });
+  it('schaltet die Schrift bei hellen Vereinsfarben auf dunkel', () => {
+    const t = tok(PALETTEN[3][1]);
+    expect(t).toMatchObject({ '--on-dark': '#10262c', '--p': '#ffd700' });
+    expect(t['--glass-2']).toMatch(/^rgba\(16,38,44,/);
+  });
+  it('dunkelt mittlere Vereinsfarben ab, bis Weiß hält', () => {
+    const t = tok(PALETTEN[4][1]);
+    expect(t['--on-dark']).toBe('#ffffff');
+    expect(t['--p']).not.toBe('#e30613');
   });
 });
 
@@ -152,7 +185,7 @@ describe('Kontrast der Microsite — Regeln', () => {
     // wie `:root[data-theme=dark] .btn` ist spezifischer als `.btn.primary` und hat den
     // Hauptknopf („Benachrichtigungen einschalten“) im Dunklen zum einfachen Knopf gemacht.
     expect(css).toMatch(/\.btn\{[^}]*color:var\(--btn\)/);
-    expect(css).toContain('.btn.primary{background:var(--a);border-color:var(--a);color:var(--g)}');
+    expect(css).toContain('.btn.primary{background:var(--a);border-color:var(--a);color:var(--on-a)}');
     expect(css).toContain('.btn.ghost{background:var(--glass-1);border-color:var(--glass-line);color:var(--on-dark)}');
     // Ebenso die Link-Farbe der dunklen Karte: `.card.dark a` schlüge `a.btn.primary` (weiß auf Akzent).
     expect(css).toContain('.card.dark a:not(.btn){color:var(--on-dark)}');
@@ -163,8 +196,11 @@ describe('Kontrast der Microsite — Regeln', () => {
   it('gibt die geprüften Farben im Stylesheet aus — hell im Wurzelblock, dunkel im Schema', () => {
     for (const [k, v] of Object.entries(KONTRAST.hell)) expect(css).toContain(`--${k}:${v}`);
     for (const [k, v] of Object.entries(KONTRAST.dunkel)) expect(css).toContain(`--${k}:${v}`);
+    const v = vereinsTokens({ ...DEFAULT_PALETTE });
+    for (const [k, w] of Object.entries(v.hell)) expect(css).toContain(`--${k}:${w}`);
+    for (const [k, w] of Object.entries(v.dunkel)) expect(css).toContain(`--${k}:${w}`);
     for (const [k, v] of Object.entries(FEST)) expect(css).toContain(`--${k}:${v}`);
-    expect(css).toContain('color-mix(in srgb,var(--a) 16%,var(--card))');
+    expect(css).toContain('color-mix(in srgb,var(--a-ton) 16%,var(--card))');
     // Keine Überschrift und keine Platznummer mehr in der Rohfarbe — die verschwindet im Dunklen.
     expect(css).toMatch(/h2\{[^}]*color:var\(--hd\)/);
     expect(css).toMatch(/td\.pos\{[^}]*color:var\(--hd\)/);
@@ -190,6 +226,19 @@ describe('Kontrast der Microsite — Regeln', () => {
   it('lässt das Live-Badge pulsieren, ohne die Schrift auszubleichen', () => {
     // `opacity` im Puls drückte Weiß auf `--loss` bis auf 2,5:1.
     expect(regel('@keyframes puls')).not.toContain('opacity');
+  });
+
+  it('nimmt den Akzent als Schrift nur über --ag und Schrift auf dem Akzent nur über --on-a', () => {
+    expect(clientDatei('site.css')).not.toMatch(/(?<![-\w])color:var\(--(a|g)\)/);
+  });
+
+  it('blendet keine Schrift über opacity aus', () => {
+    // Halbtransparente Schrift verliert auf hellen Stellen des Verlaufs den Kontrast; gedämpft
+    // wird über `--on-dark-2` (deckend). Ausnahmen: abgeschaltete Knöpfe (WCAG nimmt sie aus)
+    // und das unsichtbare Auswahlfeld der Reiter.
+    const mitOpacity = [...clientDatei('site.css').matchAll(/([^{}]+)\{[^}]*(?<![-\w])opacity:/g)].map(m => m[1].trim());
+    expect(mitOpacity).toEqual(['.btn[disabled]', '.reiter-wahl']);
+    expect(block(css, ':root')['--on-dark-2']).toMatch(/^#[0-9a-f]{6}$/);
   });
 
   it('nimmt feste Farben nur über Tokens', () => {
