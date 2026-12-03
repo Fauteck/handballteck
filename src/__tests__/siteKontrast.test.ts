@@ -85,6 +85,8 @@ describe('Kontrast der Microsite', () => {
     expect(css).toMatch(/\.btn\{[^}]*color:var\(--btn\)/);
     expect(css).toContain('.btn.primary{background:var(--a);border-color:var(--a);color:var(--g)}');
     expect(css).toContain('.btn.ghost{background:var(--glass-1);border-color:var(--glass-line);color:var(--on-dark)}');
+    // Ebenso die Link-Farbe der dunklen Karte: `.card.dark a` schlüge `a.btn.primary` (weiß auf Akzent).
+    expect(css).toContain('.card.dark a:not(.btn){color:var(--on-dark)}');
     const schema = css.slice(css.indexOf('@media (prefers-color-scheme:dark)'));
     expect(schema).not.toMatch(/(:root\S*|\]) [^{}]*\.btn\b/);
   });
