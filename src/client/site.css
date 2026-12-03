@@ -52,7 +52,7 @@ main.wrap{display:grid;gap:var(--space-5);padding-top:18px;grid-template-columns
 .badge.live{background:var(--loss);color:var(--on-dark);animation:puls 1.6s ease-in-out infinite}
 @keyframes puls{50%{opacity:.6}}
 .row{display:flex;gap:var(--space-25);flex-wrap:wrap;align-items:center}
-.btn{display:inline-flex;align-items:center;gap:var(--space-2);min-height:44px;padding:10px 16px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--card);color:var(--p);font:inherit;font-weight:600;text-decoration:none;cursor:pointer;line-height:1.1}
+.btn{display:inline-flex;align-items:center;gap:var(--space-2);min-height:44px;padding:10px 16px;border-radius:var(--r-md);border:1px solid var(--line);background:var(--card);color:var(--btn);font:inherit;font-weight:600;text-decoration:none;cursor:pointer;line-height:1.1}
 .btn:hover{border-color:var(--ad)}
 .btn.primary{background:var(--a);border-color:var(--a);color:var(--g)}
 .btn.ghost{background:var(--glass-1);border-color:var(--glass-line);color:var(--on-dark)}

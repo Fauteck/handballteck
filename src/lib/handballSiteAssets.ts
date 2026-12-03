@@ -20,12 +20,13 @@ export function inhaltsHash(text: string): string {
 /**
  * Textfarben, die auf Weiß beziehungsweise auf der dunklen Karte mindestens 4,5:1
  * erreichen (WCAG AA) — die Rohfarben `--ad`, `--win`, `--loss` und `--p` tun das
- * nicht überall. `lk` Links, `hd` Überschriften, `wint`/`losst` Sieg und
- * Niederlage als Text. Eine Quelle für das Stylesheet und den Kontrast-Test.
+ * nicht überall. `lk` Links, `hd` Überschriften, `btn` Text des einfachen Knopfs
+ * (`.btn`), `wint`/`losst` Sieg und Niederlage als Text. Eine Quelle für das
+ * Stylesheet und den Kontrast-Test.
  */
 export const KONTRAST = {
-  hell: { lk: 'color-mix(in srgb,var(--ad) 70%,#000)', hd: 'var(--p)', wint: 'color-mix(in srgb,var(--win) 65%,#000)', losst: 'color-mix(in srgb,var(--loss) 80%,#000)' },
-  dunkel: { lk: 'var(--a)', hd: 'var(--a)', wint: 'color-mix(in srgb,var(--win) 50%,#fff)', losst: 'color-mix(in srgb,var(--loss) 55%,#fff)' },
+  hell: { lk: 'color-mix(in srgb,var(--ad) 70%,#000)', hd: 'var(--p)', btn: 'var(--p)', wint: 'color-mix(in srgb,var(--win) 65%,#000)', losst: 'color-mix(in srgb,var(--loss) 80%,#000)' },
+  dunkel: { lk: 'var(--a)', hd: 'var(--a)', btn: 'var(--text)', wint: 'color-mix(in srgb,var(--win) 50%,#fff)', losst: 'color-mix(in srgb,var(--loss) 55%,#fff)' },
 } as const;
 const tokens = (t: Record<string, string>) => Object.entries(t).map(([k, v]) => `--${k}:${v}`).join(';');
 const KONTRAST_HELL = tokens(KONTRAST.hell);
@@ -36,10 +37,12 @@ const KONTRAST_DUNKEL = tokens(KONTRAST.dunkel);
  * Gerät, außer der Schalter steht auf hell), einmal für „dunkel" von Hand.
  * Eine Quelle, damit beide nie auseinanderlaufen. Flächen mischen mit
  * `var(--card)`, deshalb steht hier nur, was im Dunklen kräftiger gemischt wird.
+ * Keine Regel für Knöpfe: Ein Selektor unter `:root[data-theme=dark]` ist
+ * spezifischer als `.btn.primary`/`.btn.ghost` und würde deren Optik
+ * überschreiben — der Knopftext wechselt über den Token `--btn`.
  */
 const DUNKEL: Array<[string, string]> = [
   ['', `--bg:#0c1a1f;--card:#12262c;--text:#e6f0f2;--muted:#9bb0b6;--line:#1f3840;${KONTRAST_DUNKEL};color-scheme:dark`],
-  ['.btn', 'background:var(--card);color:var(--text)'],
   ['tr.own td', 'background:color-mix(in srgb,var(--a) 16%,var(--card))'],
   ['.plan li.next', 'background:color-mix(in srgb,var(--a) 14%,var(--card))'],
   ['.plan .e.w', 'background:color-mix(in srgb,var(--win) 24%,var(--card))'],

@@ -22,14 +22,16 @@ const kontrast = (a: Rgb, b: Rgb) => { const [x, y] = [leuchtdichte(a), leuchtdi
 const mischen = (a: Rgb, b: Rgb, anteilA: number): Rgb => a.map((v, i) => Math.round(v * anteilA + b[i] * (1 - anteilA))) as Rgb;
 
 const FARBEN: Record<string, Rgb> = {
-  '--p': hex(DEFAULT_PALETTE.primary), '--a': hex(DEFAULT_PALETTE.accent), '--ad': hex(DEFAULT_PALETTE.accentDark),
-  '--win': hex('#1f9d55'), '--loss': hex('#c9403a'),
+  '--p': hex(DEFAULT_PALETTE.primary), '--s': hex(DEFAULT_PALETTE.secondary), '--a': hex(DEFAULT_PALETTE.accent),
+  '--ad': hex(DEFAULT_PALETTE.accentDark), '--win': hex('#1f9d55'), '--loss': hex('#c9403a'),
+  // Grund der Wölfe (`siteCss()`), Text auf dunklem Grund.
+  '--g': hex('#001f2b'), '--on-dark': hex('#ffffff'), '--text': hex('#e6f0f2'),
 };
 
 /** `var(--x)`, `#rrggbb` oder `color-mix(in srgb,<Farbe> N%,<Farbe>)` in einen Wert auflösen. */
 function aufloesen(ausdruck: string): Rgb {
   const t = ausdruck.trim();
-  const v = /^var\((--[a-z]+)\)$/.exec(t);
+  const v = /^var\((--[a-z-]+)\)$/.exec(t);
   if (v) return FARBEN[v[1]];
   if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(t)) return hex(t);
   const m = /^color-mix\(in srgb,(.+) (\d+)%,(.+)\)$/.exec(t);
@@ -61,10 +63,29 @@ describe('Kontrast der Microsite', () => {
     // Die eigene Tabellenzeile: Akzentfläche zu 16 % unter dem Text (siehe `DUNKEL` im Stylesheet).
     ['dunkel: gedämpfter Text in der eigenen Tabellenzeile', DUNKEL.muted, mischen(FARBEN['--a'], DUNKEL.card, 0.16), 4.5],
     ['dunkel: Verlaufslinie auf Karte (Grafik)', aufloesen(KONTRAST.dunkel.hd), DUNKEL.card, 3],
+    // Knöpfe. `.btn.primary` und `.btn.ghost` sehen in beiden Schemata gleich aus (Vereinsfarben).
+    ['hell: Knopftext auf Karte', aufloesen(KONTRAST.hell.btn), HELL.card, 4.5],
+    ['dunkel: Knopftext auf Karte', aufloesen(KONTRAST.dunkel.btn), DUNKEL.card, 4.5],
+    ['Hauptknopf: Grund auf Akzent', FARBEN['--g'], FARBEN['--a'], 4.5],
+    // Geisterknopf: 8 % Weiß über dem hellsten Punkt des Verlaufs (`--s`).
+    ['Geisterknopf: Weiß auf Glas über --s', FARBEN['--on-dark'], mischen(FARBEN['--on-dark'], FARBEN['--s'], 0.08), 4.5],
+    ['Geisterknopf: Weiß auf Glas über dem Dialoggrund', FARBEN['--on-dark'], mischen(FARBEN['--on-dark'], FARBEN['--g'], 0.08), 4.5],
   ];
 
   it.each(paare)('%s', (_name, vorn, hinten, soll) => {
     expect(kontrast(vorn, hinten)).toBeGreaterThanOrEqual(soll);
+  });
+
+  it('lässt Haupt- und Geisterknopf auch im dunklen Schema ihre Optik', () => {
+    const css = siteCss({ ...DEFAULT_PALETTE });
+    // Der Knopftext wechselt über den Token, nicht über eine Regel im Schema: Ein Selektor
+    // wie `:root[data-theme=dark] .btn` ist spezifischer als `.btn.primary` und hat den
+    // Hauptknopf („Benachrichtigungen einschalten“) im Dunklen zum einfachen Knopf gemacht.
+    expect(css).toMatch(/\.btn\{[^}]*color:var\(--btn\)/);
+    expect(css).toContain('.btn.primary{background:var(--a);border-color:var(--a);color:var(--g)}');
+    expect(css).toContain('.btn.ghost{background:var(--glass-1);border-color:var(--glass-line);color:var(--on-dark)}');
+    const schema = css.slice(css.indexOf('@media (prefers-color-scheme:dark)'));
+    expect(schema).not.toMatch(/(:root\S*|\]) [^{}]*\.btn\b/);
   });
 
   it('gibt die geprüften Farben im Stylesheet aus — hell im Wurzelblock, dunkel im Schema', () => {
@@ -75,7 +96,7 @@ describe('Kontrast der Microsite', () => {
     // Keine Überschrift und keine Platznummer mehr in der Rohfarbe — die verschwindet im Dunklen.
     expect(css).toMatch(/h2\{[^}]*color:var\(--hd\)/);
     expect(css).toMatch(/td\.pos\{[^}]*color:var\(--hd\)/);
-    // Der Teilen-Knopf auf heller Karte schlägt die Dunkel-Regel für .btn — also keine Rohfarbe.
+    // Der Teilen-Knopf auf heller Karte nimmt die Überschriftenfarbe, nicht die Rohfarbe.
     expect(css).toContain('.card:not(.dark) .btn.teilen{color:var(--hd)}');
     expect(css).toMatch(/\ba\{color:var\(--lk\)\}/);
   });

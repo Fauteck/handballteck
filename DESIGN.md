@@ -64,8 +64,8 @@ nehmen dafür `grundton()` aus `handballTableImage.ts`.
 
 ### Kontrast-Tokens
 
-`--lk` (Links), `--hd` (Überschriften auf hellem Grund), `--wint` / `--losst` (Sieg und Niederlage
-als **Text**). Sie sind je Schema so gewählt, dass Text 4,5:1 erreicht — die Rohfarben `--ad`,
+`--lk` (Links), `--hd` (Überschriften auf hellem Grund), `--btn` (Text des einfachen Knopfs `.btn`),
+`--wint` / `--losst` (Sieg und Niederlage als **Text**). Sie sind je Schema so gewählt, dass Text 4,5:1 erreicht — die Rohfarben `--ad`,
 `--win`, `--loss` und `--p` tun das nicht überall. `siteKontrast.test.ts` rechnet das mit den
 Wölfe-Farben nach; für andere Vereinsfarben prüft es niemand.
 
@@ -74,7 +74,9 @@ Wölfe-Farben nach; für andere Vereinsfarben prüft es niemand.
 Ein Block (`DUNKEL`), zweimal ausgegeben: unter `prefers-color-scheme: dark` für „automatisch“
 (außer `data-theme=light`) und unter `:root[data-theme=dark]` für die Wahl von Hand. Er tauscht
 Flächen-, Text- und Kontrast-Tokens und mischt einige Tönungen kräftiger. Die Vereinsfarben
-bleiben. Gesetzt wird `data-theme` vor dem ersten Zeichnen von `site-theme.js` (gespeicherte Wahl
+bleiben. Für Knöpfe steht dort **keine** Regel: Ein Selektor wie `:root[data-theme=dark] .btn` ist
+spezifischer als `.btn.primary` und `.btn.ghost` und nähme ihnen die Optik. Was ein Baustein im
+Dunklen anders braucht, läuft über einen Token (Knopftext: `--btn`); `siteKontrast.test.ts` prüft das. Gesetzt wird `data-theme` vor dem ersten Zeichnen von `site-theme.js` (gespeicherte Wahl
 in `localStorage`, Vorgabe der Vereinsseite per `?farbe=dunkel|hell`), danach vom Knopf
 `[data-theme-toggle]` in `site-app.js`.
 
