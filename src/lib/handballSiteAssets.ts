@@ -28,9 +28,22 @@ export const KONTRAST = {
   hell: { lk: 'color-mix(in srgb,var(--ad) 70%,#000)', hd: 'var(--p)', btn: 'var(--p)', wint: 'color-mix(in srgb,var(--win) 65%,#000)', losst: 'color-mix(in srgb,var(--loss) 80%,#000)' },
   dunkel: { lk: 'var(--a)', hd: 'var(--a)', btn: 'var(--text)', wint: 'color-mix(in srgb,var(--win) 50%,#fff)', losst: 'color-mix(in srgb,var(--loss) 55%,#fff)' },
 } as const;
+/**
+ * Feste Farben außerhalb der Vereinsfarben, als Tokens im Wurzelblock: Kanalknöpfe
+ * Telegram und RSS (weißes Icon, mindestens 3:1), die Linien und Punkte der
+ * Torverlauf-Legende (`tf1`–`tf4`, `tf0` ist `--ad`; mindestens 3:1 auf heller und
+ * dunkler Karte), Gelbe/Rote Karte im Ticker und die beiden Bänder (weiße Schrift,
+ * mindestens 4,5:1). Telegram, RSS und `tf1` sind gegenüber den Markenwerten
+ * (`#29a9eb`, `#f28a1a`, `#e0891a`) abgedunkelt.
+ */
+export const FEST = {
+  tg: '#2187bc', rss: '#c26e15', tf1: '#be7416', tf2: '#8a63d2', tf3: '#c9403a', tf4: '#1f9d55',
+  'karte-gelb': '#f2c200', 'karte-rot': '#d8343a', 'band-offline': '#7a4b00', 'band-vorschau': '#7a2a8a',
+} as const;
 const tokens = (t: Record<string, string>) => Object.entries(t).map(([k, v]) => `--${k}:${v}`).join(';');
 const KONTRAST_HELL = tokens(KONTRAST.hell);
 const KONTRAST_DUNKEL = tokens(KONTRAST.dunkel);
+const FEST_TOKENS = tokens(FEST);
 
 /**
  * Das dunkle Schema — zweimal ausgegeben: einmal für „automatisch" (folgt dem
@@ -61,7 +74,7 @@ ${regeln(':root[data-theme=dark]')}`;
 export function siteCss(p: FullPalette): string {
   const grund = p.primary.toLowerCase() === '#003e51' ? '#001f2b' : p.primary;
   return `
-:root{--p:${p.primary};--s:${p.secondary};--a:${p.accent};--ad:${p.accentDark};--g:${grund};--bg:#f2f6f7;--card:#ffffff;--text:#10262c;--muted:#5d7178;--line:#dde6e9;--win:#1f9d55;--loss:#c9403a;--draw:#7a8a90;${KONTRAST_HELL};--on-dark:#fff;--on-dark-2:rgba(255,255,255,.75);--glass-1:rgba(255,255,255,.08);--glass-2:rgba(255,255,255,.14);--glass-line:rgba(255,255,255,.24);--skeleton:#0b2a33;--space-05:2px;--space-1:4px;--space-15:6px;--space-2:8px;--space-25:10px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-7:32px;--space-8:48px;--fs-xs:.75rem;--fs-sm:.875rem;--fs-base:1rem;--fs-md:1.15rem;--fs-lg:1.5rem;--fs-xl:1.75rem;--fs-2xl:2.6rem;--fs-3xl:3.5rem;--r-sm:8px;--r-md:12px;--r-lg:16px;--r-pill:999px}
+:root{--p:${p.primary};--s:${p.secondary};--a:${p.accent};--ad:${p.accentDark};--g:${grund};--bg:#f2f6f7;--card:#ffffff;--text:#10262c;--muted:#5d7178;--line:#dde6e9;--win:#1f9d55;--loss:#c9403a;--draw:#7a8a90;${KONTRAST_HELL};${FEST_TOKENS};--on-dark:#fff;--on-dark-2:rgba(255,255,255,.75);--glass-1:rgba(255,255,255,.08);--glass-2:rgba(255,255,255,.14);--glass-line:rgba(255,255,255,.24);--skeleton:#0b2a33;--space-05:2px;--space-1:4px;--space-15:6px;--space-2:8px;--space-25:10px;--space-3:12px;--space-4:16px;--space-5:20px;--space-6:24px;--space-7:32px;--space-8:48px;--fs-xs:.75rem;--fs-sm:.875rem;--fs-base:1rem;--fs-md:1.15rem;--fs-lg:1.5rem;--fs-xl:1.75rem;--fs-2xl:2.6rem;--fs-3xl:3.5rem;--r-sm:8px;--r-md:12px;--r-lg:16px;--r-pill:999px}
 ${clientDatei('site.css')}${dunkel()}
 `;
 }

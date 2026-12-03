@@ -67,7 +67,8 @@ nehmen dafür `grundton()` aus `handballTableImage.ts`.
 `--lk` (Links), `--hd` (Überschriften auf hellem Grund), `--btn` (Text des einfachen Knopfs `.btn`),
 `--wint` / `--losst` (Sieg und Niederlage als **Text**). Sie sind je Schema so gewählt, dass Text 4,5:1 erreicht — die Rohfarben `--ad`,
 `--win`, `--loss` und `--p` tun das nicht überall. `siteKontrast.test.ts` rechnet das mit den
-Wölfe-Farben nach; für andere Vereinsfarben prüft es niemand.
+Werten nach, die `siteCss()` ausgibt, für die Wölfe-Farben und zwei fremde Paletten (Rot/Gold,
+Weinrot/Gelb); jede denkbare Vereinsfarbe deckt das nicht ab.
 
 ### Dunkles Schema
 
@@ -80,11 +81,14 @@ Dunklen anders braucht, läuft über einen Token (Knopftext: `--btn`); `siteKont
 in `localStorage`, Vorgabe der Vereinsseite per `?farbe=dunkel|hell`), danach vom Knopf
 `[data-theme-toggle]` in `site-app.js`.
 
-### Feste Farben außerhalb der Tokens
+### Feste Farben
 
-In `site.css` stehen einige Hex-Werte direkt: Gelbe/Rote Karte im Ticker, die Kanalfarben von
-Telegram und RSS (`.vicon.tg`, `.vicon.rss`), das Offline-Band, das Vorschau-Band, die Farben der
-Legende `.tf0`–`.tf4` und der Glanz der Lade-Animation. Sie sind Einzelfälle, keine Rollen.
+Was nicht aus den Vereinsfarben kommt, steht in `FEST` (`handballSiteAssets.ts`) und als Token im
+Wurzelblock: `--tg`/`--rss` (Kanalknöpfe, weißes Icon ≥ 3:1, gegenüber den Markenfarben
+abgedunkelt), `--tf1`–`--tf4` (Linien und Legende im Torverlauf, ≥ 3:1 auf heller und dunkler
+Karte; `.tf0` ist `--ad`), `--karte-gelb`/`--karte-rot` (Strafkarten im Ticker),
+`--band-offline`/`--band-vorschau` (weiße Schrift ≥ 4,5:1). Einziger Hex-Wert in `site.css` ist
+der Glanz der Lade-Animation. Sie sind Einzelfälle, keine Rollen.
 
 ## Typography
 
@@ -199,6 +203,13 @@ Eine Mobil-Schwelle, eine Spalten-Schwelle — beide am Fenster gemessen.
 - **Don't** schreib Farben für ein Schema doppelt — `DUNKEL` wird zweimal ausgegeben, nicht
   zweimal gepflegt.
 - **Don't** lass Farbe allein etwas tragen: Tendenz mit ▲/▼, Heim/Auswärts als Wort oder Buchstabe.
+- **Don't** schreib Text in `--win`/`--loss`: `--win` erreicht auf Weiß nur 3,5:1. Text nimmt
+  `--wint`/`--losst`; Weiß auf Fläche nur auf `--loss` (Live-Badge, 4,9:1).
+- **Do** setz Punkte und kleine Marken auf dem dunklen Verlauf (Formpunkte, Live- und
+  Unterzahl-Punkt, Strafkarten) in einen Ring aus `--on-dark`: `--win`, `--loss` und `--draw`
+  erreichen auf `--p`/`--s` keine 3:1, der Ring tut es mit jeder dunklen Vereinsfarbe.
+- **Don't** blende Schrift für einen Effekt aus (`opacity` im Puls): Der Kontrast zählt in jedem
+  Bild der Animation.
 
 ### Typography
 
@@ -251,7 +262,8 @@ Kurzfassung für Coding-Agenten. Die Werte stehen in `src/lib/handballSiteAssets
 ### Regeln in einem Satz
 
 1. **Farbe nur über Tokens** — Vereinsfarben `--p`/`--s`/`--a`/`--g`, Text in Vereinsfarbe über
-   `--lk`/`--hd`, Ergebnis-Text über `--wint`/`--losst`; kein Hex im Markup.
+   `--lk`/`--hd`, Ergebnis-Text über `--wint`/`--losst`, nie Text in `--win`/`--loss`; kein Hex im
+   Markup, neue feste Farben in `FEST`.
 2. **Dunkelmodus nur über `data-theme` und den Block `DUNKEL`** — nie eine eigene
    `prefers-color-scheme`-Regel in `site.css`.
 3. **Schriftgrößen, Radien und `gap` nur aus den Tokens**, eine Mobil-Schwelle (640 px) —
