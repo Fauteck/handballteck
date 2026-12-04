@@ -18,6 +18,8 @@ Es gibt keine eigene `<app>-design.css`: Die Tokens entstehen zur Laufzeit in Ty
 die Vereinsfarben aus der Konfiguration kommen. Ansehen lassen sie sich mit der Vorschau
 (→ *Agent Prompt Guide* → *Sichtprüfung*).
 
+> **Kurz:** Sportseite fürs Telefon: kräftiger Kopf im Verlauf der Vereinsfarben, helle Karten darunter, das Spiel in einer dunklen Karte, Barlow Condensed in Versalien, hell und dunkel.
+
 ## Overview
 
 Eine Sportseite für den Hallenrand und das Telefon in der Hand: Die Frage „Wie stehen wir, wann
