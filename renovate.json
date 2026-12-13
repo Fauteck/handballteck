@@ -2,7 +2,8 @@
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "description": "Renovate hebt Abhängigkeiten, Basis-Image und Actions als PR an, wie in Fauteck/todo und Fauteck/jobteck. Monatlich und gebündelt, damit es nicht jede Woche klingelt. Ein PR baut kein Image; die Gates laufen beim nächsten Dispatch.",
   "extends": [
-    "config:recommended"
+    "config:recommended",
+    "helpers:pinGitHubActionDigests"
   ],
   "dependencyDashboard": true,
   "dependencyDashboardTitle": "Renovate-Dashboard (handballteck)",
