@@ -26,7 +26,7 @@
  * nicht mehr.
  */
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db, sqlite } from '../db';
 import { handball_team_match, handball_standings, handball_roster, handball_match_player, handball_match_change, handball_team_logo, handball_opponent_form } from '../db/schema';
 import { teamIds as configTeamIds, palette as configPalette, syncLiveIntervalMs, syncIntervalMs } from '../config';
@@ -62,11 +62,9 @@ function nachfassenAb(): number {
  * Live-Takt, falls einer eingestellt ist. Liest nur die gespeicherten Spiele.
  */
 export function liveFensterOffen(now = Date.now()): boolean {
-  const teams = readTeamIds();
-  return db.select().from(handball_team_match).all().some(r =>
-    teams.includes(r.team_id)
-    && (r.status === 'scheduled' || r.status === 'live' || r.status === 'other')
-    && now - Date.parse(r.starts_at) >= -LIVE_VORLAUF_MS
+  return db.select({ starts_at: handball_team_match.starts_at }).from(handball_team_match)
+    .where(and(inArray(handball_team_match.team_id, readTeamIds()), inArray(handball_team_match.status, ['scheduled', 'live', 'other']))).all().some(r =>
+    now - Date.parse(r.starts_at) >= -LIVE_VORLAUF_MS
     && now - Date.parse(r.starts_at) < LIVE_BIS_MS);
 }
 
