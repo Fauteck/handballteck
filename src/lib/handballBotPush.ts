@@ -8,7 +8,7 @@
 
 import { type HandballBotDeps, DEFAULT_DEPS, protokollAufraeumen, rundsenden, fuerTeam, ALLE, ankuendigungFaelligAb, protokolliere, zustellungGescheitert, NUR_ALLES, halbzeitTastatur, KONFETTI_EFFECT_ID, rundsendenBild, anAlle, mitEffekt, merke as merkeInDb, merkerLaden } from './handballBot';
 import { isHandballBotEnabled, listSubscribers, CHANGE_MAX_AGE_MS, verfolgt, GRUSS_ABSTAND_ZUR_ANKUENDIGUNG_MS, LINEUP_FROM_MS, LINEUP_UNTIL_MS, HALFTIME_FROM_MS, HALFTIME_UNTIL_MS, RATED_MAX_AGE_MS, RESULT_MAX_AGE_MS } from './handballBotBasis';
-import { handballOverview, aktuellesSpiel } from './handballSicht';
+import { handballOverview, aktuellesSpiel, istTestspiel } from './handballSicht';
 import { changesFor, opponentFormFor, merkeAnwurfSchaetzung, setzeHalbzeit, playerStats, storeLineup, saisonVorbei } from './handballTeam';
 import { textAenderung, routenTastatur, gegnerId, textAnkuendigung, ankuendigungTastatur, spielTastatur, spieltagsGrussFaellig, textSpieltag, eigeneSeite, textAufstellung, textHalbzeit, textEndstand, endstandTastatur, namenAus, tabellenBewegung, textSaison } from './handballBotTexts';
 import { type HandballMatch, fetchTeamMatches, fetchLineups, fetchMatchEvents, type HandballLineupSide } from './handballNetClient';
@@ -189,7 +189,8 @@ export async function pushHandballBot(now = new Date(), deps: HandballBotDeps = 
         if (jetzt - start > (m.rated ? RATED_MAX_AGE_MS : RESULT_MAX_AGE_MS)) continue;
         let seite: HandballLineupSide | null = null;
         // Die Bilanz **vor** diesem Spiel — für „erstes Saisontor" — muss vor dem Ablegen der Aufstellung gelesen werden.
-        const vorher = playerStats(team.team_id, { excludeMatchId: m.match_id });
+        // Testspieltore zählen nicht zur Saison: Die Zeile käme beim nächsten Pflichtspiel sonst ein zweites Mal.
+        const vorher = istTestspiel(m) ? null : playerStats(team.team_id, { excludeMatchId: m.match_id });
         try {
           seite = eigeneSeite(await fetchLineups(m.match_id), team.team_id);
           out.fetches++;

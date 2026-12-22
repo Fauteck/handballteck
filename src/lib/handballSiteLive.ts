@@ -7,7 +7,7 @@
  * Spielseite (`handballSitePages.ts`).
  */
 import { clubName } from '../config';
-import { rosterFor } from './handballTeam';
+import { playerNames } from './handballTeam';
 import { type HandballTeamView, type HandballMatchView, type HandballLiveView } from './handballSicht';
 import type { HandballLiveSpieler, HandballMatchEventItem } from './handballNetClient';
 import { h, DATUM_LANG, ZEIT, gegnerVon, routenLinks, ico } from './handballSiteBasis';
@@ -401,7 +401,7 @@ export function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now:
   const stand = heim !== null && gast !== null ? `${heim}:${gast}` : '–:–';
   const hz = live?.halftime ? `${live.halftime.home}:${live.halftime.away}` : '';
   const halle = [m.venue_name, m.venue_address].filter(Boolean).join(', ');
-  const namen = new Map(rosterFor(team.team_id).map(r => [r.playerId, r.name] as const));
+  const namen = playerNames(team.team_id);
   const ereignisse = live ? tickerEreignisse(m, live.items) : [];
   const letztes = ereignisse[ereignisse.length - 1];
   const pause = letztes?.art === 'halbzeit';
@@ -476,7 +476,7 @@ export function vorabKaderHtml(spieler: HandballLiveSpieler[], namen: Map<string
  * Ticker zum Aufklappen. Liest den letzten Stand des Live-Takts.
  */
 export function fazitHtml(team: HandballTeamView, m: HandballMatchView, live: HandballLiveView, naechstes: HandballMatchView | null): string {
-  const namen = new Map(rosterFor(team.team_id).map(r => [r.playerId, r.name] as const));
+  const namen = playerNames(team.team_id);
   const ereignisse = tickerEreignisse(m, live.items);
   const heim = m.score_home ?? live.home;
   const gast = m.score_away ?? live.away;

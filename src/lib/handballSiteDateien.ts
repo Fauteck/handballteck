@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { clubName } from '../config';
-import { logoDataUri, logoVersion, playerGames, readPalette } from './handballTeam';
+import { logoDataUri, logoVersion, matchPlayers, readPalette } from './handballTeam';
 import { type HandballTeamView } from './handballSicht';
 import { vervollstaendigePalette, renderWeekendSvg, type FullPalette } from './handballTableImage';
 import { bildMitKurzweg, zwischengespeichert, standVon, leereBildCache } from './bildCache';
@@ -48,7 +48,7 @@ async function bildSvg(team: HandballTeamView, art: SiteImageArt, matchId: strin
         ? team.matches.find(x => x.match_id === matchId && (x.status === 'finished' || x.rated)) ?? null
         : team.last_match;
       if (!m || m.score_home === null || m.score_away === null) return null;
-      const bester = playerGames(team.team_id).filter(g => g.matchId === m.match_id).sort((a, b) => b.goals - a.goals)[0];
+      const bester = matchPlayers(team.team_id, m.match_id).sort((a, b) => b.goals - a.goals)[0];
       return endstandBild(team, m, {
         playerOfMatch: bester && bester.goals > 0 ? `${bester.name} · ${bester.goals} Tor${bester.goals === 1 ? '' : 'e'}` : null,
       });

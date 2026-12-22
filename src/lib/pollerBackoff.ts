@@ -80,6 +80,11 @@ export class KeyedBackoff {
     return s.nextAllowedAt - now;
   }
 
+  /** Nur das Backoff-Fenster aufheben — kein Erfolg: Fehlerzähler und letzter Erfolg bleiben. */
+  clearBackoff(key: string): void {
+    this.stateFor(key).nextAllowedAt = null;
+  }
+
   /** Erfolg: Fehlerzähler und Backoff-Fenster zurücksetzen. */
   recordSuccess(key: string, now: number = Date.now()): void {
     const s = this.stateFor(key);

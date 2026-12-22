@@ -149,7 +149,7 @@ export async function siteRoutes(fastify: FastifyInstance) {
   const limit = (max: number) => ({ config: { rateLimit: { max, timeWindow: '1 minute' } } });
 
   /**
-   * PRF-3-004: Die Seiten selbst. Der Live-Modus fragt alle 30 s nach; in einer
+   * PRF-3-004: Die Seiten selbst. Der Live-Modus fragt alle 15 s nach; in einer
    * Halle stehen viele Zuschauer hinter derselben Adresse (WLAN, NAT), und mit
    * 60/min bekam schon der 31. eine 429 — genau während des Spiels. Seit dem
    * Zwischenspeicher kostet eine Antwort rund 1 ms oder ist ein 304.
@@ -449,6 +449,18 @@ export async function siteRoutes(fastify: FastifyInstance) {
     return reply.header('Cache-Control', 'no-store').send({ ok: true, lead: abo.lead, mode: abo.mode, topics: abo.topics });
   }
 
+  /**
+   * UXA-2-106: Ob der Server die Anmeldung dieses Geräts noch kennt. Der Browser behält seine
+   * Subscription auch, wenn die Zeile hier fehlt, und zeigte dann „eingeschaltet“. Der Endpoint
+   * steht im Rumpf statt in der Adresse, damit er in keinem Zugriffsprotokoll landet; wer ihn
+   * nicht kennt, erfährt nichts.
+   */
+  function anmeldungBekannt(request: { body: unknown }, reply: FastifyReply) {
+    const parsed = unsubscribeSchema.safeParse(request.body);
+    if (!parsed.success) return reply.code(400).send({ error: 'invalid_body', message: 'Kein Endpoint angegeben.' });
+    return reply.header('Cache-Control', 'no-store').send({ known: siteSubscriptionExists(parsed.data.endpoint) });
+  }
+
   function abmelden(request: { body: unknown }, reply: FastifyReply) {
     const parsed = unsubscribeSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_body', message: 'Kein Endpoint angegeben.' });
@@ -471,6 +483,10 @@ export async function siteRoutes(fastify: FastifyInstance) {
     if (!vereinDa()) return nichtDa(reply);
     return anmelden(request, reply, CLUB, null);
   });
+  fastify.post('/push/status', limit(60), async (request, reply) => {
+    if (!vereinDa()) return nichtDa(reply);
+    return anmeldungBekannt(request, reply);
+  });
   fastify.delete('/push', limit(20), async (request, reply) => {
     if (!vereinDa()) return nichtDa(reply);
     return abmelden(request, reply);
@@ -484,6 +500,10 @@ export async function siteRoutes(fastify: FastifyInstance) {
     const t = freigegeben(request.params.teamId);
     if (!t) return nichtDa(reply);
     return anmelden(request, reply, t.team.team_id, t);
+  });
+  fastify.post<{ Params: { teamId: string } }>('/:teamId/push/status', limit(60), async (request, reply) => {
+    if (!freigegeben(request.params.teamId)) return nichtDa(reply);
+    return anmeldungBekannt(request, reply);
   });
   fastify.delete<{ Params: { teamId: string } }>('/:teamId/push', limit(20), async (request, reply) => {
     if (!freigegeben(request.params.teamId)) return nichtDa(reply);
