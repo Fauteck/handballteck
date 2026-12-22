@@ -68,7 +68,7 @@ npm test
 The microsite uses relative links only. To serve it under its own domain, proxy the
 domain root to this container and set `SITE_URL=https://woelfe.example.de` so that
 `webcal://`, the feed and the Open Graph preview point there. Team pages are then
-`https://woelfe.example.de/<team-id>/`; the domain root redirects to the first team.
+`https://woelfe.example.de/<team-id>/`; the domain root is the start page with all teams.
 Set `TRUST_PROXY` to the addresses (IP or CIDR, comma separated) of the proxies in front of the service. Empty trusts none: behind a proxy all clients then share one rate-limit bucket, so a single client can lock everyone out of the page; the service logs a warning once when it sees `X-Forwarded-For` without `TRUST_PROXY`. Never trust all: a client could forge its address with `X-Forwarded-For` and bypass every limit. A hop count is not an option — Fastify ≥ 5.12 ignores it and trusts no proxy.
 
 ## Settings page
@@ -90,7 +90,7 @@ Set `TRUST_PROXY` to the addresses (IP or CIDR, comma separated) of the proxies 
   `SITE_ENABLED`, `SITE_PUSH_MAX`, `SITE_URL`, `SITE_IMPRINT_URL`, `SITE_PRIVACY_URL`,
   `SITE_PREVIEW_TOKEN`, `CLUBDESK_URL`, `CLUBDESK_TEAMS`, `SITE_PHOTOS`, `TEAM_GROUPS`, `CLUB_LOGO_TEAMS` (the last four inside the team rows of `TEAM_IDS`, which the page groups by area).
 - **Environment only:** `PUBLIC_URL`, `PORT`, `TRUST_PROXY`, `DATA_DIR`, `DATABASE_PATH`, `SQLITE_JOURNAL_MODE`,
-  `LOG_LEVEL`, `TELEGRAM_BOT_TOKEN`, `VAPID_*` and the `ADMIN_*` account.
+  `LOG_LEVEL`, `SITE_FRAME_ANCESTORS`, `TELEGRAM_BOT_TOKEN`, `VAPID_*` and the `ADMIN_*` account.
   The page only shows whether the secrets are set. The bot token already runs through the same lookup, so
   moving it onto the page later is a registry entry, not a rewrite.
 - **Editing:** changes collect until "Speichern …" (bottom bar, Ctrl/Cmd+S), which first lists every change
@@ -123,12 +123,12 @@ See `.env.example` for every variable with its default. Values saved on the sett
 | `PUBLIC_URL` | `http://localhost:3000` | External address of this service (webhook, page links). |
 | `TEAM_IDS` | – | Team IDs from handball.net, comma separated, optionally `id=Name`. Without a name the team switcher derives one from league and team name (`1. Herren`, `mB-Jugend`). The page groups the teams in two levels — Herren · Frauen · Jungen · Mädchen on top, the teams of that group below — from the competition (or the name given here: `wC-Jugend`, `2. Damen`). |
 | `TEAM_GROUPS` | – (read from competition and name) | Area per team when the automatic one is wrong: `96254=jungen,75796=herren` (`herren`, `frauen`, `jungen`, `maedchen`, `kinder`). Edited per team row on `/settings`. |
-| `CLUB_TEAM_IDS` | – | Team IDs not in `TEAM_IDS` (e.g. a club team met as an opponent) that handball.net still lists under their original club: shown everywhere (page, images, bot, API) as `CLUB_NAME`. Teams in `TEAM_IDS` get the club name anyway. A trailing Roman numeral of the source name (`… II`) is kept. |
-| `CLUB_NAME` | `HSG Wölfe Voreifel` | The club's name everywhere (page, push, feed, images, bot, API) for the own teams (`TEAM_IDS`) and for `CLUB_TEAM_IDS`, whatever handball.net calls them. A trailing Roman numeral of the source name (`… II`) is kept. |
+| `CLUB_TEAM_IDS` | – | Team IDs not in `TEAM_IDS` (e.g. a club team met as an opponent) that handball.net still lists under their original club: shown everywhere (page, images, bot) as `CLUB_NAME`. Teams in `TEAM_IDS` get the club name anyway. A trailing Roman numeral of the source name (`… II`) is kept. |
+| `CLUB_NAME` | `HSG Wölfe Voreifel` | The club's name everywhere (page, push, feed, images, bot) for the own teams (`TEAM_IDS`) and for `CLUB_TEAM_IDS`, whatever handball.net calls them. A trailing Roman numeral of the source name (`… II`) is kept. |
 | `CLUB_LOGO_TEAMS` | – | Team IDs whose images and page show the club logo instead of the handball.net logo (or the initials) — e.g. youth teams of a joint team listed under the partner club. The club logo is the one of the first team in `TEAM_IDS` (then `CLUB_TEAM_IDS`) not listed here that has one. Edited per team row on `/settings`. |
 | `PRIMARY_COLOR` / `SECONDARY_COLOR` / `ACCENT_COLOR` | club default | Palette of images and page, `#rrggbb`. |
 | `SYNC_INTERVAL_MS` | `900000` | Tick of the scheduler, minimum 5 min. |
-| `SYNC_LIVE_INTERVAL_MS` | `60000` | Tick while a match is live (min 20 s, `0` = off); also polls from 5 minutes before kick-off instead of kick-off + 45 min. Each tick stores score, game clock and the latest goals; the page replaces „Nächstes Spiel“ by a live view and reloads itself every 30 s. |
+| `SYNC_LIVE_INTERVAL_MS` | `60000` | Tick while a match is live (min 20 s, `0` = off); also polls from 5 minutes before kick-off instead of kick-off + 45 min. Each tick stores score, game clock and the latest goals; the page replaces „Nächstes Spiel“ by a live view and updates itself every 15 s. |
 | `SITE_PUSH_MAX` | `2000` | Maximum number of browser push subscriptions; the subscribe route answers 503 above it. |
 | `TELEGRAM_BOT_TOKEN` | – | Enables the bot. |
 | `TELEGRAM_INVITE_CODE` | – | Restricts `/start` to invitees. |
@@ -201,7 +201,7 @@ Without the script the frame keeps its fixed height and scrolls inside; everythi
 |---|---|---|
 | `/settings`, `/settings/settings.js`, `/settings/settings.css`, `/settings/sw.js`, `/settings/vorschau`, `/settings/api/*` | admin session (except the page, its two scripts and its style) | Settings page (login, state, save, live check, change log, team lookup, invite QR code, test message and test push, sync, `.env` export, log out everywhere, redirect to the secret preview). 404 without `ADMIN_PASSWORD`. |
 | `GET /healthz` | none | Liveness, version, fetch state (`sync`: last success, failures, counters — no error text). |
-| `GET /`, `GET /:teamId/…` | none | Microsite (start page `/` „Wölfe live - Handball im Revier“ with home and away games of the coming weekend — in holidays the next weekend with a match —, HTML, match pages `spiel/:matchId`, `app.js`, `sw.js`, manifest, logo, fonts, `bild/*.png`, `feed.xml`, `kalender.ics`, `push` and `push/status` (whether the server still knows this browser's subscription); at the root `/push` for the club subscription and `/bild/wochenende.png`, the weekend's home games as a shareable image; `/tafel/`, the next throw-offs of all teams in time order, weekdays included, with their state (running, finished, postponed, new date) — `?monitor=1` turns it into a hall monitor with large type that reloads itself every minute; the start page also shows today's games, the results of the last weekend with a match, and per team place, points as plus:minus („6:4“) and the league). 404 while `SITE_ENABLED=false`. |
+| `GET /`, `GET /:teamId/…` | none | Microsite (start page `/` „Wölfe live - Handball im Revier“ with home and away games of the coming weekend — in holidays the next weekend with a match —, HTML, match pages `spiel/:matchId`, `app.js`, `sw.js`, manifest, logo, fonts, `bild/*.png` for sharing and `bild/*.webp?b=800\|1200\|1600` for display, `feed.xml`, `kalender.ics`, `push` and `push/status` (whether the server still knows this browser's subscription); at the root `/push` for the club subscription and `/bild/wochenende.png`, the weekend's home games as a shareable image; `/tafel/`, the next throw-offs of all teams in time order, weekdays included, with their state (running, finished, postponed, new date) — `?monitor=1` turns it into a hall monitor with large type that reloads itself every minute; the start page also shows today's games, the results of the last weekend with a match, and per team place, points as plus:minus („6:4“) and the league). 404 while `SITE_ENABLED=false`. |
 | `POST /telegram/webhook/:secret` | path + header secret | Telegram updates. |
 | `GET /inline/:art.jpg` | HMAC signature in URL | Images for the bot's inline mode. |
 
@@ -210,9 +210,10 @@ Without the script the frame keeps its fixed height and scrolls inside; everythi
 Tables keep their Todoteck names (`handball_team_match`, `handball_standings`,
 `handball_bot_*`, `handball_roster`, `handball_match_player`, `handball_match_change`,
 `handball_team_logo`, `handball_site_subscription`, `handball_opponent_form`) so the
-import is one-to-one, plus `settings` (VAPID keys, `cfg.*` values of the settings page), `settings_audit` (its change log) and `handball_bot_subscriber.team_ids`
+import is one-to-one, plus `clubdesk_photo` (photos from the club website), `settings` (VAPID keys, `cfg.*` values of the settings page), `settings_audit` (its change log) and `handball_bot_subscriber.team_ids`
 (the per-chat team selection). Migrations are the SQL files in `drizzle/`, applied once
-each and recorded in `migrations`.
+each and recorded in `migrations`. Some columns are kept but no longer written:
+`handball_site_subscription.user_agent` (emptied by migration 0007), `report_text` and `notified_*`.
 
 ## Security aspects
 
@@ -332,7 +333,7 @@ npm run build        # dist/
 
 ## Versioning
 
-Images are built only by the manual workflow **Publish Docker Image**
+Images are built only by the manual workflow **handballteck · Docker-Image**
 (`.github/workflows/publish.yml`, `workflow_dispatch`). Its `quality` job runs
 typecheck and tests; the image job needs it. The tag follows the branch chosen under
 „Use workflow from“:

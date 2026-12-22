@@ -48,6 +48,24 @@ describe('Register', () => {
     expect(p('TEAM_GROUPS', '')).toEqual({ ok: true, wert: '' });
   });
 
+  it('kennt jede Variable aus .env.example: auf der Seite oder in beiden Listen „nur Umgebung“ (DOC-4-101)', async () => {
+    const { EINSTELLUNGEN } = await import('../lib/settingsRegistry');
+    const env = readFileSync('.env.example', 'utf8');
+    const variablen = [...env.matchAll(/^#? ?([A-Z][A-Z_]+)=/gm)].map(m => m[1]!);
+    expect(variablen.length).toBeGreaterThan(30);
+    const listen = {
+      '.env.example': /Nur Umgebung bleiben:([\s\S]*?)\.\r?\n/.exec(env)![1]!,
+      README: /\*\*Environment only:\*\*([\s\S]*?)account\./.exec(readFileSync('README.md', 'utf8'))![1]!,
+    };
+    const aufDerSeite = new Set<string>(EINSTELLUNGEN.map(e => e.key));
+    for (const [wo, liste] of Object.entries(listen)) {
+      const namen = liste.match(/[A-Z][A-Z_]+\*?/g)!;
+      const genannt = (v: string) => namen.some(n => n.endsWith('*') ? v.startsWith(n.slice(0, -1)) : n === v);
+      expect(variablen.filter(v => !aufDerSeite.has(v) && !genannt(v)), wo).toEqual([]);
+      expect(variablen.filter(v => aufDerSeite.has(v) && genannt(v)), `${wo}: doppelt`).toEqual([]);
+    }
+  });
+
   it('steht vollständig in .env.example und README', async () => {
     const { EINSTELLUNGEN, STATUS_GEHEIMNISSE } = await import('../lib/settingsRegistry');
     const env = readFileSync('.env.example', 'utf8');

@@ -7,8 +7,8 @@
  * `routes/settings.ts`) — aus, solange `ADMIN_PASSWORD` fehlt.
  *
  * Die CSP ist die der Microsite: Skripte nur von hier (kein Inline-JS —
- * `app.js` ist eine eigene Route), Stile ebenso (kein `style="…"` im HTML), Bilder als
- * Data-URI (die Logos sind eingebettet). Ein Fremdziel hat die Seite nicht.
+ * `app.js` ist eine eigene Route), Stile ebenso (kein `style="…"` im HTML), Bilder von
+ * hier oder als Data-URI. Ein Fremdziel hat die Seite nicht.
  */
 import Fastify, { LogController, type FastifyInstance, type RouteOptions } from 'fastify';
 import helmet from '@fastify/helmet';

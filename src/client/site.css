@@ -369,10 +369,6 @@ details.more[open] summary::before{transform:rotate(90deg)}
 .torfolge{margin:6px 0 0;font-size:var(--fs-sm);color:var(--muted);line-height:1.6}
 .torfolge b{color:var(--text)}
 .geschichte{margin-top:var(--space-15);font-size:var(--fs-sm)}
-.bericht{margin-top:10px;font-size:var(--fs-base);line-height:1.55}
-.bericht h4{font-family:'Barlow Condensed',sans-serif;font-size:var(--fs-md);font-weight:700;text-transform:uppercase;color:var(--hd);margin:12px 0 4px}
-.bericht p{margin:0 0 8px}
-.bericht .quelle{font-size:var(--fs-sm);color:var(--muted)}
 .toast{position:fixed;left:50%;bottom:calc(16px + env(safe-area-inset-bottom));transform:translateX(-50%);z-index:20;max-width:calc(100vw - 32px);padding:12px 20px;border-radius:var(--r-lg);border:2px solid var(--a);background:var(--g);color:var(--on-dark);font-family:'Barlow Condensed',sans-serif;font-size:var(--fs-lg);font-weight:700;text-transform:uppercase;letter-spacing:.03em;box-shadow:0 8px 24px rgba(0,0,0,.35);text-align:center}
 .livetore li b+b{margin-left:2px}
 details.ticker{margin-top:6px}

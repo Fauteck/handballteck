@@ -118,7 +118,7 @@ Dann umziehen:
 
 ## Betrieb
 
-- **Weg einer Änderung:** Feature-Branch per Dispatch (`Publish Docker Image`) als `:dev`
+- **Weg einer Änderung:** Feature-Branch per Dispatch (`handballteck · Docker-Image`) als `:dev`
   bauen; Home Assistant rollt es auf die Testinstanz (NAS1) aus. Dort prüfen, dann mergen
   und den Dispatch auf `main` starten: Er baut `:latest` und den SHA-Tag. Home Assistant
   meldet ihn nur, ausgerollt wird hier von Hand.
