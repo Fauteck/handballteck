@@ -77,6 +77,14 @@ export async function buildServer(opts: { logger?: boolean | object; onRoute?: (
     if (fehlerProtokolliert.has(request)) return;
     request.log.info({ req: request, res: reply, responseTime: reply.elapsedTime }, reply.statusCode >= 400 ? 'Anfrage abgewiesen' : 'Anfrage langsam');
   });
+  // Bricht der Besucher oder der Proxy vorher ab, läuft der Hook oben nicht: Gerade die langsamsten
+  // Anfragen fehlten sonst im Log.
+  const beginn = new WeakMap<object, number>();
+  fastify.addHook('onRequest', async request => { beginn.set(request, performance.now()); });
+  fastify.addHook('onRequestAbort', async request => {
+    const dauer = performance.now() - (beginn.get(request) ?? performance.now());
+    if (dauer >= LANGSAM_MS) request.log.info({ req: request, responseTime: dauer }, 'Anfrage abgebrochen');
+  });
   setServiceLogger(fastify.log);
   // Eigene Antworten statt Fastifys: Ein 500 nennt dem Aufrufer nicht den Text der Ausnahme,
   // und wer einen alten Link öffnet, bekommt eine Seite mit dem Weg zur Startseite.

@@ -669,7 +669,8 @@
     }
     function fokusZurueck(f) {
       if (!f || f.el.isConnected) return;
-      var abschnitt = document.getElementById(f.abschnitt);
+      // Die Spielseite wechselt beim Anwurf und nach dem Abpfiff zwischen diesen beiden.
+      var abschnitt = document.getElementById(f.abschnitt) || document.getElementById({ spiel: 'naechstes', naechstes: 'spiel' }[f.abschnitt] || '');
       if (!abschnitt) return;
       var treffer = gleiche(abschnitt, f.kennung);
       var ziel = treffer[f.stelle] || treffer[0];

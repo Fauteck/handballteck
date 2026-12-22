@@ -99,6 +99,7 @@ describe('Zugriffsprotokoll (OBS-4-109)', () => {
     const { buildServer } = await import('../server');
     const laut = await buildServer({ logger: { level: 'info', stream: { write: (z: string) => { zeilen.push(JSON.parse(z) as Record<string, unknown>); } } } });
     laut.get('/__kaputt', async () => { throw new Error('innen kaputt'); });
+    laut.get('/__haengt', async (_request, reply) => { await new Promise(r => setTimeout(r, 1500)); return reply.send('ok'); });
     laut.get('/__voll', async (_request, reply) => reply.code(503).send({ error: 'voll' }));
     laut.get('/__langsam', async (_request, reply) => { await new Promise(r => setTimeout(r, 1050)); return reply.send('ok'); });
     try {
@@ -114,6 +115,12 @@ describe('Zugriffsprotokoll (OBS-4-109)', () => {
       expect(voll[0]).toMatchObject({ reqId: expect.any(String), res: { statusCode: 503 } });
       expect(await nach('/gibt/es/nicht')).toHaveLength(1);
       expect(await nach('/__langsam')).toHaveLength(1);
+      // Abgebrochen, bevor die Antwort da ist: nur ab einer Sekunde eine Zeile.
+      const adresse = await laut.listen({ port: 0, host: '127.0.0.1' });
+      zeilen.length = 0;
+      for (const ms of [100, 1020]) await fetch(`${adresse}/__haengt`, { signal: AbortSignal.timeout(ms) }).catch(() => undefined);
+      await new Promise(r => setTimeout(r, 100));
+      expect(zeilen.filter(z => z.msg === 'Anfrage abgebrochen')).toEqual([expect.objectContaining({ req: expect.objectContaining({ url: '/__haengt' }) })]);
     } finally { await laut.close(); }
   });
 });

@@ -193,9 +193,11 @@ describe('Live-Abruf', () => {
     await page.clock.install();
     await page.goto(basis + SPIEL);
     expect(await page.textContent('#spiel')).toContain('vs.');
+    await page.focus('#spiel .teilen');
     laeuft(7, 5);
     await abruf(SPIEL, 165 * MINUTE);
     await page.waitForSelector('#naechstes');
+    expect(await page.evaluate(() => document.activeElement?.closest('section')?.id)).toBe('naechstes');
     expect(await page.locator('#spiel').count()).toBe(0);
     // Der Rückweg bleibt oben, die Live-Ansicht folgt darunter.
     expect(await page.evaluate(() => Array.from(document.querySelectorAll('#inhalt > *')).map(e => e.id))).toEqual(['zurueck', 'naechstes']);
@@ -207,9 +209,17 @@ describe('Live-Abruf', () => {
     expect(await page.textContent('.toast')).toContain('8:5');
     expect(await page.isVisible('#naechstes .spielinfo')).toBe(true);
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS_DIR}/spielseite-live.png`, fullPage: true });
-    setze('m3', { status: 'finished', score_home: 28, score_away: 25 });
+    // Beendet, aber noch ohne Ergebnis: der letzte Live-Stand statt „vs.“.
+    setze('m3', { status: 'finished', score_home: null, score_away: null });
     await abruf(SPIEL);
+    expect(await page.textContent('#naechstes')).toMatch(/Abpfiff\s*Sieg/);
+    expect(await page.textContent('#naechstes .tore-gross')).toBe('8:5');
+    expect(await page.locator('#naechstes .teilen').count()).toBe(1);
+    await page.focus('#naechstes .teilen');
+    setze('m3', { status: 'finished', score_home: 28, score_away: 25 });
+    await abruf(SPIEL, 11 * MINUTE);
     await page.waitForSelector('#spiel');
+    expect(await page.evaluate(() => document.activeElement?.closest('section')?.id)).toBe('spiel');
     expect(await page.textContent('#spiel .tore-gross')).toBe('28:25');
     expect(await page.locator('#naechstes').count()).toBe(0);
     expect(await page.title()).toContain('28:25');

@@ -15,9 +15,22 @@ const quellen = dateien.filter(d => !d.name.startsWith('__tests__/'));
 /** Ohne Kommentare und ohne Zeichenketten aus einem Wort — `'sendMessage'` ist kein Aufruf. */
 const nurCode = (t: string) => t.replace(/(^|\s)\/\*[\s\S]*?\*\//g, '$1').replace(/(^|\s)\/\/.*$/gm, '$1').replace(/'\w+'/g, "''");
 
+/** `export * from`, `export { X } from` oder ein importierter Name in einer Exportliste. */
+function reichtDurch(text: string): boolean {
+  if (/^export (?:type )?(?:\*|\{[^}]*\}\s*from)/m.test(text)) return true;
+  const namen = (liste: string) => liste.split(',').map(n => n.trim().replace(/^type /, '')).filter(Boolean);
+  const importiert = new Set([...text.matchAll(/^import [^;]*?\{([^}]*)\}\s*from/gm)].flatMap(m => namen(m[1]!).map(n => n.split(' as ').at(-1)!)));
+  return [...text.matchAll(/^export (?:type )?\{([^}]*)\}/gm)].some(m => namen(m[1]!).some(n => importiert.has(n.split(' as ')[0]!)));
+}
+
 describe('Exporte', () => {
+  it('erkennt jede Form des Durchreichens', () => {
+    for (const t of ["export * from './a';", "export { A } from './a';", "export type { A } from './a';", "import { A, type B } from './a';\nexport { A };", "import {\n  A as C,\n} from './a';\nexport { C };"]) expect(reichtDurch(t), t).toBe(true);
+    for (const t of ["import { A } from './a';\nconst B = A;\nexport { B };", 'export const A = 1;']) expect(reichtDurch(t), t).toBe(false);
+  });
+
   it('reicht kein Modul ein anderes durch', () => {
-    expect(quellen.filter(d => /^export (\*|\{[^}]*\} from)/m.test(d.text)).map(d => d.name)).toEqual([]);
+    expect(quellen.filter(d => reichtDurch(d.text)).map(d => d.name)).toEqual([]);
   });
 
   it('hat keinen Export, den niemand benutzt', () => {

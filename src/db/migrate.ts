@@ -31,5 +31,8 @@ export function runMigrations(): string[] {
     lauf();
     neu.push(datei);
   }
+  // Nach einem Rückweg auf eine Fassung vor 0007 stehen wieder Browserkennungen in der Spalte, und 0007
+  // läuft kein zweites Mal. Rohes SQL, weil das Schema die Spalte nicht mehr kennt.
+  sqlite.prepare('UPDATE handball_site_subscription SET user_agent = NULL WHERE user_agent IS NOT NULL').run();
   return neu;
 }

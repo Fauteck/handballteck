@@ -11,7 +11,7 @@ import { matchPlayers, playerNames } from './handballStatistik';
 import { h, ico, routenLinks, statusWort, DATUM_LANG, ZEIT, teilenHtml, STAND, TAG_ISO, standHeimGast, gegnerVon, DATUM_KURZ, SITE_TITEL, punkteText, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, liveAttribute, sprungleisteHtml, logoPfad, inTagen, bildHtml } from './handballSiteBasis';
 import { siteCssText } from './handballSiteDateien';
 import { rechtlichesHtml, type SiteTeamLink, type SiteRenderOptions, heroHtml, verpassenHtml, gruppenKaesten } from './handballSite';
-import { spielverlaufSvg, spielGeschichteHtml, torfolgeText, VIBRATION_KNOPF, tickerEreignisse, ereignisKlartext, liveSpielHtml } from './handballSiteLive';
+import { spielverlaufSvg, spielGeschichteHtml, torfolgeText, VIBRATION_KNOPF, tickerEreignisse, ereignisKlartext, liveSpielHtml, fazitHtml } from './handballSiteLive';
 import { inhaltsHash, SITE_THEME_JS, SITE_APP_JS } from './handballSiteAssets';
 import { type HandballTeamView, HANDBALL_GROUPS } from './handballSicht';
 import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
@@ -86,11 +86,17 @@ function teamsEineEbeneTiefer(teams: SiteTeamLink[]): SiteTeamLink[] {
  * nicht auf der Seite, nur der Verweis auf den Bogen (PDF). Läuft das Spiel,
  * steht statt der Paarung die Live-Ansicht der Mannschaftsseite da, und die
  * Seite holt sich den Stand selbst (FEA-3-103): Ein geteilter Link gilt vor,
- * während und nach dem Spiel. Null, wenn die Mannschaft dieses Spiel nicht hat.
+ * während und nach dem Spiel. Zwischen Abpfiff und gemeldetem Ergebnis steht das Fazit
+ * aus dem letzten Live-Stand. Null, wenn die Mannschaft dieses Spiel nicht hat.
  */
 export function renderSpielHtml(team: HandballTeamView, matchId: string, opts: SiteRenderOptions): string | null {
-  const m = team.matches.find(x => x.match_id === matchId);
-  if (!m) return null;
+  const gefunden = team.matches.find(x => x.match_id === matchId);
+  if (!gefunden) return null;
+  // Torfolge und Halbzeit kommen erst Minuten nach dem Endstand: Bis dahin gilt, was der Live-Takt zuletzt sah.
+  const letzter = gefunden.nachlauf ?? null;
+  const m = letzter && gefunden.events === null
+    ? { ...gefunden, events: letzter.items.filter(e => e.goal), halftime_home: gefunden.halftime_home ?? letzter.halftime?.home ?? null, halftime_away: gefunden.halftime_away ?? letzter.halftime?.away ?? null }
+    : gefunden;
   const now = opts.now ?? new Date();
   const start = new Date(m.starts_at);
   const fertig = (m.status === 'finished' || m.rated) && m.score_home !== null && m.score_away !== null;
@@ -112,9 +118,11 @@ export function renderSpielHtml(team: HandballTeamView, matchId: string, opts: S
   const bild = bildArt ? `bild/${bildArt}.png?match=${encodeURIComponent(m.match_id)}` : null;
   const teilen = teilenHtml({ url: `${opts.baseUrl}spiel/${encodeURIComponent(m.match_id)}`, titel, text: stand ? `Endstand: ${m.home_name} ${stand} ${m.away_name}` : `${paarung} · ${DATUM_LANG.format(start)}, ${ZEIT.format(start)} Uhr`, bild: bild ? `../${bild}` : null });
   const kopf = heroHtml(team, logo, now, teamsEineEbeneTiefer(opts.teams ?? []), '', '../../');
+  const teilenLeise = teilen.replace('class="btn teilen"', 'class="btn ghost teilen"');
+  const oben = fertig ? null : m.is_live ? liveSpielHtml(team, m, now, teilenLeise) : letzter ? fazitHtml(team, m, letzter, null, teilenLeise) : null;
   // Die Kennung am Rückweg: Dahinter setzt der Live-Abruf ein, was neu dazukommt.
   const inhalt = `<p id="zurueck"><a class="zurueck" href="../">← Zur Mannschaftsseite</a></p>
-${m.is_live && !fertig ? liveSpielHtml(team, m, now, teilen.replace('class="btn teilen"', 'class="btn ghost teilen"')) : `<section class="card" id="spiel">
+${oben ?? `<section class="card" id="spiel">
   <h2>${fertig ? 'Endstand' : 'Spiel'}${status && !fertig ? ` <span class="badge">${h(status)}</span>` : ''}</h2>
   <div class="spielstand" aria-label="${fertig ? 'Endstand' : 'Paarung'}">
     <span class="seite">${h(m.home_name)}</span>

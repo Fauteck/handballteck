@@ -586,6 +586,48 @@ describe('Unvollständiger Tageslauf (OBS-3-106)', () => {
   });
 });
 
+describe('Mehrere Staffeln einer Mannschaft (OBS-3-106)', () => {
+  const mittag = new Date(); mittag.setUTCHours(10, 0, 0, 0);
+  /** Zwei Staffeln; `antworten` liefert je Staffel die Tabellenantwort. */
+  function zweiStaffeln(antworten: Record<string, () => Response>) {
+    const zahl: Record<string, number> = {};
+    const zwei = spiel({ id: 2, date: quellzeit(mittag.getTime() + 60 * 3600_000) }) as Record<string, unknown>;
+    const spiele = [spiel({ id: 1, date: quellzeit(mittag.getTime() + 30 * 3600_000) }), JSON.parse(JSON.stringify(zwei).replaceAll('12800', '12801')) as unknown];
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      const u = String(url);
+      if (!u.includes('/api/new/')) return Promise.resolve(antwort(SEITE));
+      if (u.includes('/seasons')) return Promise.resolve(antwort({ data: [{ id: 2627, name: 'S', is_active: true }] }));
+      if (u.includes('/matches?')) return Promise.resolve(antwort({ data: spiele }));
+      const staffel = u.includes('/standings?') ? Object.keys(antworten).find(k => u.includes(k)) : undefined;
+      if (staffel) { zahl[staffel] = (zahl[staffel] ?? 0) + 1; return Promise.resolve(antworten[staffel]!()); }
+      return Promise.resolve(antwort({ data: [] }));
+    }) as unknown as typeof fetch;
+    return zahl;
+  }
+  const uhr = (min: number) => { vi.setSystemTime(mittag.getTime() + min * 60_000); };
+  beforeEach(() => { trageTeamEin(); vi.useFakeTimers({ toFake: ['Date'] }); uhr(0); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('holt die zweite Tabelle auch, wenn die erste scheitert', async () => {
+    const zahl = zweiStaffeln({ 12800: () => antwort(TABELLE, 503) as Response, 12801: () => antwort(TABELLE) as Response });
+    await mod.syncHandballTeams();
+    uhr(20); await mod.syncHandballTeams();
+    expect(zahl['12801']).toBe(1);
+    expect(dbRef.select().from(schemaRef.handball_standings).all().map(s => s.phase_id)).toEqual([12801]);
+  });
+
+  it('nennt einen Pokal ohne Tabelle nach einem Aussetzer nicht dauerhaft im Betriebsstand', async () => {
+    let kaputt = true;
+    zweiStaffeln({ 12800: () => antwort(TABELLE) as Response, 12801: () => antwort(kaputt ? TABELLE : { data: [] }, kaputt ? 503 : 200) as Response });
+    await mod.syncHandballTeams();
+    uhr(1);
+    expect(mod.getHandballHealth().lastError).toBeTruthy();
+    kaputt = false;
+    uhr(20); await mod.syncHandballTeams();
+    expect(mod.getHandballHealth().lastError).toBeNull();
+  });
+});
+
 describe('Spiele, die nicht mehr im Spielplan stehen (ARC-3-105)', () => {
   const STUNDE = 3600_000;
   const start = Date.now();
@@ -614,6 +656,27 @@ describe('Spiele, die nicht mehr im Spielplan stehen (ARC-3-105)', () => {
     expect(zeile(1)).toMatchObject({ status: 'scheduled', missing_since: null });
   });
 
+  /** Spiel 1 steht unter Nummer 99 im Plan, um `versatz` Tage verschoben. */
+  const umnummeriert = async (versatz: number, stunden: number) => {
+    vi.setSystemTime(start + stunden * STUNDE);
+    quelle([...plan([2, 3, 4]), spiel({ id: 99, round: 1, date: quellzeit(start + (10 + versatz) * 24 * STUNDE) })]);
+    await mod.syncHandballTeams(true);
+  };
+
+  it('meldet ein neu nummeriertes Spiel nicht als abgesetzt', async () => {
+    await lauf([1, 2, 3, 4], 0);
+    for (const h of [24, 48, 72]) await umnummeriert(0, h);
+    expect(zeile(1).status).toBe('cancelled');
+    expect(zeile(99).status).toBe('scheduled');
+    expect(mod.changesFor(TEAM)).toEqual([]);
+  });
+
+  it('meldet einen neuen Termin unter neuer Nummer als Verlegung', async () => {
+    await lauf([1, 2, 3, 4], 0);
+    for (const h of [24, 48, 72]) await umnummeriert(2, h);
+    expect(mod.changesFor(TEAM).map(c => [c.match_id, c.kind, c.old_starts_at, c.new_starts_at])).toEqual([['99', 'rescheduled', zeile(1).starts_at, zeile(99).starts_at]]);
+  });
+
   it('ändert bei einer halben Antwort nichts und vergisst ein einmaliges Fehlen', async () => {
     await lauf([1, 2, 3, 4, 5, 6, 7, 8], 0);
     for (const h of [24, 48, 72]) await lauf([5, 6, 7, 8], h);
@@ -623,6 +686,19 @@ describe('Spiele, die nicht mehr im Spielplan stehen (ARC-3-105)', () => {
     await lauf([2, 3, 4, 5, 6, 7, 8], 100);
     expect(zeile(1).status).toBe('scheduled');
     expect(mod.changesFor(TEAM)).toEqual([]);
+  });
+});
+
+describe('Browserkennung (COM-2-101)', () => {
+  it('leert die alte Spalte bei jedem Start, auch wenn eine ältere Fassung sie wieder gefüllt hat', async () => {
+    const { sqlite } = await import('../db');
+    const { runMigrations } = await import('../db/migrate');
+    sqlite.exec('DELETE FROM handball_site_subscription');
+    const pflicht = (sqlite.prepare("SELECT name, type FROM pragma_table_info('handball_site_subscription') WHERE \"notnull\" = 1 AND dflt_value IS NULL AND name != 'user_agent' AND NOT (pk = 1 AND type = 'INTEGER')").all() as Array<{ name: string; type: string }>);
+    sqlite.prepare(`INSERT INTO handball_site_subscription (${pflicht.map(s => s.name).join(', ')}, user_agent) VALUES (${pflicht.map(s => (s.type === 'INTEGER' ? '1' : "'x'")).join(', ')}, 'Mozilla/5.0')`).run();
+    expect(runMigrations()).toEqual([]);
+    expect(sqlite.prepare('SELECT user_agent FROM handball_site_subscription').all()).toEqual([{ user_agent: null }]);
+    sqlite.exec('DELETE FROM handball_site_subscription');
   });
 });
 

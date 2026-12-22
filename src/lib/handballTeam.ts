@@ -181,6 +181,7 @@ function leerText(teamIds: readonly string[]): string {
 export function abrufsperrenAufheben(): void {
   backoff.clearBackoff(BACKOFF_KEY);
   leereMannschaften.clear();
+  ohneTabelle.clear();
 }
 
 export function getHandballHealth(): { lastError: string | null } {
@@ -275,8 +276,7 @@ function upsertMatch(teamId: string, m: HandballMatch): void {
 const FEHLT_AB_MS = 12 * 60 * 60 * 1000;
 
 /**
- * ARC-3-105: Spiele, die der Spielplan der Quelle nicht mehr nennt, etwa weil sie unter anderer
- * Nummer neu angesetzt sind. Der Abruf legt Spiele nur an und ändert sie; ein verschwundenes
+ * ARC-3-105: Spiele, die der Spielplan der Quelle nicht mehr nennt. Der Abruf legt Spiele nur an und ändert sie; ein verschwundenes
  * blieb sonst „Nächstes Spiel“ und wurde angekündigt. Beim ersten Fehlen nur gemerkt, danach als
  * abgesetzt markiert und einmal gemeldet; steht es wieder im Plan, gilt wieder dessen Status.
  *
@@ -304,7 +304,9 @@ function fehlendeAbsetzen(teamId: string, saisonId: number, spiele: readonly Han
     if (jetzt - Date.parse(r.missing_since) < FEHLT_AB_MS) continue;
     db.update(handball_team_match).set({ status: 'cancelled', status_name: 'Nicht mehr im Spielplan', updated_at: now }).where(eq(handball_team_match.id, r.id)).run();
     serviceLog.info({ team: teamId, spiel: r.match_id }, '[handball] Spiel steht nicht mehr im Spielplan der Quelle — als abgesetzt markiert');
-    if (Date.parse(r.starts_at) > jetzt) {
+    // Steht dieselbe Partie zum selben Termin im Plan, findet sie statt: nichts zu melden.
+    const findetStatt = spiele.some(m => m.phaseId === r.phase_id && m.homeId === r.home_id && m.awayId === r.away_id && m.startsAt === r.starts_at);
+    if (!findetStatt && Date.parse(r.starts_at) > jetzt) {
       db.insert(handball_match_change).values({
         team_id: teamId, match_id: r.match_id, kind: 'cancelled',
         old_starts_at: r.starts_at, new_starts_at: r.starts_at, detected_at: now,
@@ -313,9 +315,44 @@ function fehlendeAbsetzen(teamId: string, saisonId: number, spiele: readonly Han
   }
 }
 
+/**
+ * Dieselbe Partie unter neuer Nummer: Ein bekanntes Spiel fehlt im Plan, und in diesem Lauf taucht
+ * erstmals eines mit gleicher Staffel, gleichem Heim- und gleichem Gastteam auf. Das alte Spiel
+ * verschwindet dann ohne Meldung; ein anderer Termin wird als Verlegung des neuen gemeldet.
+ */
+function ersetzteAbsetzen(teamId: string, vorher: ReadonlyArray<typeof handball_team_match.$inferSelect>, spiele: readonly HandballMatch[]): void {
+  const imPlan = new Set(spiele.map(m => m.id));
+  const bekannt = new Set(vorher.map(r => r.match_id));
+  const neue = spiele.filter(m => !bekannt.has(m.id));
+  const jetzt = Date.now();
+  const now = new Date(jetzt).toISOString();
+  for (const alt of vorher) {
+    if (neue.length === 0) return;
+    if (imPlan.has(alt.match_id) || (alt.status !== 'scheduled' && alt.status !== 'postponed')) continue;
+    const gleich = neue.filter(m => m.phaseId === alt.phase_id && m.homeId === alt.home_id && m.awayId === alt.away_id);
+    const neu = gleich.find(m => m.startsAt === alt.starts_at) ?? gleich[0];
+    if (!neu) continue;
+    neue.splice(neue.indexOf(neu), 1);
+    db.update(handball_team_match)
+      .set({ status: 'cancelled', status_name: 'Neu angesetzt', missing_since: alt.missing_since ?? now, updated_at: now })
+      .where(eq(handball_team_match.id, alt.id)).run();
+    serviceLog.info({ team: teamId, spiel: alt.match_id, neu: neu.id }, '[handball] Spiel steht unter neuer Nummer im Spielplan');
+    const aenderung = erkenneAenderung(alt, neu, jetzt);
+    if (aenderung) {
+      db.insert(handball_match_change).values({
+        team_id: teamId, match_id: neu.id, kind: aenderung,
+        old_starts_at: alt.starts_at, new_starts_at: neu.startsAt, detected_at: now,
+      }).run();
+    }
+  }
+}
+
 /** Den geholten Spielplan einer Mannschaft übernehmen. */
 function uebernehmeSpielplan(teamId: string, saisonId: number, spiele: readonly HandballMatch[]): void {
+  const vorher = db.select().from(handball_team_match)
+    .where(and(eq(handball_team_match.team_id, teamId), eq(handball_team_match.season_id, saisonId))).all();
   for (const m of spiele) upsertMatch(teamId, m);
+  ersetzteAbsetzen(teamId, vorher, spiele);
   fehlendeAbsetzen(teamId, saisonId, spiele);
   merkeSpielplan(teamId, saisonId);
 }
@@ -742,7 +779,7 @@ async function tabelleHolen(phase: { phaseId: number; seasonId: number; name: st
   } catch (err) {
     teilGescheitert(teil, err);
     // Ein Pokal ohne Tabelle ist keine leere Tabelle, sondern keine.
-    if (err instanceof HandballEmptyError) return 0;
+    if (err instanceof HandballEmptyError) { ohneTabelle.delete(phase.phaseId); return 0; }
     ohneTabelle.set(phase.phaseId, phase.name);
     throw err;
   }
@@ -936,7 +973,8 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
           const spiele = await fetchTeamMatches(teamId, saison.id);
           spieleErhalten = true;
           uebernehmeSpielplan(teamId, saison.id, spiele);
-          // Scheitert die Tabelle, endet der Lauf dieser Mannschaft hier — Kader und Gegner holt dann ein späterer Takt.
+          // Scheitert eine Tabelle, endet der Lauf dieser Mannschaft hier — die übrigen Teile holt dann ein späterer Takt.
+          for (const p of phasenVon(teamId)) if (!tabellenSchon.has(p.phaseId)) teile.vormerken(`tabelle:${p.phaseId}`, jetzt);
           teile.vormerken(`kader:${teamId}`, jetzt);
           teile.vormerken(`gegner:${teamId}`, jetzt);
           fetched += await tabellenHolen(teamId, tabellenSchon);
