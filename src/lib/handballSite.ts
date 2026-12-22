@@ -689,7 +689,8 @@ export function renderSiteHtml(team: HandballTeamView, opts: SiteRenderOptions):
     ? `${opts.baseUrl}bild/spiel.png`
     : letztes && letztes.score_home !== null ? `${opts.baseUrl}bild/endstand.png?match=${encodeURIComponent(letztes.match_id)}` : null;
   const wettbewerb = team.standings[0]?.competition_name ?? aktuellesSpiel(team.matches)?.competition_name ?? '';
-  const titel = `${vereinsName(team.name)}${team.championship_name ? ` · ${team.championship_name}` : ''}`;
+  // Die Mannschaft zuerst: Tabs und Link-Vorschauen kürzen hinten (UXA-3-208). Trägt das Label den Verein schon, reicht es.
+  const titel = team.label.includes(clubName()) ? team.label : `${team.label} · ${vereinsName(team.name)}`;
   const botLink = handballBotLink();
   const botName = getHandballBotUsername();
   const telegram = botLink && botName ? { link: botLink, handle: `@${botName}` } : null;

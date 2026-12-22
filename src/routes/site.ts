@@ -30,7 +30,7 @@ import { z } from 'zod';
 import { siteConfig, siteRootUrl, istLiveFenster, LIVE_ABFRAGE_S } from '../lib/handballSiteBasis';
 import { siteTeam, renderSiteHtml, fotoFreigegeben, type SiteTeamLink } from '../lib/handballSite';
 import { renderStartManifest, renderFeedXml, renderSiteIcs, renderManifest } from '../lib/handballSiteFeeds';
-import { siteImagePng, siteImageWebp, siteImageFehlt, bildBreite, wochenendePng, siteLogoPng, siteFontPath, istBildArt, siteCssText } from '../lib/handballSiteDateien';
+import { siteImagePng, siteImageWebp, siteImageFehlt, bildBreite, wochenendePng, wochenendeVorschauPng, siteLogoPng, siteFontPath, istBildArt, siteCssText } from '../lib/handballSiteDateien';
 import { SITE_SW_JS, SITE_APP_JS, SITE_THEME_JS, inhaltsHash } from '../lib/handballSiteAssets';
 import { renderSpielHtml, renderStartHtml, renderTafelHtml } from '../lib/handballSitePages';
 import { fotoJpeg } from '../lib/clubdesk';
@@ -268,6 +268,14 @@ export async function siteRoutes(fastify: FastifyInstance) {
     const erste = sicht.configured ? sicht.teams[0] : undefined;
     if (!sicht.configured || !erste || !siteConfig(erste.team_id).enabled) return nichtDa(reply);
     return sendeBild(request, reply, await wochenendePng(sicht.teams), 'image/png');
+  });
+
+  // Dasselbe Wochenende in 1600×900 für die Vorschau eines geteilten Links (`og:image` der Startseite).
+  fastify.get('/bild/wochenende-vorschau.png', limit(BILD_LIMIT), async (request, reply) => {
+    const sicht = seitenUebersicht();
+    const erste = sicht.configured ? sicht.teams[0] : undefined;
+    if (!sicht.configured || !erste || !siteConfig(erste.team_id).enabled) return nichtDa(reply);
+    return sendeBild(request, reply, await wochenendeVorschauPng(sicht.teams), 'image/png');
   });
 
   // Manifest und Service Worker der Startseite — die Wurzel ist der Scope, die Mannschaften liegen darin.

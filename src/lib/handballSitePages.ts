@@ -362,8 +362,11 @@ export function renderStartHtml(teams: HandballTeamView[], opts: { teams: SiteTe
   </div>
 </div></header>`;
   const fuss = `<div>Daten von <a href="https://www.handball.net" target="_blank" rel="noopener noreferrer">handball.net</a>${opts.stand ? ` · Stand ${h(STAND.format(new Date(opts.stand)))} Uhr` : ''}. Spielzeiten in deutscher Ortszeit.</div>`;
+  // Geteilt zeigt die Startseite die Heimspiele, ohne welche das Logo (UXA-3-208). Der Freitag in der
+  // Adresse gibt jedem Wochenende eine eigene: Messenger merken sich Vorschaubilder je Adresse.
+  const ogBild = heimspiele.length > 0 ? `${opts.baseUrl}bild/wochenende-vorschau.png?ab=${we.fr}` : `${opts.baseUrl}${encodeURIComponent(erste.team_id)}/logo.png`;
   return unterseiteHtml({
-    titel, beschreibung, url: opts.baseUrl, ogBild: `${opts.baseUrl}${encodeURIComponent(erste.team_id)}/logo.png`, ogLogo: true,
+    titel, beschreibung, url: opts.baseUrl, ogBild, ogLogo: heimspiele.length === 0,
     dateien: `./${encodeURIComponent(erste.team_id)}/`,
     kopf: kopf + sprungleisteHtml([
       ['live', liveHtml ? 'Läuft gerade' : 'Live', liveHtml || liveLeerHtml],

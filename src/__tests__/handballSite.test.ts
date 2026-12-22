@@ -289,7 +289,7 @@ describe('Handball-Microsite', () => {
         expect((await get(`/${TEAM}/`)).body).toContain('<span class="kicker">Wölfe Voreifel</span>');
         expect((await get(`/${TEAM}/spiel/m1`)).body).toContain('<span class="kicker">Wölfe Voreifel</span>');
         // Auch Browser-Tab, App-Name und Feed.
-        expect((await get(`/${TEAM}/`)).body).toContain('<title>Wölfe Voreifel · B-Jugend</title>');
+        expect((await get(`/${TEAM}/`)).body).toContain('<title>B-Jugend · Wölfe Voreifel</title>');
         expect((await get(`/${TEAM}/manifest.webmanifest`)).json()).toMatchObject({ name: 'Wölfe Voreifel B-Jugend', short_name: 'B-Jugend' });
         expect((await get(`/${TEAM}/feed.xml`)).body).toContain('<title>Wölfe Voreifel</title>');
       } finally {
@@ -1086,7 +1086,7 @@ describe('Handball-Microsite', () => {
     const spiel = (await get(`/${TEAM}/spiel/m1`)).body;
     expect(spiel).toContain('data-url="https://todo.test.local/96254/spiel/m1"');
     expect(spiel).toContain('property="og:image" content="https://todo.test.local/96254/bild/endstand.png?match=m1"');
-    // Die Startseite hat ein Vorschaubild (das Logo) und teilt sich selbst.
+    // Die Startseite hat ein Vorschaubild (ohne Heimspiel am Wochenende das Logo) und teilt sich selbst.
     const start = (await get('/')).body;
     expect(start).toContain('property="og:image" content="https://todo.test.local/96254/logo.png"');
     expect(start).toContain('name="twitter:card" content="summary"');
@@ -1627,6 +1627,38 @@ describe('Handball-Microsite', () => {
       expect(res.headers['content-type']).toBe('image/png');
       expect(res.rawPayload.subarray(1, 4).toString()).toBe('PNG');
       expect((await get('/')).body).toContain('data-bild="./bild/wochenende.png"');
+    });
+
+    it('zeigt beim Teilen der Startseite die Heimspiele in 1600×900 und nennt auf der Mannschaftsseite zuerst die Mannschaft (UXA-3-208)', async () => {
+      const { naechstesWochenende } = await import('../lib/handballSiteBasis');
+      const { default: sharp } = await import('sharp');
+      const we = naechstesWochenende(new Date());
+      // Ohne Heimspiel gibt es das Bild nicht, die Seite nennt das Logo.
+      expect((await get('/bild/wochenende-vorschau.png')).statusCode).toBe(404);
+      const vorlage = db.select().from(schema.handball_team_match).where(eq(schema.handball_team_match.id, `${TEAM}:m3`)).get()!;
+      const ids = Array.from({ length: 7 }, (_, i) => `we${i}`);
+      try {
+        for (const [i, id] of ids.entries()) {
+          db.insert(schema.handball_team_match).values({ ...vorlage, id: `${TEAM}:${id}`, match_id: id, starts_at: new Date(`${i < 5 ? we.sa : we.so}T${10 + i}:00:00Z`).toISOString() }).run();
+          // Mit einem Spiel wie mit sieben: immer dasselbe Format.
+          if (i !== 0 && i !== 6) continue;
+          const start = (await get('/')).body;
+          expect(start).toContain(`property="og:image" content="https://todo.test.local/bild/wochenende-vorschau.png?ab=${we.fr}"`);
+          expect(start).toContain('property="og:image:width" content="1600"');
+          expect(start).toContain('property="og:image:height" content="900"');
+          expect(start).toContain('name="twitter:card" content="summary_large_image"');
+          const bild = await get(`/bild/wochenende-vorschau.png?ab=${we.fr}`);
+          expect(bild.headers['content-type']).toBe('image/png');
+          expect(await sharp(bild.rawPayload).metadata()).toMatchObject({ width: 1600, height: 900 });
+        }
+      } finally {
+        for (const id of ids) db.delete(schema.handball_team_match).where(eq(schema.handball_team_match.id, `${TEAM}:${id}`)).run();
+      }
+      const team = (await get(`/${TEAM}/`)).body;
+      const label = /<h1>([^<]+)<\/h1>/.exec(team)![1];
+      expect(label).toMatch(/B-Jugend/);
+      expect(team).toContain(`<title>${label} · HSG Wölfe Voreifel</title>`);
+      expect(team).toContain(`property="og:title" content="${label} · HSG Wölfe Voreifel"`);
     });
 
     it('bringt Tab-Titel, Start-Ticker und Platzhalter für Bilder im Skript', async () => {

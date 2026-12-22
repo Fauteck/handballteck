@@ -518,24 +518,52 @@ export interface WeekendImageInput {
   days: Array<{ label: string; games: Array<{ time: string; team: string; opponent: string; venue: string | null }> }>;
   /** Text, wenn kein Spiel angesetzt ist. */
   empty?: string;
+  /** Feste Höhe (Link-Vorschau: 450): zeigt nur, was hineinpasst, und zählt den Rest. */
+  height?: number;
   brand?: ImageBrand | null;
   palette?: Partial<HandballPalette> | null;
 }
 
 const WE_DAY_H = 32;
 const WE_ROW_H = 54;
+/** Die Zeile „und N weitere“ im Bild mit fester Höhe. */
+const WE_REST_H = 26;
+
+/** Die ersten Spiele, die samt Tagesleisten in `platz` passen; bleibt etwas übrig, ist dessen Zeile schon abgezogen. */
+function wochenendeKuerzen(tage: WeekendImageInput['days'], platz: number): { tage: WeekendImageInput['days']; rest: number } {
+  const hoehe = (ds: WeekendImageInput['days']) => ds.reduce((a, d) => a + WE_DAY_H + d.games.length * WE_ROW_H + 10, 0);
+  const gesamt = tage.reduce((a, d) => a + d.games.length, 0);
+  if (hoehe(tage) <= platz) return { tage, rest: 0 };
+  const passend: WeekendImageInput['days'] = [];
+  let zahl = 0;
+  for (const d of tage) {
+    for (const g of d.games) {
+      const letzter = passend.at(-1);
+      const probe = letzter?.label === d.label
+        ? [...passend.slice(0, -1), { ...letzter, games: [...letzter.games, g] }]
+        : [...passend, { label: d.label, games: [g] }];
+      if (hoehe(probe) > platz - WE_REST_H) return { tage: passend, rest: gesamt - zahl };
+      passend.splice(0, passend.length, ...probe);
+      zahl++;
+    }
+  }
+  return { tage: passend, rest: gesamt - zahl };
+}
 
 /**
  * Das Wochenende zum Weiterschicken: je Tag eine Leiste, darunter die
  * Heimspiele mit Uhrzeit, Mannschaft, Gegner und Halle. Die Höhe folgt der
- * Zahl der Spiele; ohne Spiel steht ein Satz statt der Liste.
+ * Zahl der Spiele, außer mit `height` (Vorschau eines geteilten Links); ohne Spiel steht
+ * ein Satz statt der Liste.
  */
 export function renderWeekendSvg(input: WeekendImageInput): string {
   const th = themeFor(input.palette);
   const top = PAD + TITLE_SIZE + (input.subtitle ? SUB_SIZE + 10 : 0) + 18;
-  const tage = input.days.filter(d => d.games.length > 0);
+  const alle = input.days.filter(d => d.games.length > 0);
+  const unten = (input.brand ? FUSS_H : 0) + PAD;
+  const { tage, rest } = input.height ? wochenendeKuerzen(alle, input.height - top - unten) : { tage: alle, rest: 0 };
   const inhaltH = tage.length === 0 ? 60 : tage.reduce((a, d) => a + WE_DAY_H + d.games.length * WE_ROW_H + 10, 0);
-  const height = top + inhaltH + (input.brand ? FUSS_H : 0) + PAD;
+  const height = input.height ?? top + inhaltH + unten;
   const parts = rahmenHell(th, height);
   kopfHell(th, parts, input.title, input.subtitle, input.logo);
   let y = top;
@@ -550,7 +578,8 @@ export function renderWeekendSvg(input: WeekendImageInput): string {
       if (i % 2 === 1) parts.push(`<rect x="${PAD}" y="${y}" width="${WIDTH - 2 * PAD}" height="${WE_ROW_H}" fill="${th.L.zebra}"/>`);
       parts.push(`<line x1="${PAD}" y1="${y + WE_ROW_H}" x2="${WIDTH - PAD}" y2="${y + WE_ROW_H}" stroke="${th.L.line}" stroke-width="1"/>`);
       parts.push(text(PAD + 14, y + 33, 24, g.time, { cond: true, weight: 700, fill: th.L.accent }));
-      const links = PAD + 92;
+      // „10:30 Uhr“ ist in Barlow Condensed rund 80 px breit.
+      const links = PAD + 104;
       parts.push(text(links, y + 23, 19, kuerzen(g.team, 19, 330, true), { bold: true, fill: th.L.text }));
       parts.push(text(links, y + 42, 15, kuerzen(`gegen ${g.opponent}`, 15, 330), { fill: th.L.muted }));
       if (g.venue) parts.push(text(WIDTH - PAD - 12, y + 33, 15, kuerzen(g.venue, 15, 300), { fill: th.L.text, anchor: 'end' }));
@@ -558,6 +587,7 @@ export function renderWeekendSvg(input: WeekendImageInput): string {
     });
     y += 10;
   }
+  if (rest > 0) parts.push(text(PAD + 14, y + 14, 18, `und ${rest} weitere${rest === 1 ? 's' : ''} Heimspiel${rest === 1 ? '' : 'e'}`, { bold: true, fill: th.L.accent }));
   if (input.brand) fuss(th, parts, height, input.brand, false);
   parts.push('</svg>');
   return parts.join('');

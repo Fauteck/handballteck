@@ -6,13 +6,31 @@ import { bisLesbar } from '../lib/farbkontrast';
 import { describe, it, expect } from 'vitest';
 import sharp from 'sharp';
 import {
-  renderStandingsSvg, renderRosterSvg, renderResultSvg, renderFixtureSvg, renderPositionChartSvg, renderScorersSvg, renderPlayerChartSvg, renderSeasonSummarySvg, renderPng, renderGif, logoAccentColor, __nameMaxWidthForTests,
+  renderStandingsSvg, renderRosterSvg, renderResultSvg, renderFixtureSvg, renderPositionChartSvg, renderScorersSvg, renderPlayerChartSvg, renderSeasonSummarySvg, renderWeekendSvg, renderPng, renderGif, logoAccentColor, __nameMaxWidthForTests,
   themeFor, vervollstaendigePalette, istHexFarbe, DEFAULT_PALETTE, zeilenAusNamen,
 } from '../lib/handballTableImage';
 
 const zeile = (position: number, teamId: string, teamName: string, points: number) => ({
   round: 3, position, teamId, teamName, played: 3, won: position === 1 ? 3 : 1, drawn: 0, lost: position === 1 ? 0 : 2,
   goalsFor: 100, goalsAgainst: 90, goalsDiff: 10, points,
+});
+
+describe('Wochenende als Bild', () => {
+  const spiele = (n: number) => Array.from({ length: n }, (_, i) => ({ time: `1${i}:00 Uhr`, team: `Mannschaft ${i}`, opponent: 'Gast', venue: 'Halle' }));
+  const bild = (sa: number, so: number, height?: number) => renderWeekendSvg({ title: 'Dieses Wochenende', subtitle: 'Verein', days: [{ label: 'Samstag', games: spiele(sa) }, { label: 'Sonntag', games: spiele(so) }], brand: { stand: 'heute' }, height });
+
+  it('zählt mit fester Höhe, was nicht mehr hineinpasst (UXA-3-208)', () => {
+    expect(bild(2, 2, 450)).toMatch(/^<svg[^>]* height="450"/);
+    expect(bild(2, 2, 450)).not.toContain('weitere');
+    const voll = bild(5, 3, 450);
+    expect(voll).toMatch(/^<svg[^>]* height="450"/);
+    expect(voll.match(/>Mannschaft \d</g)).toHaveLength(4);
+    expect(voll).toContain('und 4 weitere Heimspiele');
+    expect(voll).not.toContain('SONNTAG');
+    expect(bild(5, 0, 450)).toContain('und 1 weiteres Heimspiel<');
+    // Ohne feste Höhe wächst das Bild wie bisher.
+    expect(bild(5, 3).match(/>Mannschaft \d</g)).toHaveLength(8);
+  });
 });
 
 describe('Tabelle als Bild', () => {
