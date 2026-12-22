@@ -25,6 +25,7 @@ describe('Einstellungsseite im Browser', () => {
   let page: Page;
   let basis: string;
   const skriptFehler: string[] = [];
+  const cspVerstoesse: string[] = [];
   let konfig: typeof import('../config');
   let store: typeof import('../lib/settingsStore');
 
@@ -42,6 +43,7 @@ describe('Einstellungsseite im Browser', () => {
     page = await browser.newPage();
     page.on('dialog', d => void d.accept());
     page.on('pageerror', err => skriptFehler.push(err.message));
+    page.on('console', m => { if (/Content Security Policy/i.test(m.text())) cspVerstoesse.push(m.text()); });
   }, 60_000);
 
   afterAll(async () => {
@@ -166,7 +168,50 @@ describe('Einstellungsseite im Browser', () => {
     await page.unroute('**/settings/api/clubdesk');
   });
 
-  it('läuft ohne Skriptfehler (auch nicht durch die CSP)', () => {
+  it('zeichnet jeden Schalter 48 × 28 px und lässt daneben nichts umschalten (UXA-3-215)', async () => {
+    // Ohne Bot-Token nennt der Server keine Abonnenten: Hier steht einer in der Antwort, damit auch die Auswahl der Admin-Chats gezeichnet wird.
+    await page.route('**/settings/api/state', async route => {
+      const antwort = await route.fetch();
+      await route.fulfill({ response: antwort, json: { ...await antwort.json(), chats: [{ id: '4711', name: 'Erika Muster' }] } });
+    });
+    await page.reload();
+    await page.waitForSelector('[role=tablist]');
+    let gesehen = 0;
+    for (const breite of [320, 1280]) {
+      await page.setViewportSize({ width: breite, height: 800 });
+      for (const tab of await page.locator('[role=tab]').all()) {
+        await tab.click();
+        for (const s of await page.locator('input.schalter:visible').all()) {
+          const kasten = await s.boundingBox();
+          expect({ w: kasten?.width, h: kasten?.height }).toEqual({ w: 48, h: 28 });
+          gesehen++;
+        }
+      }
+    }
+    expect(gesehen).toBeGreaterThan(2);
+    // Rechts neben Schalter und Beschriftung ist freie Fläche.
+    for (const tab of await page.locator('[role=tab]').all()) {
+      await tab.click();
+      if (await page.locator('input.schalter:visible').count() > 0) break;
+    }
+    const schalter = page.locator('input.schalter:visible').first();
+    const vorher = await schalter.isChecked();
+    const feld = await schalter.locator('xpath=ancestor::div[contains(@class,"feld")]').first().boundingBox();
+    const y = await schalter.boundingBox();
+    const label = await page.locator(`label[for="${await schalter.getAttribute('id')}"]`).boundingBox();
+    for (const hoehe of [y!.y + 14, label!.y + label!.height / 2]) await page.mouse.click(feld!.x + feld!.width - 20, hoehe);
+    expect(await schalter.isChecked()).toBe(vorher);
+    // Die Ankreuzliste der Admin-Chats: Kästchen und Name in einer Zeile.
+    const wahl = page.locator('label.wahl').first();
+    await page.click('#tab_telegram');
+    await page.click('summary:has-text("Aus den Abonnenten wählen")');
+    expect((await wahl.boundingBox())!.height).toBe(44);
+    expect((await wahl.locator('input').boundingBox())!.width).toBeLessThan(30);
+    await page.unroute('**/settings/api/state');
+  });
+
+  it('läuft ohne Skriptfehler und ohne Verstoß gegen die CSP', () => {
     expect(skriptFehler).toEqual([]);
+    expect(cspVerstoesse).toEqual([]);
   });
 });

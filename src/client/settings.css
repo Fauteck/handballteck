@@ -20,9 +20,17 @@ input,select,textarea{font:inherit;width:100%;padding:8px 10px;border:1px solid 
 textarea{min-height:84px;resize:vertical}
 .feld{padding:12px 0;border-top:1px solid var(--line)}
 .feld:first-of-type{border-top:0}
-.hint{color:var(--muted);font-size:.875rem;margin:4px 0 0}
+.hint{color:var(--muted);font-size:.875rem;margin:4px 0 0;overflow-wrap:anywhere}
 .zeile{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .zeile>input,.zeile>select,.zeile>textarea{flex:1 1 220px}
+.zeile>input.schalter{flex:0 0 48px}
+.zeile.ende{justify-content:flex-end}
+.feld>label{width:fit-content;max-width:100%}
+.anmeldung{max-width:380px;margin:48px auto}
+.anmeldung label+input+label{margin-top:12px}
+.wahl{display:flex;gap:8px;align-items:center;min-height:44px;margin:0;font-weight:400}
+.wahl input{flex:none;width:auto;margin:0}
+.blaettern{margin-top:8px}
 .badge{display:inline-block;font-size:.75rem;padding:1px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted);margin-left:6px;font-weight:400}
 .badge.seite{color:var(--accent);border-color:var(--accent)}
 .err{color:var(--err);font-size:.875rem;margin-top:4px}

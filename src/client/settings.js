@@ -83,10 +83,10 @@
       });
     } },
       el('label', { for: 'u', text: 'Name' }), user,
-      el('label', { for: 'p', text: 'Passwort', style: 'margin-top:12px' }), pw,
+      el('label', { for: 'p', text: 'Passwort' }), pw,
       fehler,
       el('p', null, el('button', { class: 'primary', type: 'submit', text: 'Anmelden' })));
-    app.appendChild(el('div', { class: 'card', style: 'max-width:380px;margin:48px auto' }, el('h1', { text: 'Handballteck · Einstellungen' }), form));
+    app.appendChild(el('div', { class: 'card anmeldung' }, el('h1', { text: 'Handballteck · Einstellungen' }), form));
     user.focus();
   }
 
@@ -702,7 +702,7 @@
           eingabe.value = liste.join(', ');
           markiere();
         });
-        auswahl.appendChild(el('label', { style: 'font-weight:400;display:flex;gap:8px;align-items:center' }, kb, (c.name || 'ohne Namen') + ' (' + c.id + ')'));
+        auswahl.appendChild(el('label', { class: 'wahl' }, kb, (c.name || 'ohne Namen') + ' (' + c.id + ')'));
       });
       box.appendChild(el('details', { class: 'mehr' }, el('summary', { text: 'Aus den Abonnenten wählen (' + state.chats.length + ')' }), auswahl));
     }
@@ -895,7 +895,7 @@
     var dlg = el('dialog', { 'aria-labelledby': 'dlg_t' },
       el('h2', { id: 'dlg_t', text: anzahl() === 1 ? 'Diese Änderung speichern?' : 'Diese ' + anzahl() + ' Änderungen speichern?' }),
       liste,
-      el('div', { class: 'zeile', style: 'justify-content:flex-end' },
+      el('div', { class: 'zeile ende' },
         el('button', { type: 'button', text: 'Abbrechen', onclick: function () { dlg.close(); } }),
         el('button', { type: 'button', class: 'primary', text: 'Speichern', onclick: function () { dlg.close(); speichern(); } })));
     dlg.addEventListener('close', function () { dlg.remove(); });
@@ -1034,7 +1034,7 @@
       });
       tabelleBox.appendChild(prot);
       var bis = Math.min(d.offset + d.zeilen.length, d.anzahl);
-      tabelleBox.appendChild(el('div', { class: 'bar', style: 'margin-top:8px' },
+      tabelleBox.appendChild(el('div', { class: 'bar blaettern' },
         el('span', { class: 'hint', text: (d.offset + 1) + '–' + bis + ' von ' + d.anzahl }),
         el('span', { class: 'zeile' },
           el('button', { type: 'button', text: '← Neuere', disabled: d.offset === 0 ? 'disabled' : null, onclick: function () { holen(Math.max(0, d.offset - d.seite)); } }),

@@ -182,8 +182,8 @@ Der Kopf trägt als Ornament feine Diagonalstreifen und einen großen Kreisring 
 | Icons | `svg.ico` | `ico()` / `ICON` (`handballSiteBasis.ts`) |
 
 Die Einstellungsseite hat eigene, schlichte Regeln (`settings.css`): Systemschrift, eigene Tokens
-(`--accent` u. a.), Dunkelmodus nur über `prefers-color-scheme`, Schalter `.schalter`, feste
-Aktionsleiste `.leiste`. Die Fehlerseite (`fehlerSeite.ts`) steht ganz für sich und nimmt nur
+(`--accent` u. a.), Dunkelmodus nur über `prefers-color-scheme`, Schalter `.schalter` (48 × 28 px, auch in `.zeile`),
+Ankreuzliste `.wahl`, feste Aktionsleiste `.leiste`; auch hier kein `style="…"`. Die Fehlerseite (`fehlerSeite.ts`) steht ganz für sich und nimmt nur
 Systemfarben (`Canvas`/`CanvasText`).
 
 ## Responsive Behavior
