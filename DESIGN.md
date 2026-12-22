@@ -176,6 +176,7 @@ Der Kopf trägt als Ornament feine Diagonalstreifen und einen großen Kreisring 
 | Wege, nichts zu verpassen | `.verpassen`, `.vicon` | `verpassenHtml()` |
 | Listen der Start- und Tafelseite | `table.heim`, `table.stand`, `table.tafel`, `.mannschaften` | `handballSitePages.ts` |
 | Hinweise | `.toast`, `.offline`, `.vorschau-band`, `.skip` | `site-app.js`, Seitenrahmen |
+| Veralteter Stand (über 36 Stunden) am Anfang des ersten Abschnitts | `.stand-hinweis` | `standHinweisHtml()` (`handballSiteBasis.ts`) |
 | Kleine Abstände statt `style="…"` | `.mt-3`, `.mt-14`, `.abs-*`, `.zwischen`, `.h2-zusatz` | im Markup |
 | Icons | `svg.ico` | `ico()` / `ICON` (`handballSiteBasis.ts`) |
 

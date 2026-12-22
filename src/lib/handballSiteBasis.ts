@@ -253,6 +253,42 @@ export function liveAttribute(spiele: ReadonlyArray<HandballMatchView | null | u
   return `${spiele.some(m => istLiveFenster(m, now)) ? ' data-live="1"' : ''} data-live-ab="${ab}"`;
 }
 
+/**
+ * Ab diesem Alter gilt der Stand einer Mannschaft als veraltet: Der Spielplan kommt täglich, 36
+ * Stunden heißen also, dass ein Abruf ausgefallen ist und auch das Nachfassen nichts gebracht hat.
+ */
+const VERALTET_AB_MS = 36 * 60 * 60 * 1000;
+
+/** Ob eine Mannschaft auf einem veralteten Stand steht. Ohne Spiele gibt es nichts, was veralten kann. */
+export function istVeraltet(team: HandballTeamView, now: Date): boolean {
+  return team.stand !== null && now.getTime() - Date.parse(team.stand) > VERALTET_AB_MS;
+}
+
+/**
+ * UXA-3-209: Der Hinweis über dem nächsten Spiel, wenn lange nichts von handball.net kam — eine
+ * Verlegung stünde dann nicht auf der Seite. Er gilt je Mannschaft: Fällt nur eine aus, bleibt der
+ * Stand der übrigen frisch. `teams` sind die, um die es auf der Seite geht; auf Seiten mit mehreren
+ * nennt er die betroffenen. Leer, wenn alles frisch ist.
+ */
+export function standHinweisHtml(teams: readonly HandballTeamView[], now: Date): string {
+  const alt = teams.filter(t => istVeraltet(t, now));
+  if (alt.length === 0) return '';
+  const aeltester = alt.map(t => t.stand!).sort()[0]!;
+  const namen = alt.map(t => t.label);
+  const wer = teams.length === 1 ? ''
+    : alt.length === teams.length ? ' für alle Mannschaften'
+      : ` für ${namen.length > 4 ? `${namen.slice(0, 3).join(', ')} und ${namen.length - 3} weitere` : namen.length > 1 ? `${namen.slice(0, -1).join(', ')} und ${namen.at(-1)}` : namen[0]}`;
+  const quelle = alt.length === 1 ? `https://www.handball.net/team/${encodeURIComponent(alt[0]!.team_id)}` : 'https://www.handball.net';
+  const verweis = `<a href="${h(quelle)}" target="_blank" rel="noopener noreferrer">handball.net</a>`;
+  const folge = alt.some(t => t.next_match) ? `Eine Verlegung seitdem kann hier fehlen. Bitte vor der Fahrt auf ${verweis} nachsehen.` : `Neue Termine können hier noch fehlen, sie stehen auf ${verweis}.`;
+  return `<p class="stand-hinweis" role="note"><b>Letzter Stand${h(wer)}: ${h(STAND.format(new Date(aeltester)))} Uhr.</b> ${folge}</p>`;
+}
+
+/** Setzt `zusatz` an den Anfang eines fertigen Abschnitts. */
+export function anAbschnittsanfang(abschnitt: string, zusatz: string): string {
+  return zusatz ? abschnitt.replace(/^(\s*<section[^>]*>)/, anfang => `${anfang}\n  ${zusatz}`) : abschnitt;
+}
+
 /** Einen ISO-Tag (JJJJ-MM-TT) um n Tage verschieben. */
 export function verschiebeTag(iso: string, n: number): string {
   const [j, m, t] = iso.split('-').map(Number);

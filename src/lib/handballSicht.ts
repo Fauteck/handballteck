@@ -153,6 +153,12 @@ export interface HandballTeamView {
   last_match: HandballMatchView | null;
   matches: HandballMatchView[];
   standings: HandballStandingsView[];
+  /**
+   * Wann für diese Mannschaft zuletzt etwas von handball.net ankam: der Spielplan (jeder Abruf
+   * schreibt `updated_at` ihrer Spiele, auch ohne Änderung) oder der Live-Stand. Null ohne Spiele.
+   * `HandballOverview.updated_at` ist dagegen das Jüngste über alle (UXA-3-209).
+   */
+  stand: string | null;
 }
 
 export interface HandballOverview {
@@ -487,6 +493,7 @@ function baueUebersicht(): HandballOverview {
     const gewertet = gewerteteSpiele(teamId, meine, standings, jetzt);
     const zuletzt = meine.filter(r => r.status === 'finished' || gewertet.has(r.match_id));
     const label = teamLabelAusConfig(teamId) ?? automatischesLabel(quellname, meine) ?? erste?.championship_name ?? name;
+    const next_match = naechstes ? sicht(naechstes) : null;
     return {
       team_id: teamId,
       name,
@@ -494,10 +501,11 @@ function baueUebersicht(): HandballOverview {
       championship_name: erste?.championship_name ?? null,
       // Ein von Hand gesetzter Bereich (TEAM_GROUPS) geht dem gelesenen vor.
       group: teamGroups().get(teamId) ?? gruppeVon(quellname, meine, label),
-      next_match: naechstes ? sicht(naechstes) : null,
+      next_match,
       last_match: zuletzt.length > 0 ? sicht(zuletzt[zuletzt.length - 1], gewertet.has(zuletzt[zuletzt.length - 1].match_id)) : null,
       matches: meine.map(r => sicht(r, gewertet.has(r.match_id))),
       standings,
+      stand: [...meine.map(r => r.updated_at), next_match?.live?.fetched_at ?? ''].sort().at(-1) || null,
     };
   });
 

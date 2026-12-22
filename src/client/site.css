@@ -286,6 +286,8 @@ table.heim tr.neu td{border-top:0}
 .livehinweis{display:flex;gap:var(--space-25);align-items:flex-start;margin:10px 0 0;font-size:var(--fs-base);line-height:1.4}
 .livehinweis .punkt{flex:none;width:10px;height:10px;margin-top:6px;border-radius:50%;background:var(--loss);box-shadow:0 0 0 2px var(--on-dark)}
 .card.live-leer{border-style:dashed}
+.stand-hinweis{margin:0 0 var(--space-3);padding:var(--space-25) var(--space-3);border-left:4px solid var(--a);border-radius:var(--r-sm);background:var(--bg);font-size:var(--fs-base);line-height:1.4}
+.card.dark .stand-hinweis{background:var(--glass-1)}
 .geltung{margin:0 0 8px;font-size:var(--fs-sm);line-height:1.4;color:var(--on-dark-2)}
 .geltung a{color:var(--ag)}
 .kenn{display:flex;flex-wrap:wrap;gap:var(--space-2);margin:0 0 12px}

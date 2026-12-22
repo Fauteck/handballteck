@@ -333,7 +333,7 @@ describe('Befehle', () => {
   });
 
   it('sagt ohne Aufstellungsnamen, dass der Kader fehlt', () => {
-    const team = { team_id: TEAM, name: 'HSG Wölfe Voreifel', label: 'HSG Wölfe Voreifel', championship_name: null, group: null, next_match: null, last_match: null, matches: [], standings: [] };
+    const team = { team_id: TEAM, name: 'HSG Wölfe Voreifel', label: 'HSG Wölfe Voreifel', championship_name: null, group: null, next_match: null, last_match: null, matches: [], standings: [], stand: null };
     const m = {
       ics_sequence: 0, match_id: 'm1', season_id: 2627, starts_at: new Date().toISOString(), status: 'scheduled', status_name: '', is_live: false, live: null, round: 1, competition_name: 'Kreisoberliga mB',
       home_id: TEAM, home_name: 'HSG Wölfe Voreifel', away_id: '96300', away_name: 'HV Erftstadt', is_home: true, score_home: null, score_away: null, won: null, rated: false,
@@ -1180,7 +1180,7 @@ describe('Befunde vom ersten Abend', () => {
   });
 
   it('graut in der Tabelle Mannschaften mit weniger Spielen aus', () => {
-    const team = { team_id: TEAM, name: 'HSG Wölfe Voreifel', label: 'HSG Wölfe Voreifel', championship_name: null, group: null, next_match: null, last_match: null, matches: [], standings: [] };
+    const team = { team_id: TEAM, name: 'HSG Wölfe Voreifel', label: 'HSG Wölfe Voreifel', championship_name: null, group: null, next_match: null, last_match: null, matches: [], standings: [], stand: null };
     const rows = [
       { round: 3, position: 1, teamId: TEAM, teamName: 'HSG Wölfe Voreifel', played: 3, won: 3, drawn: 0, lost: 0, goalsFor: 106, goalsAgainst: 87, goalsDiff: 19, points: 6 },
       { round: 3, position: 2, teamId: '96300', teamName: 'HV Erftstadt', played: 2, won: 2, drawn: 0, lost: 0, goalsFor: 80, goalsAgainst: 70, goalsDiff: 10, points: 4 },

@@ -1661,6 +1661,46 @@ describe('Handball-Microsite', () => {
       expect(team).toContain(`property="og:title" content="${label} · HSG Wölfe Voreifel"`);
     });
 
+    it('warnt über dem nächsten Spiel, wenn der Stand dieser Mannschaft älter als 36 Stunden ist (UXA-3-209)', async () => {
+      const alt = (stunden: number) => new Date(Date.now() - stunden * 3600 * 1000).toISOString();
+      const setzeStand = (teamId: string, stand: string) => db.update(schema.handball_team_match).set({ updated_at: stand }).where(eq(schema.handball_team_match.team_id, teamId)).run();
+      const vorlage = db.select().from(schema.handball_team_match).where(eq(schema.handball_team_match.id, `${TEAM}:m3`)).get()!;
+      /** Der Text des Hinweises im Abschnitt `id`, sofern er dort ganz oben steht. */
+      const hinweis = async (url: string, id: string) => {
+        const html = (await get(url)).body;
+        expect(html.split('class="stand-hinweis"').length, url).toBeLessThanOrEqual(2);
+        return new RegExp(`<section[^>]*id="${id}"[^>]*>\\s*<p class="stand-hinweis"[^>]*>(.*?)</p>`).exec(html)?.[1] ?? null;
+      };
+      db.insert(schema.handball_team_match).values({ ...vorlage, id: '96300:x1', team_id: '96300', match_id: 'x1', championship_name: 'Frauen', home_id: '96300', away_id: '999', away_name: 'Gast', updated_at: alt(1) }).run();
+      setConfig({ site_enabled: 'true', team_ids: `${TEAM}=B-Jugend,96300=Damen` });
+      try {
+        // Kurz vor der Grenze steht nirgends etwas.
+        setzeStand(TEAM, alt(35));
+        for (const [url, id] of [[`/${TEAM}/`, 'naechstes'], [`/${TEAM}/spiel/m3`, 'spiel'], ['/', 'live'], ['/tafel/', 'tafel']]) expect(await hinweis(url, id), url).toBeNull();
+        // Nur diese Mannschaft fällt aus; die andere ist frisch.
+        setzeStand(TEAM, alt(37));
+        const stand = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }).format(new Date(alt(37)));
+        const team = await hinweis(`/${TEAM}/`, 'naechstes');
+        expect(team).toContain('Eine Verlegung seitdem kann hier fehlen');
+        expect(team).toContain(`href="https://www.handball.net/team/${TEAM}"`);
+        expect(team).toContain(stand.slice(0, 10));
+        expect(await hinweis(`/${TEAM}/spiel/m3`, 'spiel')).toBe(team);
+        expect(await hinweis('/', 'live')).toContain('Letzter Stand für B-Jugend:');
+        expect(await hinweis('/tafel/', 'tafel')).toContain('Letzter Stand für B-Jugend:');
+        expect(await hinweis('/96300/', 'naechstes')).toBeNull();
+        // Der Hallenmonitor bleibt, wie er ist, und ein fertiges Spiel kann niemand mehr verlegen.
+        expect((await get('/tafel/?monitor=1')).body).not.toContain('stand-hinweis');
+        expect((await get(`/${TEAM}/spiel/m1`)).body).not.toContain('stand-hinweis');
+        // Die Fußzeile nennt den Stand dieser Mannschaft, nicht den der frischesten.
+        expect((await get(`/${TEAM}/`)).body).toMatch(new RegExp(`· Stand ${stand.slice(0, 10).replace(/\./g, '\\.')}`));
+        setzeStand('96300', alt(50));
+        expect(await hinweis('/', 'live')).toContain('Letzter Stand für alle Mannschaften:');
+      } finally {
+        setzeStand(TEAM, new Date().toISOString());
+        db.delete(schema.handball_team_match).where(eq(schema.handball_team_match.team_id, '96300')).run();
+      }
+    });
+
     it('bringt Tab-Titel, Start-Ticker und Platzhalter für Bilder im Skript', async () => {
       const js = (await get(`/${TEAM}/app.js`)).body;
       expect(js).toContain('titelSetzen');

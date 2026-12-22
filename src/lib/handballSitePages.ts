@@ -8,7 +8,7 @@ import { vervollstaendigePalette } from './handballTableImage';
 import { readPalette, changesFor } from './handballTeam';
 import { vereinsName } from './handballNamen';
 import { matchPlayers, playerNames } from './handballStatistik';
-import { h, ico, routenLinks, statusWort, DATUM_LANG, ZEIT, teilenHtml, STAND, TAG_ISO, standHeimGast, gegnerVon, DATUM_KURZ, SITE_TITEL, LIVE_ABFRAGE_S, punkteText, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, liveAttribute, sprungleisteHtml, logoPfad, inTagen, bildHtml } from './handballSiteBasis';
+import { h, ico, routenLinks, statusWort, DATUM_LANG, ZEIT, teilenHtml, STAND, TAG_ISO, standHeimGast, gegnerVon, DATUM_KURZ, SITE_TITEL, LIVE_ABFRAGE_S, punkteText, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, liveAttribute, sprungleisteHtml, logoPfad, inTagen, bildHtml, standHinweisHtml, anAbschnittsanfang } from './handballSiteBasis';
 import { siteCssText } from './handballSiteDateien';
 import { rechtlichesHtml, type SiteTeamLink, type SiteRenderOptions, heroHtml, verpassenHtml, gruppenKaesten } from './handballSite';
 import { spielverlaufSvg, spielGeschichteHtml, torfolgeText, VIBRATION_KNOPF, tickerEreignisse, ereignisKlartext, liveSpielHtml, fazitHtml } from './handballSiteLive';
@@ -127,7 +127,7 @@ export function renderSpielHtml(team: HandballTeamView, matchId: string, opts: S
   const oben = fertig ? null : m.is_live ? liveSpielHtml(team, m, now, teilenLeise) : letzter ? fazitHtml(team, m, letzter, null, `${wannWo}<div class="row mt-14">${teilenLeise}${verweise}</div>`) : null;
   // Die Kennung am Rückweg: Dahinter setzt der Live-Abruf ein, was neu dazukommt.
   const inhalt = `<p id="zurueck"><a class="zurueck" href="../">← Zur Mannschaftsseite</a></p>
-${oben ?? `<section class="card" id="spiel">
+${anAbschnittsanfang(oben ?? `<section class="card" id="spiel">
   <h2>${fertig ? 'Endstand' : 'Spiel'}${status && !fertig ? ` <span class="badge">${h(status)}</span>` : ''}</h2>
   <div class="spielstand" aria-label="${fertig ? 'Endstand' : 'Paarung'}">
     <span class="seite">${h(m.home_name)}</span>
@@ -146,7 +146,7 @@ ${oben ?? `<section class="card" id="spiel">
     ${m.report_url ? `<a class="btn" href="${h(m.report_url)}" target="_blank" rel="noopener noreferrer">Spielberichtsbogen (PDF)</a>` : ''}
     <a class="btn" href="${h(m.url)}" target="_blank" rel="noopener noreferrer">Auf handball.net</a>
   </div>
-</section>`}
+</section>`, fertig ? '' : standHinweisHtml([team], now))}
 ${verlauf ? `<section class="card" id="verlauf">
   <h2>Spielverlauf</h2>
   <div class="verlauf">${verlauf}</div>${spielGeschichteHtml(m)}${torfolgeText(m)}
@@ -365,17 +365,18 @@ export function renderStartHtml(teams: HandballTeamView[], opts: { teams: SiteTe
   // Geteilt zeigt die Startseite die Heimspiele, ohne welche das Logo (UXA-3-208). Der Freitag in der
   // Adresse gibt jedem Wochenende eine eigene: Messenger merken sich Vorschaubilder je Adresse.
   const ogBild = heimspiele.length > 0 ? `${opts.baseUrl}bild/wochenende-vorschau.png?ab=${we.fr}` : `${opts.baseUrl}${encodeURIComponent(erste.team_id)}/logo.png`;
+  const liveAbschnitt = anAbschnittsanfang(liveHtml || liveLeerHtml, standHinweisHtml(teams, now));
   return unterseiteHtml({
     titel, beschreibung, url: opts.baseUrl, ogBild, ogLogo: heimspiele.length === 0,
     dateien: `./${encodeURIComponent(erste.team_id)}/`,
     kopf: kopf + sprungleisteHtml([
-      ['live', liveHtml ? 'Läuft gerade' : 'Live', liveHtml || liveLeerHtml],
+      ['live', liveHtml ? 'Läuft gerade' : 'Live', liveAbschnitt],
       ['heute', 'Heute', heuteHtml],
       ['heimspiele', 'Heimspiele', weHtml],
       ['auswaertsspiele', 'Auswärtsspiele', ausHtml],
       ['letztes-wochenende', 'Ergebnisse', letzteHtml],
       ['stand', 'Tabellenplätze', standHtml],
-    ]), inhalt: `${liveHtml || liveLeerHtml}\n${tafelHtml}\n${heuteHtml}\n${weHtml}\n${ausHtml}\n${letzteHtml}\n${standHtml}`, fuss, breit: true, dialog: verpassen.dialog,
+    ]), inhalt: `${liveAbschnitt}\n${tafelHtml}\n${heuteHtml}\n${weHtml}\n${ausHtml}\n${letzteHtml}\n${standHtml}`, fuss, breit: true, dialog: verpassen.dialog,
     app: { titel: 'Wölfe live', manifest: './manifest.webmanifest' }, live: liveAttribute(alle.map(x => x.m), now),
   });
 }
@@ -473,6 +474,7 @@ export function renderTafelHtml(teams: readonly HandballTeamView[], opts: { base
 </div></header>`;
   const inhalt = `<p class="nur-seite"><a class="zurueck" href="../">← Zur Startseite</a></p>
 <section class="card" id="tafel">
+  ${opts.monitor ? '' : standHinweisHtml(teams, now)}
   ${spiele.length > 0 ? `<div class="tabelle-rahmen"><table class="heim tafel">
     <thead><tr><th scope="col">Anwurf</th><th scope="col">Mannschaft</th><th scope="col">Gegner</th><th scope="col">Spielort</th><th scope="col">Stand</th></tr></thead>
     <tbody>${zeilen.join('')}</tbody>

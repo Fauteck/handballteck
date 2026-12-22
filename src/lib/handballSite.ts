@@ -50,7 +50,7 @@ import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
 import type { HandballStandingRow } from './handballNetClient';
 import { inhaltsHash, SITE_APP_JS, SITE_THEME_JS } from './handballSiteAssets';
 import { hatGruppenbild, portraits } from './clubdesk';
-import { SITE_TITEL, LIVE_ABFRAGE_S, bildHtml, logoPfad, h, DATUM_LANG, DATUM_KURZ, ZEIT, STAND, datumKurz, saisonLabel, gegnerVon, punkteText, standHeimGast, statusWort, routenLinks, eigeneZeile, gespielt, sprungleisteHtml, klappe, liveAttribute, ICON, ico, teilenHtml, TAG_ISO, tageBis, inTagen } from './handballSiteBasis';
+import { SITE_TITEL, LIVE_ABFRAGE_S, bildHtml, logoPfad, h, DATUM_LANG, DATUM_KURZ, ZEIT, STAND, datumKurz, saisonLabel, gegnerVon, punkteText, standHeimGast, statusWort, routenLinks, eigeneZeile, gespielt, sprungleisteHtml, klappe, liveAttribute, ICON, ico, teilenHtml, TAG_ISO, tageBis, inTagen, standHinweisHtml, anAbschnittsanfang } from './handballSiteBasis';
 import { siteCssText } from './handballSiteDateien';
 import { spielDetailsHtml, liveSpielHtml, vorabKaderHtml, fazitHtml } from './handballSiteLive';
 
@@ -696,7 +696,7 @@ export function renderSiteHtml(team: HandballTeamView, opts: SiteRenderOptions):
   const telegram = botLink && botName ? { link: botLink, handle: `@${botName}` } : null;
   const verpassen = verpassenHtml(opts.baseUrl, opts.pushEnabled, telegram, false, { id: team.team_id, label: team.label });
   const abschnitte = {
-    naechstes: naechstesSpielHtml(team, now, opts.baseUrl),
+    naechstes: anAbschnittsanfang(naechstesSpielHtml(team, now, opts.baseUrl), standHinweisHtml([team], now)),
     letztes: letztesSpielHtml(team, opts.baseUrl),
     tabelle: tabelleHtml(team, now, saisonTeilHtml(team)),
     saison: '',
@@ -774,10 +774,10 @@ ${verpassen.dialog}
 // Manifest, Service Worker, Skript
 // ---------------------------------------------------------------------------
 
-/** Die Mannschaft aus der Übersicht, oder null, wenn sie nicht eingetragen ist. */
+/** Die Mannschaft aus der Übersicht samt ihrem eigenen Stand, oder null, wenn sie nicht eingetragen ist. */
 export function siteTeam(teamId: string): { team: HandballTeamView; stand: string | null } | null {
   const sicht = seitenUebersicht();
   if (!sicht.configured) return null;
   const team = sicht.teams.find(t => t.team_id === teamId);
-  return team ? { team, stand: sicht.updated_at } : null;
+  return team ? { team, stand: team.stand } : null;
 }
