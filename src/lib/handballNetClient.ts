@@ -58,6 +58,10 @@ export class HandballTransientError extends Error {
 export class HandballBlockedError extends Error {
   constructor(message: string) { super(message); this.name = 'HandballBlockedError'; }
 }
+/** 404: Diese Adresse kennt die Quelle nicht (mehr). */
+export class HandballNichtDaError extends Error {
+  constructor(message: string) { super(message); this.name = 'HandballNichtDaError'; }
+}
 /** Die Antwort war formal in Ordnung und trotzdem leer oder unlesbar. */
 export class HandballEmptyError extends Error {
   constructor(message: string) { super(message); this.name = 'HandballEmptyError'; }
@@ -176,6 +180,7 @@ async function hnFetchEinzeln<T>(path: string, schema?: ZodTypeAny, erneutBeiAbw
   }, async res => {
     if (res.status === 401 || res.status === 403) return { abgewiesen: res.status, body: null };
     if (res.status === 429 || res.status >= 500) throw new HandballTransientError(`handball.net: HTTP ${res.status}`);
+    if (res.status === 404) throw new HandballNichtDaError(`handball.net: HTTP 404 für ${path}`);
     if (!res.ok) throw new Error(`handball.net: HTTP ${res.status} für ${path}`);
     return { abgewiesen: null, body: await res.json() as unknown };
   });

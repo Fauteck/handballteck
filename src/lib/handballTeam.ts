@@ -30,9 +30,10 @@ import { and, eq } from 'drizzle-orm';
 import { db, sqlite } from '../db';
 import { handball_team_match, handball_standings, handball_roster, handball_match_player, handball_match_change, handball_team_logo, handball_opponent_form } from '../db/schema';
 import { teamIds as configTeamIds, palette as configPalette, syncLiveIntervalMs, syncIntervalMs } from '../config';
-import { HANDBALL_KIND, HANDBALL_LABEL, fetchActiveSeason, fetchTeamMatches, fetchStandingsWithHistory, fetchRoster, fetchLineups, fetchMatchEventList, fetchMatchLive, klassifiziereHandballFehler, HandballEmptyError, HandballKeinSpielplanError, type HandballMatch, type HandballStandingRow, type HandballLineupSide, type HandballMatchEventItem, type HandballLineup, type HandballLiveSpieler } from './handballNetClient';
+import { HANDBALL_KIND, HANDBALL_LABEL, fetchActiveSeason, fetchTeamMatches, fetchStandingsWithHistory, fetchRoster, fetchLineups, fetchMatchEventList, fetchMatchLive, klassifiziereHandballFehler, HandballEmptyError, HandballNichtDaError, HandballKeinSpielplanError, type HandballMatch, type HandballStandingRow, type HandballLineupSide, type HandballMatchEventItem, type HandballLineup, type HandballLiveSpieler } from './handballNetClient';
 import type { HandballPalette } from './handballTableImage';
 import { meldeBetreiber, entwarnung } from './alerts';
+import { laufendeSaison } from './handballSaison';
 import { KeyedBackoff, DEFAULT_LOG_THRESHOLD, AUTH_BACKOFF_MS, transientBackoffMs } from './pollerBackoff';
 import { serviceLog } from './serviceLogger';
 import { TeilAbruf } from './teilAbruf';
@@ -187,7 +188,11 @@ export function abrufsperrenAufheben(): void {
 export function getHandballHealth(): { lastError: string | null } {
   const leer = readTeamIds().filter(t => leereMannschaften.has(t));
   if (lastError || leer.length > 0) return { lastError: lastError ?? leerText(leer) };
-  return { lastError: ohneTabelle.size > 0 ? `Tabelle nicht aktuell: ${[...ohneTabelle.values()].join(', ')} — der Abruf versucht es weiter.` : null };
+  if (ohneTabelle.size === 0) return { lastError: null };
+  // Eine Staffel der Vorsaison ruft niemand mehr ab — sie bliebe sonst bis zum Neustart als Fehler stehen.
+  const aktuelle = new Set(readTeamIds().flatMap(phasenVon).map(p => p.phaseId));
+  const namen = [...ohneTabelle].filter(([phaseId]) => aktuelle.has(phaseId)).map(([, name]) => name);
+  return { lastError: namen.length > 0 ? `Tabelle nicht aktuell: ${namen.join(', ')} — der Abruf versucht es weiter.` : null };
 }
 
 function berlinDay(now = new Date()): string {
@@ -753,11 +758,14 @@ function upsertStandings(phaseId: number, seasonId: number, competitionName: str
     .run();
 }
 
-/** Staffeln, in denen eine Mannschaft spielt — aus ihren gespeicherten Spielen. */
+/**
+ * Staffeln, in denen eine Mannschaft in der laufenden Saison spielt — aus ihren gespeicherten Spielen.
+ * Die der Vorjahre bleiben in der Datenbank, abgerufen werden sie nicht mehr (ARC-4-107).
+ */
 function phasenVon(teamId: string): Array<{ phaseId: number; seasonId: number; name: string }> {
   const rows = db.select().from(handball_team_match).where(eq(handball_team_match.team_id, teamId)).all();
   const out = new Map<number, { phaseId: number; seasonId: number; name: string }>();
-  for (const r of rows) {
+  for (const r of laufendeSaison(rows)) {
     if (r.phase_id !== null && !out.has(r.phase_id)) {
       out.set(r.phase_id, { phaseId: r.phase_id, seasonId: r.season_id, name: r.competition_name });
     }
@@ -770,7 +778,7 @@ const teile = new TeilAbruf(berlinDay);
 
 /** Hat die Quelle dazu nichts, wartet der Teil auf den nächsten Tag; sonst versucht es ein späterer Takt. */
 function teilGescheitert(teil: string, err: unknown): void {
-  if (err instanceof HandballEmptyError) teile.aufgeben(teil, Date.now());
+  if (err instanceof HandballEmptyError || err instanceof HandballNichtDaError) teile.aufgeben(teil, Date.now());
   else teile.nochmal(teil, Date.now());
 }
 
@@ -807,6 +815,12 @@ async function tabelleHolen(phase: { phaseId: number; seasonId: number; name: st
     upsertStandings(phase.phaseId, phase.seasonId, phase.name, current, history);
   } catch (err) {
     teilGescheitert(teil, err);
+    if (err instanceof HandballNichtDaError) {
+      // Diese eine Staffel kennt die Quelle nicht: morgen wieder, und der übrige Lauf geht weiter.
+      ohneTabelle.set(phase.phaseId, phase.name);
+      serviceLog.warn({ staffel: phase.phaseId, saison: phase.seasonId }, '[handball] Tabelle gibt es bei der Quelle nicht (404)');
+      return 0;
+    }
     // Ein Pokal ohne Tabelle ist keine leere Tabelle, sondern keine.
     if (err instanceof HandballEmptyError) { ohneTabelle.delete(phase.phaseId); return 0; }
     ohneTabelle.set(phase.phaseId, phase.name);
