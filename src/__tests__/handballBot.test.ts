@@ -203,12 +203,22 @@ beforeEach(async () => {
 });
 
 describe('Abonnieren', () => {
-  it('/start trägt ein und erklärt sich', async () => {
+  it('/start trägt ein und nennt den nächsten Schritt, die Befehle kommen erst mit /hilfe (UXA-4-218)', async () => {
     const { deps, gesendet } = sammler();
     await bot.handleHandballUpdate(update('/start'), deps);
     expect(bot.listSubscribers()).toHaveLength(1);
     expect(gesendet[0].text).toContain('Willkommen');
-    expect(gesendet[0].text).toContain('/tabelle');
+    await bot.handleHandballUpdate(update('/start'), deps);
+    expect(gesendet[1].text).toContain('Du bist schon dabei');
+    for (const g of gesendet) {
+      expect(g.text.split('\n').length).toBeLessThanOrEqual(5);
+      expect(g.text).toContain('/hilfe');
+      expect(g.text).not.toContain('/tabelle');
+      expect(g.keyboard).toBeTruthy();
+    }
+    await bot.handleHandballUpdate(update('/hilfe'), deps);
+    expect(gesendet[2].text).toContain('/tabelle — die aktuelle Tabelle');
+    expect(gesendet[2].text).toContain('/stop — keine Meldungen mehr');
   });
 
   it('fragt bei mehreren Mannschaften zuerst, welche — und meldet bis dahin nichts', async () => {
@@ -217,6 +227,10 @@ describe('Abonnieren', () => {
     await bot.handleHandballUpdate(update('/start'), deps);
     expect(bot.listSubscribers()[0].teamIds).toEqual([]);
     expect(bot.verfolgt(bot.listSubscribers()[0], TEAM)).toBe(false);
+    expect(gesendet).toHaveLength(2);
+    expect(gesendet[0].text.split('\n').length).toBeLessThanOrEqual(5);
+    expect(gesendet[0].text).toContain('Wähl jetzt aus');
+    expect(gesendet[0].keyboard).toBeUndefined();
     expect(gesendet[1].text).toContain('Welche Mannschaften willst du verfolgen?');
     const knoepfe = (gesendet[1].keyboard as { inline_keyboard: Array<Array<{ text: string }>> } | undefined)?.inline_keyboard.flat().map(k => k.text) ?? [];
     expect(knoepfe.filter(t => t.startsWith('▫️'))).toHaveLength(2);
@@ -370,6 +384,10 @@ describe('Befehle', () => {
     await bot.handleHandballUpdate(update('hallo'), deps);
     expect(gesendet[0].text).toContain('kenne ich nicht');
     expect(gesendet[1].text).toContain('nur Befehle');
+    for (const g of gesendet) {
+      expect(g.text).toContain('/hilfe');
+      expect(g.text).not.toMatch(/\n|\/tabelle/);
+    }
   });
 });
 
