@@ -85,6 +85,13 @@ export function datumKurz(d: Date, now: Date): string {
   return Math.abs(d.getTime() - now.getTime()) > JAHR_AB_MS ? DATUM_MIT_JAHR.format(d) : DATUM_KURZ.format(d);
 }
 
+/** Ab so kurz vor dem Anwurf erklären Start- und Mannschaftsseite die Live-Ansicht (UXA-3-212). */
+const LIVE_HINWEIS_AB_MS = 24 * 60 * 60 * 1000;
+export const liveHinweisFaellig = (startsAt: string, now: Date): boolean => Date.parse(startsAt) - now.getTime() <= LIVE_HINWEIS_AB_MS;
+
+/** Satzteil zur Vibration. Verborgen, bis das Skript weiß, dass das Gerät sie kann (iPhones können es nicht). */
+export const vibrationsText = (text: string): string => `<span data-vibration-text hidden>${h(text)}</span>`;
+
 const TAG_LANG = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'Europe/Berlin' });
 
 /** Der Termin als Überschrift: „Samstag, 26.12. · 20:30 Uhr“, weit entfernt mit Jahr wie `datumKurz`. */

@@ -8,7 +8,7 @@ import { vervollstaendigePalette } from './handballTableImage';
 import { readPalette, changesFor } from './handballTeam';
 import { vereinsName } from './handballNamen';
 import { matchPlayers, playerNames } from './handballStatistik';
-import { h, ico, routenLinks, statusWort, DATUM_LANG, ZEIT, teilenHtml, STAND, TAG_ISO, standHeimGast, gegnerVon, DATUM_KURZ, SITE_TITEL, LIVE_ABFRAGE_S, punkteText, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, liveAttribute, sprungleisteHtml, logoPfad, inTagen, bildHtml, standHinweisHtml, anAbschnittsanfang, terminTitel } from './handballSiteBasis';
+import { h, ico, routenLinks, statusWort, DATUM_LANG, ZEIT, teilenHtml, STAND, TAG_ISO, standHeimGast, gegnerVon, DATUM_KURZ, SITE_TITEL, LIVE_ABFRAGE_S, punkteText, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, liveAttribute, sprungleisteHtml, logoPfad, inTagen, bildHtml, standHinweisHtml, anAbschnittsanfang, terminTitel, datumKurz, liveHinweisFaellig, vibrationsText } from './handballSiteBasis';
 import { siteCssText } from './handballSiteDateien';
 import { rechtlichesHtml, type SiteTeamLink, type SiteRenderOptions, heroHtml, verpassenHtml, gruppenKaesten } from './handballSite';
 import { spielverlaufSvg, spielGeschichteHtml, torfolgeText, VIBRATION_KNOPF, tickerEreignisse, ereignisKlartext, liveSpielHtml, fazitHtml } from './handballSiteLive';
@@ -223,11 +223,24 @@ export function renderStartHtml(teams: HandballTeamView[], opts: { teams: SiteTe
     .filter(x => x.m.status === 'scheduled' && Date.parse(x.m.starts_at) > now.getTime())
     .sort((a, b) => a.m.starts_at.localeCompare(b.m.starts_at));
   const naechster = naechsteAnwuerfe[0];
+  // Der rote Punkt und die Erklärung zur Live-Ansicht kommen erst am Tag vor dem Anwurf; in der Pause
+  // stehen dort die Wege, die dann etwas bringen: Tabellen und Abo (UXA-3-212).
+  const botLink = handballBotLink();
+  const botName = getHandballBotUsername();
+  const anwurfText = naechster
+    ? `<b>Nächster Anwurf:</b> ${h(datumKurz(new Date(naechster.m.starts_at), now))}, ${h(ZEIT.format(new Date(naechster.m.starts_at)))} Uhr, ${h(naechster.t.label)} ${naechster.m.is_home ? 'gegen' : 'bei'} ${h(gegnerVon(naechster.m))}.` : '';
+  const leerText = !naechster ? `<p>Gerade ist Pause: Für keine Mannschaft ist ein Spiel angesetzt. Sobald handball.net neue Termine hat, stehen sie hier.</p>
+  <div class="row mt-14">
+    <a class="btn" href="#stand">Zu den Tabellenplätzen</a>
+    ${opts.pushEnabled ? `<a class="btn" href="./?benachrichtigungen=1">${ico('bell')} Bescheid bekommen</a>`
+      : botLink ? `<a class="btn" href="${h(botLink)}" target="_blank" rel="noopener noreferrer">${ico('send')} Bescheid per Telegram</a>` : ''}
+  </div>${opts.pushEnabled || botLink ? '' : '\n  <p class="muted small mt-3">Den Kalender zum Abonnieren gibt es auf der Seite jeder Mannschaft.</p>'}`
+    : liveHinweisFaellig(naechster.m.starts_at, now)
+      ? `<p class="livehinweis"><span class="punkt" aria-hidden="true"></span><span>${anwurfText} Sobald ein Spiel läuft, steht der Spielstand hier ganz oben. Die Seite aktualisiert sich dann alle ${LIVE_ABFRAGE_S} Sekunden${vibrationsText(' und meldet Tore mit Vibration')}.</span></p>`
+      : `<p>${anwurfText}</p>`;
   const liveLeerHtml = live.length === 0 ? `<section class="card live-leer" id="live">
   <h2>Live <span class="badge">Gerade kein Spiel</span></h2>
-  <p class="livehinweis"><span class="punkt" aria-hidden="true"></span><span>${naechster
-    ? `<b>Nächster Anwurf:</b> ${h(DATUM_KURZ.format(new Date(naechster.m.starts_at)))}, ${h(ZEIT.format(new Date(naechster.m.starts_at)))} Uhr, ${h(naechster.t.label)} ${naechster.m.is_home ? 'gegen' : 'bei'} ${h(gegnerVon(naechster.m))}. `
-    : 'Zurzeit ist kein Spiel angesetzt. '}Sobald ein Spiel läuft, steht der Spielstand hier ganz oben. Die Seite aktualisiert sich dann alle ${LIVE_ABFRAGE_S} Sekunden und meldet Tore mit Vibration.</span></p>
+  ${leerText}
 </section>` : '';
 
   const beschreibung = heimspiele.length > 0
@@ -318,7 +331,7 @@ export function renderStartHtml(teams: HandballTeamView[], opts: { teams: SiteTe
   // Die Wochenend-Tabellen kennen nur Freitag bis Sonntag: Ein Pokal- oder Nachholspiel am
   // Mittwoch stand bis zum Spieltag nirgends. Die Tafel zeigt die nächsten Anwürfe ohne Lücke.
   const vorher = naechsteAnwuerfe.filter(x => { const tag = TAG_ISO.format(new Date(x.m.starts_at)); return tag !== heute && tag < we.fr; }).length;
-  const tafelHtml = `<p class="tafellink"><a class="btn" href="./tafel/">${vorher > 0 ? `Unter der Woche: ${vorher} Spiel${vorher === 1 ? '' : 'e'} vor dem Wochenende` : 'Alle nächsten Anwürfe'} →</a></p>`;
+  const tafelHtml = !naechster && live.length === 0 ? '' : `<p class="tafellink"><a class="btn" href="./tafel/">${vorher > 0 ? `Unter der Woche: ${vorher} Spiel${vorher === 1 ? '' : 'e'} vor dem Wochenende` : 'Alle nächsten Anwürfe'} →</a></p>`;
 
   const wann = laeuft ? 'dieses Wochenende' : spaeter ? 'nächster Spieltag' : 'nächstes Wochenende';
   const weHtml = wochenendTabelle('heimspiele', 'Heimspiele', wann, heimspiele, `Von Freitag bis Sonntag (${tagMonat(we.fr)}–${tagMonat(we.so)}) ist kein Heimspiel angesetzt.`);
@@ -352,8 +365,6 @@ export function renderStartHtml(teams: HandballTeamView[], opts: { teams: SiteTe
 
   const titel = SITE_TITEL;
   const logo = logoPfad(erste.team_id, `./${encodeURIComponent(erste.team_id)}/`);
-  const botLink = handballBotLink();
-  const botName = getHandballBotUsername();
   const verpassen = verpassenHtml(opts.baseUrl, opts.pushEnabled === true, botLink && botName ? { link: botLink, handle: `@${botName}` } : null, true);
   const kopf = `<header class="hero start"><div class="wrap">
   <button type="button" class="theme" data-theme-toggle hidden aria-label="Farbschema: automatisch" title="Farbschema: automatisch">◐</button>

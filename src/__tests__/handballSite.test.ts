@@ -1553,16 +1553,61 @@ describe('Handball-Microsite', () => {
       expect(team).toContain('beides geht gleichzeitig');
       expect(team).toContain('data-andere hidden');
       expect(team).not.toContain('nur eine Anmeldung je Gerät');
-      expect(team).toContain('<b>Live ab Anwurf:</b>');
+      // Das nächste Spiel ist in einer Woche: Der Termin steht da, die Live-Ansicht wird noch nicht erklärt (UXA-3-212).
+      expect(team).not.toContain('livehinweis');
       expect(team).toMatch(/<body data-live-ab="\d{4}-[^"]+Z">/);
       const start = (await get('/')).body;
       expect(start).toContain('data-scope="club"');
       expect(start).toContain('alle Heimspiele aller Mannschaften');
       expect(start).toContain('<section class="card live-leer" id="live">');
       expect(start).toContain('<b>Nächster Anwurf:</b>');
+      expect(start).not.toContain('livehinweis');
+      expect(start).toContain('href="./tafel/"');
       expect(start).toMatch(/<body data-live-ab="\d{4}-[^"]+Z">/);
       const js = (await get(`/${TEAM}/app.js`)).body;
       expect(js).toContain("var PREFIX = 'handball-site-push:'");
+    });
+
+    it('erklärt die Live-Ansicht ab 24 Stunden vor dem Anwurf und nennt Vibration nur, wo es sie gibt (UXA-3-212)', async () => {
+      const id = `${TEAM}:m3`;
+      const setzeAnwurf = (stunden: number) => db.update(schema.handball_team_match).set({ starts_at: new Date(Date.now() + stunden * 3600 * 1000).toISOString() }).where(eq(schema.handball_team_match.id, id)).run();
+      try {
+        setzeAnwurf(25);
+        for (const url of ['/', `/${TEAM}/`]) expect((await get(url)).body, url).not.toContain('livehinweis');
+        setzeAnwurf(23);
+        for (const url of ['/', `/${TEAM}/`]) {
+          const html = (await get(url)).body;
+          expect(html, url).toContain('<p class="livehinweis"><span class="punkt"');
+          expect(html, url).toMatch(/<span data-vibration-text hidden>[^<]*meldet Tore mit Vibration<\/span>/);
+        }
+        expect((await get(`/${TEAM}/`)).body).toContain('<b>Live ab Anwurf:</b>');
+        expect((await get(`/${TEAM}/app.js`)).body).toContain("querySelectorAll('[data-vibration-text]')");
+      } finally {
+        setzeAnwurf(7 * 24);
+      }
+    });
+
+    it('zeigt ohne angesetztes Spiel weder roten Punkt noch Tafel-Knopf, sondern Tabellen und Abo (UXA-3-212)', async () => {
+      const m3 = db.select().from(schema.handball_team_match).where(eq(schema.handball_team_match.id, `${TEAM}:m3`)).get()!;
+      db.delete(schema.handball_team_match).where(eq(schema.handball_team_match.id, m3.id)).run();
+      try {
+        const start = (await get('/')).body;
+        const live = start.slice(start.indexOf('id="live"'), start.indexOf('</section>', start.indexOf('id="live"')));
+        expect(live).toContain('Gerade ist Pause');
+        expect(live).toContain('href="#stand"');
+        expect(live).toContain('href="./?benachrichtigungen=1"');
+        expect(live).not.toContain('class="punkt"');
+        expect(start).not.toContain('livehinweis');
+        expect(start).not.toContain('href="./tafel/"');
+        // Bis Montagabend stünde auf der Mannschaftsseite noch das Fazit; hier gibt es keinen Live-Stand, also die Pause.
+        const team = (await get(`/${TEAM}/`)).body;
+        const naechstes = team.slice(team.indexOf('id="naechstes"'), team.indexOf('</section>', team.indexOf('id="naechstes"')));
+        expect(naechstes).toContain('Gerade ist Pause');
+        expect(naechstes).toContain('kalender.ics');
+        expect(naechstes).not.toContain('class="punkt"');
+      } finally {
+        db.insert(schema.handball_team_match).values(m3).run();
+      }
     });
 
     it('schaltet die Seiten 20 Minuten vor dem Anwurf selbst auf Live und hält sie kurz im Zwischenspeicher', async () => {

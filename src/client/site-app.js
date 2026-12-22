@@ -19,10 +19,12 @@
   if (farbeVorgabe) mitnehmen.push('farbe=' + farbeVorgabe[1]);
   if (!/[?&]kompakt=1(&|$)/.test(location.search)) mitnehmen.shift();
   function verweiseErgaenzen(wurzel) {
+    // Im Rahmen fragt kein Browser nach der Erlaubnis: Verweise auf das Abo-Fenster öffnen wie die Glocke einen eigenen Tab.
+    if (window.top !== window.self) Array.prototype.forEach.call(wurzel.querySelectorAll('a[href$="?benachrichtigungen=1"]'), function (a) { a.target = '_blank'; a.rel = 'noopener'; });
     if (mitnehmen.length === 0) return;
     Array.prototype.forEach.call(wurzel.querySelectorAll('a[href]'), function (a) {
       var href = a.getAttribute('href') || '';
-      if (/^(https?:|mailto:|webcal:|#)/.test(href) || a.hasAttribute('download') || a.hasAttribute('data-install')) return;
+      if (/^(https?:|mailto:|webcal:|#)|\?benachrichtigungen=1$/.test(href) || a.hasAttribute('download') || a.hasAttribute('data-install')) return;
       var teile = href.split('#');
       var fehlt = mitnehmen.filter(function (p) { return teile[0].indexOf(p.split('=')[0] + '=') < 0; });
       if (fehlt.length === 0) return;
@@ -544,6 +546,7 @@
         b.setAttribute('aria-pressed', an ? 'true' : 'false');
         zustand(b, an);
       });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-vibration-text]'), function (t) { t.hidden = !kannVibrieren; });
       var stumm = stummeTeams();
       var knoepfe = document.querySelectorAll('[data-stumm]');
       Array.prototype.forEach.call(knoepfe, function (b) {

@@ -50,7 +50,7 @@ import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
 import type { HandballStandingRow } from './handballNetClient';
 import { inhaltsHash, SITE_APP_JS, SITE_THEME_JS } from './handballSiteAssets';
 import { hatGruppenbild, portraits } from './clubdesk';
-import { SITE_TITEL, LIVE_ABFRAGE_S, bildHtml, logoPfad, h, DATUM_LANG, DATUM_KURZ, ZEIT, STAND, datumKurz, saisonLabel, gegnerVon, punkteText, standHeimGast, statusWort, routenLinks, eigeneZeile, gespielt, sprungleisteHtml, klappe, liveAttribute, ICON, ico, teilenHtml, TAG_ISO, tageBis, inTagen, standHinweisHtml, anAbschnittsanfang } from './handballSiteBasis';
+import { SITE_TITEL, LIVE_ABFRAGE_S, bildHtml, logoPfad, h, DATUM_LANG, DATUM_KURZ, ZEIT, STAND, datumKurz, saisonLabel, gegnerVon, punkteText, standHeimGast, statusWort, routenLinks, eigeneZeile, gespielt, sprungleisteHtml, klappe, liveAttribute, ICON, ico, teilenHtml, TAG_ISO, tageBis, inTagen, standHinweisHtml, anAbschnittsanfang, liveHinweisFaellig, vibrationsText } from './handballSiteBasis';
 import { siteCssText } from './handballSiteDateien';
 import { spielDetailsHtml, liveSpielHtml, vorabKaderHtml, fazitHtml } from './handballSiteLive';
 
@@ -219,7 +219,7 @@ function steckbriefHtml(team: HandballTeamView, gid: string, name: string, ausse
   </div>`;
 }
 
-function naechstesSpielHtml(team: HandballTeamView, now: Date, baseUrl: string): string {
+function naechstesSpielHtml(team: HandballTeamView, now: Date, baseUrl: string, pushEnabled: boolean): string {
   const m = team.next_match;
   // Bis Montagabend steht hier das Fazit (`nachlaufEnde`) — außer, das nächste Spiel läuft schon
   // oder ist heute: Dann zählt nach der ersten Stunde wieder die Ankündigung.
@@ -230,7 +230,14 @@ function naechstesSpielHtml(team: HandballTeamView, now: Date, baseUrl: string):
     if (frisch || !spieltag) return fazitHtml(team, vorbei, vorbei.nachlauf, m ?? null);
   }
   if (!m) {
-    return `<section class="card dark next s-next" id="naechstes"><h2>Nächstes Spiel</h2><p class="muted">Kein weiteres Spiel angesetzt.</p></section>`;
+    return `<section class="card dark next s-next" id="naechstes"><h2>Nächstes Spiel</h2>
+  <p>Gerade ist Pause: Es ist kein weiteres Spiel angesetzt. Sobald handball.net neue Termine hat, stehen sie hier.</p>
+  <div class="row mt-14">
+    ${(team.standings[0]?.rows.length ?? 0) > 0 ? '<a class="btn ghost" href="#tabelle">Zur Tabelle</a>' : ''}
+    ${pushEnabled ? `<a class="btn ghost" href="./?benachrichtigungen=1">${ico('bell')} Bescheid bekommen</a>` : ''}
+    <a class="btn ghost" href="${h(baseUrl.replace(/^https?:\/\//, 'webcal://'))}kalender.ics">${ico('calendar')} Kalender abonnieren</a>
+  </div>
+</section>`;
   }
   if (m.is_live) return liveSpielHtml(team, m, now);
   const start = new Date(m.starts_at);
@@ -246,7 +253,7 @@ function naechstesSpielHtml(team: HandballTeamView, now: Date, baseUrl: string):
     ${halle ? `<span>${ico('pin')} ${h(halle)}</span>` : ''}
     <span class="muted small">${h(m.competition_name)}${m.round ? `, ${m.round}. Spieltag` : ''}</span>
   </div>
-  <p class="livehinweis"><span class="punkt" aria-hidden="true"></span><span><b>Live ab Anwurf:</b> Ab ${h(ZEIT.format(start))} Uhr zeigt diese Seite hier den Spielstand und die Tore. Sie aktualisiert sich alle ${LIVE_ABFRAGE_S} Sekunden, meldet Tore mit Vibration und schaltet sich 20 Minuten vorher selbst um.</span></p>
+  ${liveHinweisFaellig(m.starts_at, now) ? `<p class="livehinweis"><span class="punkt" aria-hidden="true"></span><span><b>Live ab Anwurf:</b> Ab ${h(ZEIT.format(start))} Uhr zeigt diese Seite hier den Spielstand und die Tore. Sie aktualisiert sich alle ${LIVE_ABFRAGE_S} Sekunden${vibrationsText(', meldet Tore mit Vibration')} und schaltet sich 20 Minuten vorher selbst um.</span></p>` : ''}
   ${m.vorab_aufstellung && m.vorab_aufstellung.length > 0 ? vorabKaderHtml(m.vorab_aufstellung, playerNames(team.team_id)) : ''}
   ${gegnerSteckbriefHtml(team, m, now)}
   <div class="row mt-14">
@@ -696,7 +703,7 @@ export function renderSiteHtml(team: HandballTeamView, opts: SiteRenderOptions):
   const telegram = botLink && botName ? { link: botLink, handle: `@${botName}` } : null;
   const verpassen = verpassenHtml(opts.baseUrl, opts.pushEnabled, telegram, false, { id: team.team_id, label: team.label });
   const abschnitte = {
-    naechstes: anAbschnittsanfang(naechstesSpielHtml(team, now, opts.baseUrl), standHinweisHtml([team], now)),
+    naechstes: anAbschnittsanfang(naechstesSpielHtml(team, now, opts.baseUrl, opts.pushEnabled === true), standHinweisHtml([team], now)),
     letztes: letztesSpielHtml(team, opts.baseUrl),
     tabelle: tabelleHtml(team, now, saisonTeilHtml(team)),
     saison: '',
