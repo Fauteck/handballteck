@@ -93,6 +93,51 @@ describe('Bild-Zwischenspeicher', () => {
     expect(renderPng).toHaveBeenCalledTimes(1);
   });
 
+  it('rastert höchstens zwei Bilder gleichzeitig, und keines geht verloren (PRF-3-105)', async () => {
+    let jetzt = 0, hoechstens = 0;
+    renderPng.mockImplementation(async (svg: string) => {
+      hoechstens = Math.max(hoechstens, ++jetzt);
+      await new Promise(r => setTimeout(r, 5));
+      jetzt--;
+      if (svg.includes('kaputt')) throw new Error('kaputt');
+      return Buffer.from(svg);
+    });
+    const svgs = ['a', 'kaputt', 'b', 'c', 'd', 'e'];
+    const fertig = await Promise.allSettled(svgs.map(s => cache.svgAlsPng(`<svg>${s}</svg>`)));
+    expect(hoechstens).toBe(2);
+    expect(fertig.map(f => f.status)).toEqual(['fulfilled', 'rejected', 'fulfilled', 'fulfilled', 'fulfilled', 'fulfilled']);
+    // Alle Plätze sind wieder frei.
+    await Promise.all(['f', 'g', 'h'].map(s => cache.svgAlsPng(`<svg>${s}</svg>`)));
+    expect(hoechstens).toBe(2);
+  });
+
+  it('weiß, ob ein Bild da ist, entsteht oder fehlt', async () => {
+    const svg = () => '<svg>w</svg>';
+    expect(await cache.bildStand('w', svg, 'png', 2)).toBe('neu');
+    const lauf = cache.bildMitKurzweg('w', svg);
+    expect(await cache.bildStand('w', svg, 'png', 2)).toBe('entsteht');
+    expect(cache.offeneBilder()).toBe(1);
+    await lauf;
+    expect(await cache.bildStand('w', svg, 'png', 2)).toBe('da');
+    expect(await cache.bildStand('w', svg, 'webp', 2)).toBe('neu');
+    // Neuer Stand der Mannschaft, gleiches Bild: Es liegt schon da.
+    expect(await cache.bildStand('w2', svg, 'png', 2)).toBe('da');
+    expect(cache.offeneBilder()).toBe(0);
+  });
+
+  it('erkennt ein echtes Bild wieder, obwohl Uhrzeit und IDs darin neu sind', async () => {
+    const { renderFixtureSvg } = await vi.importActual<typeof import('../lib/handballTableImage')>('../lib/handballTableImage');
+    const karte = (stand: string, ort = 'Halle A') => renderFixtureSvg({
+      competitionName: 'Liga', homeName: 'A', awayName: 'B', ownIsHome: true, dateLabel: 'Sa.', timeLabel: '14:00 Uhr', venue: ort,
+      homeLogo: 'data:image/png;base64,A', awayLogo: 'data:image/png;base64,B', brand: { adresse: 'verein.example', stand },
+    });
+    expect(karte('22.12.2026 10:00')).not.toBe(karte('22.12.2026 10:00'));
+    await cache.bildMitKurzweg('echt1', () => karte('22.12.2026 10:00'));
+    expect(await cache.bildStand('echt2', () => karte('22.12.2026 10:07'), 'png', 2)).toBe('da');
+    expect(await cache.bildStand('echt3', () => karte('23.12.2026 10:00'), 'png', 2)).toBe('neu');
+    expect(await cache.bildStand('echt4', () => karte('22.12.2026 10:07', 'Halle B'), 'png', 2)).toBe('neu');
+  });
+
   it('gibt einer unveränderten Sicht denselben Stand, einer geänderten einen neuen', () => {
     const a = Object.freeze({ team_id: '1', matches: [] });
     const b = Object.freeze({ team_id: '1', matches: [{ score_home: 1 }] });

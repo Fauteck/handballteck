@@ -14,8 +14,7 @@ import { handballOverview } from './lib/handballSicht';
 import { clubdeskHolen, clubdeskFaelligMachen } from './lib/clubdesk';
 import { registerHandballBotAtBoot, refreshHandballWebhookInfo } from './lib/handballBotBasis';
 import { pflegeHandballBotBeschreibung } from './lib/handballBotBeschreibung';
-import { pushHandballBot } from './lib/handballBotPush';
-import { pushHandballSite } from './lib/handballSitePush';
+import { meldungenVersenden } from './lib/versand';
 import { serviceLog } from './lib/serviceLogger';
 import { meldeBetreiber } from './lib/alerts';
 
@@ -48,12 +47,14 @@ async function taktLauf(vonHand: boolean): Promise<void> {
     if (result.status === 'not_configured') { serviceLog.warn('[sync] Keine Mannschaft eingetragen (TEAM_IDS)'); return; }
     // ARC-2-102: Verteilt wird auch nach einem gescheiterten Abruf. Bot und Push lesen die Datenbank —
     // eine Ankündigung in einer Stunde hängt nicht daran, ob handball.net gerade antwortet.
-    const bot = await pushHandballBot();
-    const site = await pushHandballSite();
-    try { await pflegeHandballBotBeschreibung(); } catch (err) {
-      serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[bot] Beschreibung nicht gesetzt');
+    const { bot, site } = await meldungenVersenden();
+    // Antwortet Telegram gerade nicht, wartet auch die Pflege des Bots auf den nächsten Takt.
+    if (!bot.abgebrochen) {
+      try { await pflegeHandballBotBeschreibung(); } catch (err) {
+        serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[bot] Beschreibung nicht gesetzt');
+      }
+      await refreshHandballWebhookInfo();
     }
-    await refreshHandballWebhookInfo();
     // Fotos der Vereinsseite — einmal am Tag, nach bestem Bemühen; ohne CLUBDESK_URL nichts.
     try {
       const sicht = handballOverview();

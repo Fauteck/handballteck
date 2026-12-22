@@ -503,11 +503,15 @@ export function textLive(team: HandballTeamView, m: HandballMatchView, events: H
   return `⏱ <b>${escapeHtml(paarungMitStand(team.name, m, events.latest.home, events.latest.away))}</b>${wo ? ` — ${escapeHtml(wo)}` : ''}${events.halftime ? `\nHalbzeit ${standHeimGast(events.halftime.home, events.halftime.away)}` : ''}`;
 }
 
+/** Bis Dezember 2026 stand hier eine Minutenzahl unter 100000. Kalender, die sie kennen, nehmen nur höhere Nummern an. */
+const SEQUENCE_AB = 100_000;
+
 /**
  * Der Spielplan als Kalenderdatei (RFC 5545), zum Import ins Telefon. Eine
  * neue Datei bei jedem `/kalender`; wer sie nach einer Verlegung erneut
  * holt, bekommt dieselben UIDs mit höherer SEQUENCE, und der Kalender
- * ersetzt den Termin statt ihn zu verdoppeln.
+ * ersetzt den Termin statt ihn zu verdoppeln. SEQUENCE zählt, wie oft
+ * sich Termin, Halle, Namen oder Absage des Spiels geändert haben (COM-3-103); ohne Änderung bleibt die Datei gleich.
  */
 export function icsKalender(team: HandballTeamView): string {
   const stamp = (iso: string) => iso.replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
@@ -530,7 +534,7 @@ export function icsKalender(team: HandballTeamView): string {
       `SUMMARY:${esc(titel)}`,
       ...(ort ? [`LOCATION:${esc(ort)}`] : []),
       `DESCRIPTION:${esc(`${wo(m)}\n${m.url}`)}`,
-      `SEQUENCE:${Math.floor(Date.now() / 60000) % 100000}`,
+      `SEQUENCE:${SEQUENCE_AB + m.ics_sequence}`,
       'END:VEVENT',
     );
   }

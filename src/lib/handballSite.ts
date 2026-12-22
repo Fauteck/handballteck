@@ -50,7 +50,7 @@ import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
 import type { HandballStandingRow } from './handballNetClient';
 import { inhaltsHash, SITE_APP_JS, SITE_THEME_JS } from './handballSiteAssets';
 import { hatGruppenbild, portraits } from './clubdesk';
-import { SITE_TITEL, bildHtml, logoPfad, h, DATUM_LANG, DATUM_KURZ, ZEIT, STAND, datumKurz, saisonLabel, gegnerVon, punkteText, standHeimGast, statusWort, routenLinks, eigeneZeile, gespielt, sprungleisteHtml, klappe, liveAttribute, ICON, ico, teilenHtml, TAG_ISO, tageBis, inTagen } from './handballSiteBasis';
+import { SITE_TITEL, LIVE_ABFRAGE_S, bildHtml, logoPfad, h, DATUM_LANG, DATUM_KURZ, ZEIT, STAND, datumKurz, saisonLabel, gegnerVon, punkteText, standHeimGast, statusWort, routenLinks, eigeneZeile, gespielt, sprungleisteHtml, klappe, liveAttribute, ICON, ico, teilenHtml, TAG_ISO, tageBis, inTagen } from './handballSiteBasis';
 import { siteCssText } from './handballSiteDateien';
 import { spielDetailsHtml, liveSpielHtml, vorabKaderHtml, fazitHtml } from './handballSiteLive';
 
@@ -214,7 +214,7 @@ function steckbriefHtml(team: HandballTeamView, gid: string, name: string, ausse
     zeilen.push(`<div class="zeile"><span class="lbl">${duelle.length === 1 ? 'Hinspiel' : 'Bisher'}</span><span class="res">${duelle.map(d => `${standHeimGast(d)} (${d.is_home ? 'H' : 'A'})`).join(' · ')}</span></div>`);
   }
   return `<div class="gegner">
-    <div class="kopf">${logo ? `<img src="${logo}" alt="">` : `<span class="ini" aria-hidden="true">${h(initialen)}</span>`}<div><b>${h(name)}</b><span>${zeile ? `${zeile.position}. Platz · ${zeile.won}-${zeile.drawn}-${zeile.lost} · ${zeile.goalsFor}:${zeile.goalsAgainst} Tore · ${punkteText(zeile)} Punkte` : 'Noch ohne Tabellenzeile'}</span></div></div>
+    <div class="kopf">${logo ? `<img src="${logo}" alt="" loading="lazy">` : `<span class="ini" aria-hidden="true">${h(initialen)}</span>`}<div><b>${h(name)}</b><span>${zeile ? `${zeile.position}. Platz · ${zeile.won}-${zeile.drawn}-${zeile.lost} · ${zeile.goalsFor}:${zeile.goalsAgainst} Tore · ${punkteText(zeile)} Punkte` : 'Noch ohne Tabellenzeile'}</span></div></div>
     ${zeilen.join('')}
   </div>`;
 }
@@ -246,7 +246,7 @@ function naechstesSpielHtml(team: HandballTeamView, now: Date, baseUrl: string):
     ${halle ? `<span>${ico('pin')} ${h(halle)}</span>` : ''}
     <span class="muted small">${h(m.competition_name)}${m.round ? `, ${m.round}. Spieltag` : ''}</span>
   </div>
-  <p class="livehinweis"><span class="punkt" aria-hidden="true"></span><span><b>Live ab Anwurf:</b> Ab ${h(ZEIT.format(start))} Uhr zeigt diese Seite hier den Spielstand und die Tore. Sie aktualisiert sich alle 15 Sekunden, meldet Tore mit Vibration und schaltet sich 20 Minuten vorher selbst um.</span></p>
+  <p class="livehinweis"><span class="punkt" aria-hidden="true"></span><span><b>Live ab Anwurf:</b> Ab ${h(ZEIT.format(start))} Uhr zeigt diese Seite hier den Spielstand und die Tore. Sie aktualisiert sich alle ${LIVE_ABFRAGE_S} Sekunden, meldet Tore mit Vibration und schaltet sich 20 Minuten vorher selbst um.</span></p>
   ${m.vorab_aufstellung && m.vorab_aufstellung.length > 0 ? vorabKaderHtml(m.vorab_aufstellung, playerNames(team.team_id)) : ''}
   ${gegnerSteckbriefHtml(team, m, now)}
   <div class="row mt-14">

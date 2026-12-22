@@ -26,19 +26,20 @@
  * nicht mehr.
  */
 
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { db, sqlite } from '../db';
 import { handball_team_match, handball_standings, handball_roster, handball_match_player, handball_match_change, handball_team_logo, handball_opponent_form } from '../db/schema';
 import { teamIds as configTeamIds, palette as configPalette, syncLiveIntervalMs, syncIntervalMs } from '../config';
-import { HANDBALL_KIND, HANDBALL_LABEL, fetchActiveSeason, fetchTeamMatches, fetchStandingsWithHistory, fetchRoster, fetchLineups, fetchMatchEventList, fetchMatchLive, klassifiziereHandballFehler, HandballEmptyError, HandballKeinSpielplanError, type HandballMatch, type HandballStandingRow, type HandballLineupSide, type HandballMatchEventItem, type HandballLineup, type HandballLiveSpieler } from './handballNetClient';
+import { HANDBALL_KIND, HANDBALL_LABEL, fetchActiveSeason, fetchTeamMatches, fetchStandingsWithHistory, fetchRoster, fetchLineups, fetchMatchEventList, fetchMatchLive, klassifiziereHandballFehler, HandballEmptyError, HandballNichtDaError, HandballKeinSpielplanError, type HandballMatch, type HandballStandingRow, type HandballLineupSide, type HandballMatchEventItem, type HandballLineup, type HandballLiveSpieler } from './handballNetClient';
 import type { HandballPalette } from './handballTableImage';
 import { meldeBetreiber, entwarnung } from './alerts';
+import { laufendeSaison } from './handballSaison';
 import { KeyedBackoff, DEFAULT_LOG_THRESHOLD, AUTH_BACKOFF_MS, transientBackoffMs } from './pollerBackoff';
 import { serviceLog } from './serviceLogger';
 import { TeilAbruf } from './teilAbruf';
 import type { HandballTeamView, HandballMatchView } from './handballSicht';
 import { anzeigeName } from './handballNamen';
-import { bewerteZeitzone } from './handballZeitzone';
+import { bewerteZeitzone, merkeAnwurfSchaetzung } from './handballZeitzone';
 import { alteLogosVerkleinern, logoGescheitert, logosNachholen } from './handballLogos';
 
 /** Ab wann nach dem Anwurf nachgefasst wird: 2 × 25 Minuten plus Pause, minus etwas Luft. */
@@ -61,11 +62,9 @@ function nachfassenAb(): number {
  * Live-Takt, falls einer eingestellt ist. Liest nur die gespeicherten Spiele.
  */
 export function liveFensterOffen(now = Date.now()): boolean {
-  const teams = readTeamIds();
-  return db.select().from(handball_team_match).all().some(r =>
-    teams.includes(r.team_id)
-    && (r.status === 'scheduled' || r.status === 'live' || r.status === 'other')
-    && now - Date.parse(r.starts_at) >= -LIVE_VORLAUF_MS
+  return db.select({ starts_at: handball_team_match.starts_at }).from(handball_team_match)
+    .where(and(inArray(handball_team_match.team_id, readTeamIds()), inArray(handball_team_match.status, ['scheduled', 'live', 'other']))).all().some(r =>
+    now - Date.parse(r.starts_at) >= -LIVE_VORLAUF_MS
     && now - Date.parse(r.starts_at) < LIVE_BIS_MS);
 }
 
@@ -187,7 +186,11 @@ export function abrufsperrenAufheben(): void {
 export function getHandballHealth(): { lastError: string | null } {
   const leer = readTeamIds().filter(t => leereMannschaften.has(t));
   if (lastError || leer.length > 0) return { lastError: lastError ?? leerText(leer) };
-  return { lastError: ohneTabelle.size > 0 ? `Tabelle nicht aktuell: ${[...ohneTabelle.values()].join(', ')} — der Abruf versucht es weiter.` : null };
+  if (ohneTabelle.size === 0) return { lastError: null };
+  // Eine Staffel der Vorsaison ruft niemand mehr ab — sie bliebe sonst bis zum Neustart als Fehler stehen.
+  const aktuelle = new Set(readTeamIds().flatMap(phasenVon).map(p => p.phaseId));
+  const namen = [...ohneTabelle].filter(([phaseId]) => aktuelle.has(phaseId)).map(([, name]) => name);
+  return { lastError: namen.length > 0 ? `Tabelle nicht aktuell: ${namen.join(', ')} — der Abruf versucht es weiter.` : null };
 }
 
 function berlinDay(now = new Date()): string {
@@ -207,6 +210,11 @@ export function readTeamIds(): string[] {
  */
 export function readPalette(): Partial<HandballPalette> {
   return configPalette();
+}
+
+/** Was der Kalender von einem Spiel zeigt: Termin, Halle, Namen und ob es verschoben oder abgesetzt ist. */
+function kalenderStand(r: { starts_at: string; status: string; venue_name: string | null; venue_address: string | null; home_name: string; away_name: string }): string {
+  return JSON.stringify([r.starts_at, r.status === 'postponed' || r.status === 'cancelled' ? r.status : '', r.venue_name, r.venue_address, r.home_name, r.away_name]);
 }
 
 function upsertMatch(teamId: string, m: HandballMatch): void {
@@ -259,7 +267,7 @@ function upsertMatch(teamId: string, m: HandballMatch): void {
     ? (jetztBeendet ? { finished_seen_at: now } : {})
     : { unfinished_seen_at: now };
   db.update(handball_team_match)
-    .set({ ...(verlegt ? { ...felder, notified_upcoming: false } : felder), ...beobachtet })
+    .set({ ...(verlegt ? { ...felder, notified_upcoming: false } : felder), ...beobachtet, ics_sequence: existing.ics_sequence + (kalenderStand(existing) === kalenderStand(felder) ? 0 : 1) })
     .where(eq(handball_team_match.id, id))
     .run();
   if (jetztBeendet && !existing.tz_check) bewerteZeitzone(teamId, id);
@@ -539,7 +547,7 @@ export function saisonVorbei(team: Pick<HandballTeamView, 'matches'>, now = new 
   return { vorbei: true, frisch: alter >= SAISONKARTE_MIN_ALTER_MS && alter <= SAISONKARTE_MAX_ALTER_MS, letztes };
 }
 
-/** Halbzeitstand am Spiel merken — kommt aus der Torfolge, gesehen vom Bot. */
+/** Halbzeitstand am Spiel merken — aus der Torfolge, gesehen vom Live-Takt oder, wenn der aus ist, vom Bot. */
 export function setzeHalbzeit(teamId: string, matchId: string, home: number, away: number): void {
   db.update(handball_team_match).set({ halftime_home: home, halftime_away: away })
     .where(eq(handball_team_match.id, `${teamId}:${matchId}`)).run();
@@ -646,7 +654,12 @@ async function liveStandHolen(teamId: string): Promise<number> {
   for (const r of laufend) {
     fetched++;
     try {
-      const { unbekannt, torArten, ...stand } = await fetchMatchLive(r.match_id);
+      const { unbekannt, torArten, kurz, ...stand } = await fetchMatchLive(r.match_id);
+      // ARC-3-101: Der Halbzeitstand gehört ans Spiel, nicht zum Bot — der Push der Seite braucht ihn auch ohne Telegram.
+      if (stand.halftime) {
+        if (r.halftime_home === null) merkeAnwurfSchaetzung(teamId, r.match_id, kurz);
+        setzeHalbzeit(teamId, r.match_id, stand.halftime.home, stand.halftime.away);
+      }
       for (const name of unbekannt) {
         if (unbekannteEreignisse.has(name)) continue;
         unbekannteEreignisse.add(name);
@@ -748,11 +761,14 @@ function upsertStandings(phaseId: number, seasonId: number, competitionName: str
     .run();
 }
 
-/** Staffeln, in denen eine Mannschaft spielt — aus ihren gespeicherten Spielen. */
+/**
+ * Staffeln, in denen eine Mannschaft in der laufenden Saison spielt — aus ihren gespeicherten Spielen.
+ * Die der Vorjahre bleiben in der Datenbank, abgerufen werden sie nicht mehr (ARC-4-107).
+ */
 function phasenVon(teamId: string): Array<{ phaseId: number; seasonId: number; name: string }> {
   const rows = db.select().from(handball_team_match).where(eq(handball_team_match.team_id, teamId)).all();
   const out = new Map<number, { phaseId: number; seasonId: number; name: string }>();
-  for (const r of rows) {
+  for (const r of laufendeSaison(rows)) {
     if (r.phase_id !== null && !out.has(r.phase_id)) {
       out.set(r.phase_id, { phaseId: r.phase_id, seasonId: r.season_id, name: r.competition_name });
     }
@@ -765,7 +781,7 @@ const teile = new TeilAbruf(berlinDay);
 
 /** Hat die Quelle dazu nichts, wartet der Teil auf den nächsten Tag; sonst versucht es ein späterer Takt. */
 function teilGescheitert(teil: string, err: unknown): void {
-  if (err instanceof HandballEmptyError) teile.aufgeben(teil, Date.now());
+  if (err instanceof HandballEmptyError || err instanceof HandballNichtDaError) teile.aufgeben(teil, Date.now());
   else teile.nochmal(teil, Date.now());
 }
 
@@ -802,6 +818,12 @@ async function tabelleHolen(phase: { phaseId: number; seasonId: number; name: st
     upsertStandings(phase.phaseId, phase.seasonId, phase.name, current, history);
   } catch (err) {
     teilGescheitert(teil, err);
+    if (err instanceof HandballNichtDaError) {
+      // Diese eine Staffel kennt die Quelle nicht: morgen wieder, und der übrige Lauf geht weiter.
+      ohneTabelle.set(phase.phaseId, phase.name);
+      serviceLog.warn({ staffel: phase.phaseId, saison: phase.seasonId }, '[handball] Tabelle gibt es bei der Quelle nicht (404)');
+      return 0;
+    }
     // Ein Pokal ohne Tabelle ist keine leere Tabelle, sondern keine.
     if (err instanceof HandballEmptyError) { ohneTabelle.delete(phase.phaseId); return 0; }
     ohneTabelle.set(phase.phaseId, phase.name);

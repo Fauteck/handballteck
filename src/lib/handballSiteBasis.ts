@@ -38,6 +38,12 @@ export function siteConfig(teamId: string): HandballSiteConfig {
   return { enabled: siteEnabled(), baseUrl: siteDefaultUrl(teamId) };
 }
 
+/**
+ * So oft fragt eine offene Seite während eines Spiels nach. Texte und Rate-Limit der Seiten
+ * folgen diesem Wert; in `site-app.js` steht er noch einmal, ein Test hält beide gleich.
+ */
+export const LIVE_ABFRAGE_S = 15;
+
 // ---------------------------------------------------------------------------
 // Helfer
 // ---------------------------------------------------------------------------

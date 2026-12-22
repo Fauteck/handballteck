@@ -26,17 +26,19 @@
  *
  * Abgerufen wird einmal am Tag, nach bestem Bemühen: Was scheitert, bleibt
  * beim alten Stand und meldet sich im Log — der Abruf von handball.net hängt
- * nicht daran. Jugendbilder werden nur mit Freigabe
+ * nicht daran. Scheitert eine Seite oder ist sie plötzlich leer, folgt der nächste
+ * Versuch nach einer Stunde statt am nächsten Tag (ARC-4-108). Jugendbilder werden nur mit Freigabe
  * überhaupt geholt, Jugend-Porträts nur mit Freigabe der Spielerbilder.
  */
 
 import sharp from 'sharp';
-import { and, eq, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import { db } from '../db';
 import { clubdesk_photo } from '../db/schema';
 import { clubdeskUrl, clubdeskTeams, sitePhotos } from '../config';
 import { safeFetchHtml, safeFetchImage } from './safeFetch';
 import { serviceLog } from './serviceLogger';
+import { entwarnung, meldeBetreiber } from './alerts';
 
 /** Die Seiten liegen unter diesem Pfad; die Teamseiten darunter je Mannschaft. */
 const TEAMS_PFAD = '/spielbetrieb/teams-und-tabellen';
@@ -49,6 +51,8 @@ const GRUPPE_BREITE = 1600;
 const PORTRAET_BREITE = 400;
 /** Ein Lauf am Tag genügt — die Bilder ändern sich zur Saison, nicht stündlich. */
 const ABRUF_ABSTAND_MS = 20 * 60 * 60 * 1000;
+/** Nach einem Lauf mit gescheiterter oder leerer Seite; verdoppelt sich je Fehlschlag bis zum normalen Abstand. */
+const ERNEUT_MS = 60 * 60 * 1000;
 /** Ein Bildpfad, wie ClubDesk ihn schreibt — alles andere wird nicht geladen. */
 const BILD_SRC = /^fileservlet\?type=image&id=(\d{1,12})&s=([A-Za-z0-9_=-]{8,200})(?:&imageFormat=_\d{2,4}x\d{2,4})?$/;
 
@@ -252,17 +256,42 @@ export async function clubdeskSeiten(now = Date.now()): Promise<ClubdeskSeite[]>
 // Abruf
 // ---------------------------------------------------------------------------
 
-let letzterAbruf = 0;
+let naechsterAb = 0;
+/** Läufe in Folge, in denen eine Seite scheiterte oder leer war. */
+let fehlschlaege = 0;
+/** Je Mannschaft: wie oft in Folge die Seite niemanden mehr nannte, obwohl hier Porträts liegen. */
+const leerGelesen = new Map<string, number>();
+const leerMeldung = (teamId: string) => `clubdesk:leer:${teamId}`;
+
+/**
+ * Eine Seite ohne Personen heißt eher „ClubDesk hat den Aufbau geändert“ als „alle sind weg“. Die
+ * Porträts bleiben deshalb stehen, und beim zweiten Mal in Folge erfährt es der Betreiber: Sind die
+ * Bilder wirklich entfernt, muss er es hier nachziehen.
+ */
+function merkeLeereSeite(teamId: string, name: string): void {
+  const mal = (leerGelesen.get(teamId) ?? 0) + 1;
+  leerGelesen.set(teamId, mal);
+  serviceLog.warn({ team: teamId, mal }, '[clubdesk] Teamseite nennt keine Personen mehr — Porträts bleiben stehen');
+  if (mal >= 2) {
+    void meldeBetreiber(leerMeldung(teamId), 'Vereinsseite', `Die Teamseite von ${name} nennt keine Personen mehr. Die gespeicherten Porträts bleiben vorerst. Sind die Bilder dort wirklich entfernt, bitte in den Einstellungen die Zuordnung zur Vereinsseite löschen — dann verschwinden sie auch hier.`);
+  }
+}
+
+function seiteWiederVoll(teamId: string): void {
+  if (leerGelesen.delete(teamId)) entwarnung(leerMeldung(teamId));
+}
 
 /** Nur für Tests. */
 export function __resetClubdeskForTests(): void {
-  letzterAbruf = 0;
+  naechsterAb = 0;
+  fehlschlaege = 0;
+  leerGelesen.clear();
   seitenCache = null;
 }
 
 /** Macht den nächsten Abruf fällig — nach einer geänderten Foto-Freigabe auf der Einstellungsseite. */
 export function clubdeskFaelligMachen(): void {
-  letzterAbruf = 0;
+  naechsterAb = 0;
 }
 
 function bildUrl(basis: string, imageId: string, signature: string, format: string | null): string {
@@ -292,14 +321,26 @@ export interface ClubdeskAbruf {
  * (Jugend nur mit Freigabe) und die Porträts (Jugend nur
  * mit freigegebenen Spielerbildern). Geladen wird
  * nur, was neu ist oder sich geändert hat; wer von der Teamseite
- * verschwunden ist, fliegt raus. `force` überspringt den Tagesabstand.
+ * verschwunden ist oder dort kein Bild mehr hat, fliegt raus. `force` überspringt den Tagesabstand.
  */
 export async function clubdeskHolen(teamLabels: Map<string, string>, force = false, now = Date.now()): Promise<ClubdeskAbruf> {
   const basis = clubdeskUrl();
   const zuordnung = clubdeskTeams();
-  if (!basis || zuordnung.size === 0) return { status: 'aus', geladen: 0 };
-  if (!force && now - letzterAbruf < ABRUF_ABSTAND_MS) return { status: 'nicht_faellig', geladen: 0 };
-  letzterAbruf = now;
+  if (!basis) return { status: 'aus', geladen: 0 };
+  if (zuordnung.size === 0) {
+    // Auch mit der letzten Zuordnung gehen die Bilder.
+    db.delete(clubdesk_photo).run();
+    return { status: 'aus', geladen: 0 };
+  }
+  if (!force && now < naechsterAb) return { status: 'nicht_faellig', geladen: 0 };
+  const regulaer = now + ABRUF_ABSTAND_MS;
+  naechsterAb = regulaer;
+  const bald = () => {
+    const pause = Math.min(ABRUF_ABSTAND_MS, ERNEUT_MS * 2 ** fehlschlaege++);
+    // Hat jemand während des Laufs die Einstellungen geändert, bleibt der nächste Takt fällig.
+    if (naechsterAb === regulaer) naechsterAb = now + pause;
+  };
+  let unvollstaendig = false;
   const host = new URL(basis).hostname;
   const nurHost = (u: URL) => u.hostname === host;
   let geladen = 0;
@@ -319,7 +360,10 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
       if (gruppenId) {
         // Eine Gruppe auf einer Seite mit Gruppenkacheln (Kinderhandball): immer Jugend.
         const kachel = parseGruppenkacheln(await seite(`${SPIELBETRIEB_PFAD}/${seitenName}`), seitenName).find(k => k.groupId === gruppenId) ?? null;
-        if (!kachel) serviceLog.warn(`[clubdesk] Gruppe ${gruppenId} auf /spielbetrieb/${seitenName} nicht gefunden (Team ${teamId})`);
+        if (!kachel) {
+          unvollstaendig = true;
+          serviceLog.warn(`[clubdesk] Gruppe ${gruppenId} auf /spielbetrieb/${seitenName} nicht gefunden (Team ${teamId})`);
+        }
         gruppe = kachel?.imageId && kachel.signature ? { caption: kachel.name, imageId: kachel.imageId, signature: kachel.signature } : null;
         personenPfad = kachel?.detailPfad ?? null;
         jugend = true;
@@ -337,12 +381,24 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
         db.delete(clubdesk_photo).where(eq(clubdesk_photo.team_id, teamId)).run();
         continue;
       }
+      // Bilder von einer anderen Seite gehören nach einer geänderten Zuordnung nicht mehr hierher.
+      const fremde = db.select({ id: clubdesk_photo.id, k: clubdesk_photo.source_key }).from(clubdesk_photo).where(eq(clubdesk_photo.team_id, teamId)).all()
+        .filter(z => z.k.includes('|') && !z.k.startsWith(`${slug}|`)).map(z => z.id);
+      if (fremde.length > 0) {
+        db.delete(clubdesk_photo).where(inArray(clubdesk_photo.id, fremde)).run();
+        seiteWiederVoll(teamId);
+      }
       if (jugend && !frei?.gruppe) {
         db.delete(clubdesk_photo).where(eq(clubdesk_photo.id, `${teamId}:gruppe`)).run();
       } else if (gruppe) {
         const id = `${teamId}:gruppe`;
-        const schluessel = `${gruppe.imageId}:${gruppe.signature}`;
-        if (gespeicherterSchluessel(id) !== schluessel) {
+        // Mit der Seite davor; Zeilen von vor Dezember 2026 kennen nur das Bild.
+        const bildSchluessel = `${gruppe.imageId}:${gruppe.signature}`;
+        const schluessel = `${slug}|${bildSchluessel}`;
+        const gespeichert = gespeicherterSchluessel(id);
+        if (gespeichert === bildSchluessel) {
+          db.update(clubdesk_photo).set({ source_key: schluessel }).where(eq(clubdesk_photo.id, id)).run();
+        } else if (gespeichert !== schluessel) {
           try {
             const bild = await safeFetchImage(bildUrl(basis, gruppe.imageId, gruppe.signature, null), { allowHost: nurHost, maxBytes: GRUPPE_MAX_BYTES, timeoutMs: 90_000 });
             const jpeg = await alsJpeg(bild.buffer, GRUPPE_BREITE);
@@ -358,9 +414,16 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
         db.delete(clubdesk_photo).where(and(eq(clubdesk_photo.team_id, teamId), eq(clubdesk_photo.kind, 'person'))).run();
         continue;
       }
+      const person = and(eq(clubdesk_photo.team_id, teamId), eq(clubdesk_photo.kind, 'person'));
       if (!personenPfad) continue;
       try {
         const personen = personenLesen(await safeFetchHtml(`${basis}${personenPfad}`, { allowHost: nurHost }));
+        if (personen.length === 0 && db.select({ id: clubdesk_photo.id }).from(clubdesk_photo).where(person).get()) {
+          unvollstaendig = true;
+          merkeLeereSeite(teamId, teamLabels.get(teamId) ?? `Team ${teamId}`);
+          continue;
+        }
+        seiteWiederVoll(teamId);
         const behalten: string[] = [`${teamId}:gruppe`];
         let sort = 0;
         for (const p of personen) {
@@ -368,10 +431,11 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
           if (!p.imageId || !p.signature) continue;
           const id = `${teamId}:person:${p.contactId}`;
           behalten.push(id);
-          const schluessel = `${p.imageId}:${p.signature}`;
-          if (gespeicherterSchluessel(id) === schluessel) {
+          const bildSchluessel = `${p.imageId}:${p.signature}`;
+          const schluessel = `${slug}|${bildSchluessel}`;
+          if ([schluessel, bildSchluessel].includes(gespeicherterSchluessel(id) ?? '')) {
             // Bild unverändert — Name, Abschnitt und Reihenfolge trotzdem nachziehen.
-            db.update(clubdesk_photo).set({ name: p.name, section: p.section, position: p.position, sort }).where(eq(clubdesk_photo.id, id)).run();
+            db.update(clubdesk_photo).set({ name: p.name, section: p.section, position: p.position, sort, source_key: schluessel }).where(eq(clubdesk_photo.id, id)).run();
             continue;
           }
           try {
@@ -384,16 +448,19 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
           }
         }
         // Wer nicht mehr auf der Teamseite steht, verschwindet auch hier.
-        db.delete(clubdesk_photo).where(and(eq(clubdesk_photo.team_id, teamId), eq(clubdesk_photo.kind, 'person'), notInArray(clubdesk_photo.id, behalten))).run();
+        db.delete(clubdesk_photo).where(and(person, notInArray(clubdesk_photo.id, behalten))).run();
       } catch (err) {
+        unvollstaendig = true;
         serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[clubdesk] Seite ${slug} nicht abrufbar`);
       }
     }
     // Mannschaften, die aus CLUBDESK_TEAMS verschwunden sind, nicht weiter vorhalten.
     db.delete(clubdesk_photo).where(notInArray(clubdesk_photo.team_id, [...zuordnung.keys()])).run();
+    if (unvollstaendig) bald(); else fehlschlaege = 0;
     return { status: 'ok', geladen };
   } catch (err) {
     const detail = err instanceof Error ? err.message : String(err);
+    bald();
     serviceLog.warn({ err: detail }, '[clubdesk] Übersicht oder Gruppenseite nicht abrufbar');
     return { status: 'fehler', geladen, detail };
   }

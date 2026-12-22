@@ -8,7 +8,7 @@ import { vervollstaendigePalette } from './handballTableImage';
 import { readPalette, changesFor } from './handballTeam';
 import { vereinsName } from './handballNamen';
 import { matchPlayers, playerNames } from './handballStatistik';
-import { h, ico, routenLinks, statusWort, DATUM_LANG, ZEIT, teilenHtml, STAND, TAG_ISO, standHeimGast, gegnerVon, DATUM_KURZ, SITE_TITEL, punkteText, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, liveAttribute, sprungleisteHtml, logoPfad, inTagen, bildHtml } from './handballSiteBasis';
+import { h, ico, routenLinks, statusWort, DATUM_LANG, ZEIT, teilenHtml, STAND, TAG_ISO, standHeimGast, gegnerVon, DATUM_KURZ, SITE_TITEL, LIVE_ABFRAGE_S, punkteText, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, liveAttribute, sprungleisteHtml, logoPfad, inTagen, bildHtml } from './handballSiteBasis';
 import { siteCssText } from './handballSiteDateien';
 import { rechtlichesHtml, type SiteTeamLink, type SiteRenderOptions, heroHtml, verpassenHtml, gruppenKaesten } from './handballSite';
 import { spielverlaufSvg, spielGeschichteHtml, torfolgeText, VIBRATION_KNOPF, tickerEreignisse, ereignisKlartext, liveSpielHtml, fazitHtml } from './handballSiteLive';
@@ -222,7 +222,7 @@ export function renderStartHtml(teams: HandballTeamView[], opts: { teams: SiteTe
   <h2>Live <span class="badge">Gerade kein Spiel</span></h2>
   <p class="livehinweis"><span class="punkt" aria-hidden="true"></span><span>${naechster
     ? `<b>Nächster Anwurf:</b> ${h(DATUM_KURZ.format(new Date(naechster.m.starts_at)))}, ${h(ZEIT.format(new Date(naechster.m.starts_at)))} Uhr, ${h(naechster.t.label)} ${naechster.m.is_home ? 'gegen' : 'bei'} ${h(gegnerVon(naechster.m))}. `
-    : 'Zurzeit ist kein Spiel angesetzt. '}Sobald ein Spiel läuft, steht der Spielstand hier ganz oben. Die Seite aktualisiert sich dann alle 15 Sekunden und meldet Tore mit Vibration.</span></p>
+    : 'Zurzeit ist kein Spiel angesetzt. '}Sobald ein Spiel läuft, steht der Spielstand hier ganz oben. Die Seite aktualisiert sich dann alle ${LIVE_ABFRAGE_S} Sekunden und meldet Tore mit Vibration.</span></p>
 </section>` : '';
 
   const beschreibung = heimspiele.length > 0

@@ -5,8 +5,9 @@
  *
  * Aus `handballBot.ts` gelöst; dort bleiben die Befehle und der Empfang der Updates.
  */
-import { sendMessage, sendPhotoBytes, sendAnimationBytes, sendFileIdAgain, sendDocument, setMessageReaction, answerCallbackQuery, TelegramApiError, sendChatAction, sendVenue, answerInlineQuery, sendMediaGroupPhotos, type InlineKeyboard, type ChatAction, type InlineQueryResultPhoto, type AnswerInlineQueryOptions, type TelegramMessage } from './telegramClient';
+import { sendMessage, sendPhotoBytes, sendAnimationBytes, sendFileIdAgain, sendDocument, setMessageReaction, answerCallbackQuery, TelegramApiError, sendChatAction, sendVenue, answerInlineQuery, sendMediaGroupPhotos, getMe, type InlineKeyboard, type ChatAction, type InlineQueryResultPhoto, type AnswerInlineQueryOptions, type TelegramMessage } from './telegramClient';
 import { getHandballBotToken } from './handballBotBasis';
+import { alsFortsetzung, istNetzfehler, type Versandrunde } from './handballBotRunde';
 
 /** Telegrams Obergrenze für eine Bildunterschrift, mit Luft für Entities. */
 export const CAPTION_MAX_CHARS = 1000;
@@ -46,6 +47,10 @@ export interface HandballBotDeps {
   react?: (chatId: string, messageId: number, emoji: string) => Promise<void>;
   /** Quittung für einen Knopfdruck, sonst dreht der Knopf minutenlang. */
   answerCallback?: (callbackId: string, text?: string) => Promise<void>;
+  /** Ob Telegram überhaupt antwortet — gefragt, bevor nach einer abgebrochenen Runde wieder verteilt wird. */
+  erreichbar?: () => Promise<boolean>;
+  /** Die laufende Runde fälliger Meldungen; fehlt bei Antworten und `/rundruf`. */
+  runde?: Versandrunde;
 }
 
 /** Telegrams Obergrenze je Nachricht; etwas Luft für Entities. */
@@ -78,7 +83,8 @@ async function defaultSend(chatId: string, text: string, keyboard: InlineKeyboar
   let letzte: number | void = undefined;
   for (const [i, teil] of teile.entries()) {
     // Die Knöpfe unter den letzten Teil — bei einer gestückelten Nachricht gehören sie ans Ende; der Effekt an den ersten.
-    const msg = await sendMessage(token, { chatId, text: teil, keyboard: i === teile.length - 1 ? keyboard : null, messageEffectId: i === 0 ? extras.effectId : undefined });
+    const senden = () => sendMessage(token, { chatId, text: teil, keyboard: i === teile.length - 1 ? keyboard : null, messageEffectId: i === 0 ? extras.effectId : undefined });
+    const msg = await (i === 0 ? senden() : alsFortsetzung(senden));
     letzte = msg?.message_id;
   }
   return letzte;
@@ -167,9 +173,16 @@ async function defaultAnswerCallback(callbackId: string, text?: string): Promise
   await answerCallbackQuery(token, callbackId, text);
 }
 
+async function defaultErreichbar(): Promise<boolean> {
+  const token = getHandballBotToken();
+  if (!token) return false;
+  try { await getMe(token); return true; } catch (err) { return !istNetzfehler(err); }
+}
+
 export const DEFAULT_DEPS: HandballBotDeps = {
   send: defaultSend, sendPhoto: defaultSendPhoto, sendAnimation: defaultSendAnimation, sendDocument: defaultSendDocument, react: defaultReact, answerCallback: defaultAnswerCallback,
   chatAction: defaultChatAction, sendVenue: defaultSendVenue, answerInline: defaultAnswerInline, sendMediaGroup: defaultSendMediaGroup,
+  erreichbar: defaultErreichbar,
 };
 
 /**

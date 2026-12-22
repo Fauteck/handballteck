@@ -14,7 +14,7 @@ import { matchPlayers } from './handballStatistik';
 import { readPalette } from './handballTeam';
 import { type HandballTeamView } from './handballSicht';
 import { vervollstaendigePalette, renderWeekendSvg, type FullPalette } from './handballTableImage';
-import { bildMitKurzweg, zwischengespeichert, standVon, type Format } from './bildCache';
+import { bildMitKurzweg, bildStand, zwischengespeichert, standVon, type Format } from './bildCache';
 import { bildMarke, bildTabelle, bildKader, bildSpiel, bildVerlauf, bildTorjaeger, bildSaison, endstandBild } from './handballBotImages';
 import { siteCss, inhaltsHash } from './handballSiteAssets';
 import { h, ZEIT, gegnerVon, naechstesWochenende, spielWochenende, tagMonat, TAG_ISO, BILD_BREITEN, type BildBreite } from './handballSiteBasis';
@@ -80,8 +80,15 @@ export function bildBreite(b: unknown): BildBreite | null {
   return BILD_BREITEN.find(x => String(x) === b) ?? null;
 }
 
+const kurzweg = (team: HandballTeamView, art: SiteImageArt, matchId: string | null) => `seite:${team.team_id}:${art}:${matchId ?? ''}:${standVon(team)}`;
+
 function siteImage(team: HandballTeamView, art: SiteImageArt, matchId: string | null, format: Format, breite: BildBreite): Promise<Buffer | null> {
-  return bildMitKurzweg(`seite:${team.team_id}:${art}:${matchId ?? ''}:${standVon(team)}`, () => bildSvg(team, art, matchId), format, breite / 800);
+  return bildMitKurzweg(kurzweg(team, art, matchId), () => bildSvg(team, art, matchId), format, breite / 800);
+}
+
+/** Ob dieses Bild erst gerechnet werden müsste — PNG immer in 1600 px. */
+export async function siteImageFehlt(team: HandballTeamView, art: SiteImageArt, matchId: string | null, format: 'png' | 'webp', breite: BildBreite): Promise<boolean> {
+  return await bildStand(kurzweg(team, art, matchId), () => bildSvg(team, art, matchId), format, (format === 'png' ? 1600 : breite) / 800) === 'neu';
 }
 
 /**

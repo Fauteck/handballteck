@@ -6,16 +6,22 @@
  * Aus `handballBot.ts` gelöst; gebraucht von den Befehlen (`/rundruf`) und den Runden
  * in `handballBotPush.ts`.
  */
-import { lt, notLike } from 'drizzle-orm';
+import { eq, lt, notLike } from 'drizzle-orm';
 import { db } from '../db';
 import { handball_bot_sent, handball_bot_delivery } from '../db/schema';
 import { TelegramApiError, type InlineKeyboard } from './telegramClient';
 import { serviceLog } from './serviceLogger';
 import { listSubscribers, unsubscribe, type HandballSubscriber, verfolgt, type Zustellung } from './handballBotBasis';
 import { CAPTION_MAX_CHARS, SendExtras, HandballBotDeps, CHAT_WEG } from './handballBotSenden';
+import { alsFortsetzung, istNetzfehler, nieAngekommen, type Versandrunde } from './handballBotRunde';
 
 export function merke(id: string): void {
   db.insert(handball_bot_sent).values({ id, sent_at: new Date().toISOString() }).onConflictDoNothing().run();
+}
+
+/** Der Merker war verfrüht: Die Nachricht kam sicher nicht an. */
+export function vergiss(id: string): void {
+  db.delete(handball_bot_sent).where(eq(handball_bot_sent.id, id)).run();
 }
 
 /**
@@ -67,43 +73,64 @@ export function merkerLaden(): Set<string> {
 }
 
 export async function rundsenden(text: string, deps: HandballBotDeps, keyboard: InlineKeyboard | null, wer: Empfaenger, art: Meldungsart): Promise<number> {
-  return (await anAlle(chatId => deps.send(chatId, text, keyboard), wer, art)).count;
+  return (await anAlle(chatId => deps.send(chatId, text, keyboard), wer, art, deps.runde)).count;
 }
 
 /**
  * Ein Bild an alle, mit dem Text als Unterschrift — passt er nicht in eine,
  * folgt er als Nachricht. Scheitert das Bild, kommt der Text allein: Ein
  * Endstand ohne Bild ist besser als keiner.
+ *
+ * Antwortet Telegram auf eine Fassung gar nicht, kostet das bis zu einer Minute. Der Chat
+ * bekommt dann gleich den Text, und die übrigen Chats bekommen diese Fassung nicht mehr.
  */
 export async function rundsendenBild(png: Buffer, text: string, filename: string, deps: HandballBotDeps, keyboard: InlineKeyboard | null, wer: Empfaenger, art: Meldungsart, gif: Buffer | null = null, effekt: string | null = null): Promise<Zustellung> {
-  return anAlle(async chatId => {
-    if (!deps.sendPhoto) return mitEffekt(chatId, effekt, x => deps.send(chatId, text, keyboard, x));
-    const sendPhoto = deps.sendPhoto;
-    const passt = text.length <= CAPTION_MAX_CHARS;
-    const caption = passt ? text : text.split('\n')[0];
+  let bewegt = deps.sendPhoto && deps.sendAnimation ? gif : null;
+  let foto = deps.sendPhoto ? png : null;
+  const passt = text.length <= CAPTION_MAX_CHARS;
+  const caption = passt ? text : text.split('\n')[0];
+  const alsText = (chatId: string) => mitEffekt(chatId, effekt, x => deps.send(chatId, text, keyboard, x));
+  const alsAnimation = async (chatId: string, bild: Buffer) => {
+    try {
+      return await mitEffekt(chatId, effekt, x => deps.sendAnimation!(chatId, bild, caption, filename.replace(/\.png$/, '.gif'), keyboard, x));
+    } catch (err) {
+      if (istNetzfehler(err)) bewegt = null;
+      throw err;
+    }
+  };
+  const alsFoto = async (chatId: string, bild: Buffer) => {
+    try {
+      return await mitEffekt(chatId, effekt, x => deps.sendPhoto!(chatId, bild, caption, filename, keyboard, x));
+    } catch (err) {
+      if (istNetzfehler(err)) bewegt = foto = null;
+      throw err;
+    }
+  };
+  return anAlle(async (chatId, runde) => {
+    if (!foto) return alsText(chatId);
     let id: number | void;
     try {
       // Erst die Animation; lehnt Telegram sie ab (zu groß, Format), kommt das Foto — ein 403 bleibt ein 403.
-      if (gif && deps.sendAnimation) {
-        const sendAnimation = deps.sendAnimation;
+      if (bewegt) {
         try {
-          id = await mitEffekt(chatId, effekt, x => sendAnimation(chatId, gif, caption, filename.replace(/\.png$/, '.gif'), keyboard, x));
+          id = await alsAnimation(chatId, bewegt);
         } catch (err) {
-          if (err instanceof TelegramApiError && (err.status === 403 || err.status === 400 && CHAT_WEG.test(err.message))) throw err;
+          if (istNetzfehler(err) || err instanceof TelegramApiError && (err.status === 403 || err.status === 400 && CHAT_WEG.test(err.message))) throw err;
           serviceLog.warn({ err: err instanceof Error ? err.message : String(err), chat: chatId }, '[handball-bot] Animation nicht zustellbar — Foto');
-          id = await mitEffekt(chatId, effekt, x => sendPhoto(chatId, png, caption, filename, keyboard, x));
+          id = await alsFoto(chatId, foto);
         }
       } else {
-        id = await mitEffekt(chatId, effekt, x => sendPhoto(chatId, png, caption, filename, keyboard, x));
+        id = await alsFoto(chatId, foto);
       }
     } catch (err) {
-      if (err instanceof TelegramApiError) throw err;
+      if (err instanceof TelegramApiError && !istNetzfehler(err)) throw err;
+      if (istNetzfehler(err)) runde?.gescheitert(err);
       serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Bild nicht zustellbar — Textfassung');
-      return mitEffekt(chatId, effekt, x => deps.send(chatId, text, keyboard, x));
+      return alsText(chatId);
     }
-    if (!passt) await deps.send(chatId, text);
+    if (!passt) await alsFortsetzung(async () => deps.send(chatId, text));
     return id;
-  }, wer, art);
+  }, wer, art, deps.runde);
 }
 
 /**
@@ -152,19 +179,60 @@ export function zustellungGescheitert(chatId: string, err: unknown): void {
   serviceLog.warn({ chat: chatId, err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Zustellung fehlgeschlagen');
 }
 
-export async function anAlle(sende: (chatId: string) => Promise<number | void>, wer: Empfaenger, art: Meldungsart): Promise<Zustellung> {
+type Sender = (chatId: string, runde?: Versandrunde) => Promise<number | void>;
+
+/** Was eine abgebrochene Runde nicht mehr verteilt hat. Nur im Speicher: Nach einem Neustart ist der Rest verloren. */
+interface Nachsendung { sende: Sender; wer: Empfaenger; art: Meldungsart; bis: number }
+const offen: Nachsendung[] = [];
+
+/** Danach ist die Meldung keine Nachricht mehr: Aufstellung und Halbzeit gelten nur während des Spiels. */
+const nachsendefrist = (art: Meldungsart): number => (art === 'aufstellung' || art === 'halbzeit' ? 30 : 6 * 60) * 60 * 1000;
+
+/**
+ * Mit `runde` kann das Verteilen mit `VersandAbgebrochen` enden (`handballBotRunde.ts`); wer noch
+ * nicht an der Reihe war, steht dann für `nachsenden` bereit, ebenso, wen die Nachricht sicher nicht
+ * erreicht hat (keine Verbindung, 429). Wer nur keine Antwort bekam, nicht: Nach einer Zeitüberschreitung kann die Nachricht trotzdem angekommen sein.
+ */
+export async function anAlle(sende: Sender, wer: Empfaenger, art: Meldungsart, runde?: Versandrunde, bis = Date.now() + nachsendefrist(art)): Promise<Zustellung> {
   const out: Zustellung = { count: 0, sent: [] };
-  for (const abo of listSubscribers()) {
-    if (!wer(abo)) continue;
+  const abos = listSubscribers().filter(wer);
+  const nieErreicht: string[] = [];
+  const aufheben = (weitere: string[] = []) => {
+    const rest = new Set([...nieErreicht, ...weitere]);
+    if (rest.size > 0) offen.push({ sende, wer: a => rest.has(a.chatId) && wer(a), art, bis });
+  };
+  for (const [i, abo] of abos.entries()) {
+    runde?.start();
     try {
-      const id = await sende(abo.chatId);
+      const id = await sende(abo.chatId, runde);
       out.count++;
       if (typeof id === 'number') out.sent.push({ chatId: abo.chatId, messageId: id });
       protokolliere(abo.chatId, art, true);
+      runde?.gelungen();
     } catch (err) {
       protokolliere(abo.chatId, art, false, err);
       zustellungGescheitert(abo.chatId, err);
+      runde?.gescheitert(err);
+      if (nieAngekommen(err)) nieErreicht.push(abo.chatId);
     }
+    if (!runde?.abgebrochen) continue;
+    aufheben(abos.slice(i + 1).map(a => a.chatId));
+    runde.pruefen();
   }
+  if (runde) aufheben();
   return out;
 }
+
+/** Zuerst in jeder Runde: der Rest der Chats aus der abgebrochenen davor. */
+export async function nachsenden(runde: Versandrunde, jetzt = Date.now()): Promise<number> {
+  let n = 0;
+  // Nur, was jetzt da liegt: Was wieder scheitert, legt `anAlle` für den nächsten Takt neu ab.
+  for (let uebrig = offen.length; uebrig > 0; uebrig--) {
+    const o = offen.shift()!;
+    if (o.bis > jetzt) n += (await anAlle(o.sende, o.wer, o.art, runde, o.bis)).count;
+  }
+  return n;
+}
+
+/** Nur für Tests. */
+export function __resetNachsendungenForTests(): void { offen.length = 0; }

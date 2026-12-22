@@ -6,7 +6,7 @@
  * Mannschaft.
  */
 
-import { inArray } from 'drizzle-orm';
+import { and, desc, eq } from 'drizzle-orm';
 import { db, sqlite } from '../db';
 import { handball_team_match, handball_standings } from '../db/schema';
 import { teamLabelAusConfig, konfigurationsStand, teamGroups } from '../config';
@@ -96,6 +96,8 @@ export interface HandballMatchView {
    */
   rated: boolean;
   /** Halbzeitstand, sobald der Bot ihn aus der Torfolge gesehen hat. */
+  /** Zählt Änderungen an dem, was im Kalender steht. */
+  ics_sequence: number;
   halftime_home: number | null;
   halftime_away: number | null;
   venue_name: string | null;
@@ -218,8 +220,8 @@ export function halbzeitAusTorfolge(events: HandballMatchEventItem[] | null): { 
 
 function sicht(r: typeof handball_team_match.$inferSelect, rated = false): HandballMatchView {
   const s = ausTeamSicht(r);
-  // Den Halbzeitstand merkt sich sonst nur der Bot, wenn er ihn live sieht — ohne Bot oder
-  // nach einem verpassten Blick fehlte er. Die gespeicherte Torfolge kennt ihn immer.
+  // Den Halbzeitstand merkt sich der Live-Takt oder der Bot; nach einem verpassten Blick fehlte
+  // er. Die gespeicherte Torfolge kennt ihn immer.
   const halbzeit = r.halftime_home === null || r.halftime_away === null ? halbzeitAusTorfolge(torfolgeAusZeile(r.events_payload)) : null;
   const won =(r.status === 'finished' || rated) && s.eigeneTore !== null && s.gegnerTore !== null && s.eigeneTore !== s.gegnerTore
     ? s.eigeneTore > s.gegnerTore
@@ -245,6 +247,7 @@ function sicht(r: typeof handball_team_match.$inferSelect, rated = false): Handb
     score_away: r.score_away,
     won,
     rated,
+    ics_sequence: r.ics_sequence,
     halftime_home: r.halftime_home ?? halbzeit?.home ?? null,
     halftime_away: r.halftime_away ?? halbzeit?.away ?? null,
     venue_name: r.venue_name,
@@ -333,6 +336,18 @@ export function gruppeVon(name: string, rows: Array<{ competition_name: string; 
 }
 
 /**
+ * Die Spiele einer Mannschaft in ihrer laufenden Saison, gleich so aus der Datenbank (PRF-4-102).
+ * Frühere Saisons bleiben gespeichert; mitgelesen machten sie den Aufbau jedes Jahr langsamer.
+ */
+function spieleLaufenderSaison(teamId: string): Array<typeof handball_team_match.$inferSelect> {
+  const juengstes = db.select({ saison: handball_team_match.season_id }).from(handball_team_match)
+    .where(eq(handball_team_match.team_id, teamId)).orderBy(desc(handball_team_match.starts_at)).limit(1).get();
+  if (!juengstes) return [];
+  return laufendeSaison(db.select().from(handball_team_match)
+    .where(and(eq(handball_team_match.team_id, teamId), eq(handball_team_match.season_id, juengstes.saison))).all());
+}
+
+/**
  * Der Bereich, den die Seite je Mannschaft aus Wettbewerb und Name liest —
  * ohne die Hand-Einstellung `TEAM_GROUPS`. Für die Einstellungsseite: Sie
  * zeigt ihn als „automatisch“ und gruppiert die Zeilen danach. Null, wenn
@@ -340,10 +355,9 @@ export function gruppeVon(name: string, rows: Array<{ competition_name: string; 
  */
 export function automatischeBereiche(): Record<string, HandballGroup | null> {
   const teams = readTeamIds();
-  const alle = teams.length > 0 ? db.select().from(handball_team_match).where(inArray(handball_team_match.team_id, teams)).all() : [];
   const out: Record<string, HandballGroup | null> = {};
   for (const teamId of teams) {
-    const meine = laufendeSaison(alle.filter(r => r.team_id === teamId));
+    const meine = spieleLaufenderSaison(teamId);
     const erste = meine[0];
     const quellname = erste ? (erste.home_id === teamId ? erste.home_name : erste.away_name) : `Team ${teamId}`;
     const label = teamLabelAusConfig(teamId) ?? automatischesLabel(quellname, meine) ?? erste?.championship_name ?? quellname;
@@ -359,26 +373,24 @@ export function automatischeBereiche(): Record<string, HandballGroup | null> {
  * eigenen. Dasselbe gilt für die Zeilen der Tabellen, sonst stünden zwei
  * eigene Mannschaften einer Staffel („D2 (RTV)", „D2 (SGO)") beide als
  * „Wölfe Voreifel II" darin. Bot und Kalender des Bots behalten den Vereinsnamen, denn
- * dort fehlt der Zusammenhang der Seite. Liefert eine Kopie; die übergebene
- * Sicht bleibt, wie sie ist (sie kann die eingefrorene aus dem Zwischenspeicher sein).
+ * dort fehlt der Zusammenhang der Seite. Die übergebene Sicht bleibt, wie sie ist
+ * (sie kann die eingefrorene aus dem Zwischenspeicher sein). Kopiert wird nur, was sich
+ * ändert: Torfolgen und Live-Stände teilen sich beide Sichten.
  */
 export function mitLabelsInSpielen(vorlage: HandballOverview): HandballOverview {
-  const sicht = structuredClone(vorlage);
-  const labelVon = new Map(sicht.teams.map(v => [v.team_id, v.label]));
-  const benennen = (m: HandballMatchView | null) => {
-    if (!m) return;
-    m.home_name = labelVon.get(m.home_id) ?? m.home_name;
-    m.away_name = labelVon.get(m.away_id) ?? m.away_name;
+  const labelVon = new Map(vorlage.teams.map(v => [v.team_id, v.label]));
+  const spiel = (m: HandballMatchView): HandballMatchView => ({ ...m, home_name: labelVon.get(m.home_id) ?? m.home_name, away_name: labelVon.get(m.away_id) ?? m.away_name });
+  const zeilen = (rows: HandballStandingRow[]) => rows.map(z => ({ ...z, teamName: labelVon.get(z.teamId) ?? z.teamName }));
+  return {
+    ...vorlage,
+    teams: vorlage.teams.map(v => ({
+      ...v,
+      matches: v.matches.map(spiel),
+      next_match: v.next_match && spiel(v.next_match),
+      last_match: v.last_match && spiel(v.last_match),
+      standings: v.standings.map(t => ({ ...t, rows: zeilen(t.rows), previous_rows: t.previous_rows && zeilen(t.previous_rows), history_rows: zeilen(t.history_rows) })),
+    })),
   };
-  for (const v of sicht.teams) {
-    v.matches.forEach(benennen);
-    benennen(v.next_match);
-    benennen(v.last_match);
-    for (const t of v.standings) {
-      for (const z of [...t.rows, ...(t.previous_rows ?? []), ...t.history_rows]) z.teamName = labelVon.get(z.teamId) ?? z.teamName;
-    }
-  }
-  return sicht;
 }
 
 /**
@@ -395,7 +407,7 @@ export function aktuellesSpiel<T extends { season_id: number }>(matches: readonl
 }
 
 // PRF-1-002: Die Übersicht liest alle Spiele und Tabellen aller Mannschaften
-// samt ihrem JSON — rund 10 ms je Aufbau, und jede Route der Microsite, des
+// samt ihrem JSON — rund 35 ms je Aufbau bei 23 Mannschaften, und jede Route der Microsite, des
 // Bots und der API fragte sie neu. Sie gilt, bis die Datenbank geschrieben
 // wird (`total_changes()` der einen Verbindung zählt jede geänderte Zeile),
 // sich ein gelesener Wert der Konfiguration ändert oder SICHT_FRIST_MS
@@ -438,15 +450,12 @@ function baueUebersicht(): HandballOverview {
   const teams = readTeamIds();
   if (teams.length === 0) return { configured: false, teams: [], updated_at: null };
 
-  const alle = teams.length > 0
-    ? db.select().from(handball_team_match).where(inArray(handball_team_match.team_id, teams)).all()
-    : [];
   const tabellen = db.select().from(handball_standings).all();
   const jetzt = Date.now();
   let updatedAt: string | null = null;
 
   const views = teams.map(teamId => {
-    const meine = laufendeSaison(alle.filter(r => r.team_id === teamId));
+    const meine = spieleLaufenderSaison(teamId);
     for (const r of meine) if (!updatedAt || r.updated_at > updatedAt) updatedAt = r.updated_at;
     const erste = meine[0];
     // Das Label und die Gruppe lesen den Namen der Quelle („… III"), angezeigt wird `anzeigeName`.

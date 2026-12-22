@@ -58,6 +58,10 @@ export class HandballTransientError extends Error {
 export class HandballBlockedError extends Error {
   constructor(message: string) { super(message); this.name = 'HandballBlockedError'; }
 }
+/** 404: Diese Adresse kennt die Quelle nicht (mehr). */
+export class HandballNichtDaError extends Error {
+  constructor(message: string) { super(message); this.name = 'HandballNichtDaError'; }
+}
 /** Die Antwort war formal in Ordnung und trotzdem leer oder unlesbar. */
 export class HandballEmptyError extends Error {
   constructor(message: string) { super(message); this.name = 'HandballEmptyError'; }
@@ -176,6 +180,7 @@ async function hnFetchEinzeln<T>(path: string, schema?: ZodTypeAny, erneutBeiAbw
   }, async res => {
     if (res.status === 401 || res.status === 403) return { abgewiesen: res.status, body: null };
     if (res.status === 429 || res.status >= 500) throw new HandballTransientError(`handball.net: HTTP ${res.status}`);
+    if (res.status === 404) throw new HandballNichtDaError(`handball.net: HTTP 404 für ${path}`);
     if (!res.ok) throw new Error(`handball.net: HTTP ${res.status} für ${path}`);
     return { abgewiesen: null, body: await res.json() as unknown };
   });
@@ -871,8 +876,17 @@ export function liveEreignisseAus(events: RawEvent[]): { items: HandballMatchEve
   return { items: items.slice(-LIVE_EREIGNISSE_MAX), unbekannt: [...unbekannt], torArten: [...torArten] };
 }
 
-/** Der Zwischenstand; `unbekannt` nennt Ereignisnamen ohne Zuordnung — zum Loggen, nicht zum Speichern. */
-export function liveStandAus(events: RawEvent[]): HandballLiveState & { unbekannt: string[]; torArten: string[] } {
+/** Was der Live-Abruf neben dem Stand mitbringt — zum Loggen und Auswerten, nicht zum Speichern am Spiel. */
+interface HandballLiveBeiwerk {
+  /** Ereignisnamen ohne Zuordnung. */
+  unbekannt: string[];
+  torArten: string[];
+  /** Dieselbe Torfolge in Kurzform, für den Zeitzonen-Selbsttest. */
+  kurz: HandballMatchEvents;
+}
+
+/** Der Zwischenstand samt Beiwerk aus einer rohen Torfolge. */
+export function liveStandAus(events: RawEvent[]): HandballLiveState & HandballLiveBeiwerk {
   const k = halbzeitAus(events);
   const { items, unbekannt, torArten } = liveEreignisseAus(events);
   return {
@@ -884,11 +898,12 @@ export function liveStandAus(events: RawEvent[]): HandballLiveState & { unbekann
     items,
     unbekannt,
     torArten,
+    kurz: k,
   };
 }
 
 /** Der Zwischenstand eines Spiels — ein Aufruf, den nur der Live-Takt macht. */
-export async function fetchMatchLive(matchId: string): Promise<HandballLiveState & { unbekannt: string[]; torArten: string[] }> {
+export async function fetchMatchLive(matchId: string): Promise<HandballLiveState & HandballLiveBeiwerk> {
   const body = await hnFetch<{ data?: RawEvent[] }>(`/api/new/matches/${encodeURIComponent(matchId)}/events`);
   return liveStandAus(body.data ?? []);
 }

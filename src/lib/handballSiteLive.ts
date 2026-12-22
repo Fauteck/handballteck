@@ -457,7 +457,7 @@ export function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now:
     { art: 'kader', titel: 'Aufstellung', inhalt: kaderFeld },
     { art: 'info', titel: 'Spielinfo', inhalt: infoFeld },
   ])}
-  <p class="muted small abs-25">${vorMin !== null ? (vorMin < 1 ? 'Stand gerade eben' : `Stand vor ${vorMin} Min.`) : 'Der Zwischenstand kommt, sobald handball.net ihn liefert'} · die Seite aktualisiert sich selbst · Quelle: <a href="${h(m.url)}" target="_blank" rel="noopener noreferrer">handball.net</a></p>
+  <p class="muted small abs-25"><span data-frisch>${vorMin !== null ? (vorMin < 1 ? 'Stand gerade eben' : `Stand vor ${vorMin} Min.`) : 'Der Zwischenstand kommt, sobald handball.net ihn liefert'} · die Seite aktualisiert sich selbst · </span>Quelle: <a href="${h(m.url)}" target="_blank" rel="noopener noreferrer">handball.net</a></p>
   <div class="row mt-14">
     ${VIBRATION_KNOPF}${knoepfe}
   </div>

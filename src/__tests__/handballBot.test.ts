@@ -335,7 +335,7 @@ describe('Befehle', () => {
   it('sagt ohne Aufstellungsnamen, dass der Kader fehlt', () => {
     const team = { team_id: TEAM, name: 'HSG Wölfe Voreifel', label: 'HSG Wölfe Voreifel', championship_name: null, group: null, next_match: null, last_match: null, matches: [], standings: [] };
     const m = {
-      match_id: 'm1', season_id: 2627, starts_at: new Date().toISOString(), status: 'scheduled', status_name: '', is_live: false, live: null, round: 1, competition_name: 'Kreisoberliga mB',
+      ics_sequence: 0, match_id: 'm1', season_id: 2627, starts_at: new Date().toISOString(), status: 'scheduled', status_name: '', is_live: false, live: null, round: 1, competition_name: 'Kreisoberliga mB',
       home_id: TEAM, home_name: 'HSG Wölfe Voreifel', away_id: '96300', away_name: 'HV Erftstadt', is_home: true, score_home: null, score_away: null, won: null, rated: false,
       halftime_home: null, halftime_away: null, venue_name: null, venue_address: null, venue_lat: null, venue_lon: null, report_url: null, report_text: null, events: null, url: 'u',
     };
@@ -600,14 +600,14 @@ describe('Zweite Runde: Halbzeit, Bericht, Verlegung, Route, Steckbrief', () => 
     const events = [{ block: ' 1. Halbzeit', event_type: { name: 'Tor', is_goal: true }, score: { local: 13, visitor: 12 } }];
     const f = quelle({ '/events': { data: events } });
     const { deps, gesendet } = sammler();
-    await bot.pushHandballBot(new Date(), deps);
+    await bot.halbzeitHolen(); await bot.pushHandballBot(new Date(), deps);
     expect(gesendet.filter(g => g.text.includes('Halbzeit'))).toHaveLength(0);
     events.push({ block: ' 2. Halbzeit', event_type: { name: 'Tor', is_goal: true }, score: { local: 14, visitor: 12 } });
-    await bot.pushHandballBot(new Date(), deps);
+    await bot.halbzeitHolen(); await bot.pushHandballBot(new Date(), deps);
     const text = gesendet.find(g => g.text.includes('Halbzeit'))!.text;
     expect(text).toContain('Halbzeit: HSG Wölfe Voreifel – HV Erftstadt 13:12');
     expect(text).toContain('vorn');
-    await bot.pushHandballBot(new Date(), deps);
+    await bot.halbzeitHolen(); await bot.pushHandballBot(new Date(), deps);
     expect(gesendet.filter(g => g.text.includes('Halbzeit'))).toHaveLength(1);
     expect(f.mock.calls.filter(c => String(c[0]).includes('/events'))).toHaveLength(2);
     expect(dbRef.select().from(schemaRef.handball_team_match).all()[0]).toMatchObject({ halftime_home: 13, halftime_away: 12 });
@@ -800,6 +800,7 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
     quelle({
       '/events': { data: [{ block: ' 1. Halbzeit', event_type: { name: 'Tor' }, score: { local: 13, visitor: 12 } }, { block: ' 2. Halbzeit', event_type: { name: 'Tor' }, score: { local: 14, visitor: 12 } }] },
     });
+    await bot.halbzeitHolen();
     await bot.pushHandballBot(new Date(), deps);
     expect(gesendet.filter(g => g.text.includes('Halbzeit')).map(g => g.chatId)).toEqual(['alles']);
     gesendet.length = 0;

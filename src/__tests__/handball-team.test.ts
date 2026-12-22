@@ -198,6 +198,21 @@ describe('Tageslauf', () => {
     expect(apiAufrufe(f)).toBe(0);
   });
 
+  it('zählt ics_sequence hoch, wenn sich Halle oder Status ändern — sonst nicht (COM-3-103)', async () => {
+    trageTeamEin();
+    const date = quellzeit(Date.now() + 72 * 3600_000);
+    const nummer = async (over: Record<string, unknown>) => {
+      quelle([spiel({ date, ...over })]);
+      await mod.syncHandballTeams(true);
+      return dbRef.select().from(schemaRef.handball_team_match).all()[0].ics_sequence;
+    };
+    expect(await nummer({})).toBe(0);
+    expect(await nummer({})).toBe(0);
+    const halle = { field: { name: 'ANDERE HALLE', installation: { address: 'WEG 2' } } };
+    expect(await nummer(halle)).toBe(1);
+    expect(await nummer({ ...halle, result: { local: 1, visitor: 0 } })).toBe(1);
+  });
+
   it('holt eine später eingetragene Mannschaft noch am selben Tag', async () => {
     trageTeamEin();
     quelle();
@@ -614,6 +629,28 @@ describe('Mehrere Staffeln einer Mannschaft (OBS-3-106)', () => {
     uhr(20); await mod.syncHandballTeams();
     expect(zahl['12801']).toBe(1);
     expect(dbRef.select().from(schemaRef.handball_standings).all().map(s => s.phase_id)).toEqual([12801]);
+  });
+
+  it('lässt eine Staffel mit 404 den Lauf nicht aufhalten, nennt sie aber (ARC-4-107)', async () => {
+    const zahl = zweiStaffeln({ 12800: () => antwort({ error: 'weg' }, 404) as Response, 12801: () => antwort(TABELLE) as Response });
+    expect((await mod.syncHandballTeams()).status).toBe('ok');
+    expect(dbRef.select().from(schemaRef.handball_standings).all().map(s => s.phase_id)).toEqual([12801]);
+    expect(mod.getHandballHealth().lastError).toContain('Tabelle nicht aktuell');
+    // Heute nicht noch einmal.
+    uhr(300); await mod.syncHandballTeams();
+    expect(zahl['12800']).toBe(1);
+    // Mit der neuen Saison ruft sie niemand mehr ab, dann ist es auch kein Fehler mehr.
+    legeSpiel({ id: `${TEAM}:neu`, match_id: 'neu', season_id: 2728, phase_id: 13000, starts_at: new Date(mittag.getTime() + 300 * 24 * 3600_000).toISOString() });
+    expect(mod.getHandballHealth().lastError).toBeNull();
+  });
+
+  it('fragt nach dem Saisonwechsel nicht mehr nach den Staffeln der Vorsaison (ARC-4-107)', async () => {
+    legeSpiel({ id: `${TEAM}:alt`, match_id: 'alt', season_id: 2526, phase_id: 11000, competition_name: 'Alte Liga', starts_at: new Date(mittag.getTime() - 300 * 24 * 3600_000).toISOString(), status: 'finished' });
+    const zahl = zweiStaffeln({ 11000: () => antwort(TABELLE, 503) as Response, 12800: () => antwort(TABELLE) as Response, 12801: () => antwort(TABELLE) as Response });
+    await mod.syncHandballTeams();
+    uhr(24 * 60); await mod.syncHandballTeams();
+    expect(zahl).toEqual({ 12800: expect.any(Number), 12801: expect.any(Number) });
+    expect(mod.getHandballHealth().lastError).toBeNull();
   });
 
   it('nennt einen Pokal ohne Tabelle nach einem Aussetzer nicht dauerhaft im Betriebsstand', async () => {

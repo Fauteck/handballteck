@@ -17,13 +17,21 @@
  */
 
 const API_BASE = 'https://api.telegram.org';
-const DEFAULT_TIMEOUT_MS = 10_000;
+// Über der Verbindungsfrist von Node (gut 10 s): Nur dann ist erkennbar, dass nie eine Verbindung zustande kam.
+const DEFAULT_TIMEOUT_MS = 15_000;
 /** Backoff vor dem 2. bzw. 3. Versuch. */
 const RETRY_DELAYS_MS = [500, 2000];
+/** Danach beginnt kein neuer Versuch mehr: Ein Upload mit einer Minute Frist kostete sonst drei (PRF-3-101). */
+const VERSUCHE_BIS_MS = 25_000;
+/** Animationen und Alben. Kürzer als früher (60 s), damit eine hängende Fassung die Runde nicht aufhält. */
+const UPLOAD_TIMEOUT_MS = 30_000;
 /** HTTP-Status, bei denen ein erneuter Versuch sinnvoll ist. */
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
 export class TelegramApiError extends Error {
+  /** Die Nachricht kam sicher nicht an: keine Verbindung oder 429, bei jedem Versuch. */
+  nichtZugestellt = false;
+
   constructor(
     readonly method: string,
     readonly status: number | null,
@@ -167,6 +175,9 @@ export interface TelegramUpload {
   data: Buffer;
 }
 
+/** Hier kam nie eine Verbindung zustande, also auch keine Nachricht an. */
+const NIE_VERBUNDEN = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
+
 /** Ein einzelner API-Call ohne Retry — JSON, oder Multipart mit Datei. */
 async function callOnce<T>(
   token: string,
@@ -178,6 +189,7 @@ async function callOnce<T>(
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   let res: Response;
+  let json: TelegramResponse<T> | null;
   try {
     let body: BodyInit;
     let headers: Record<string, string> | undefined;
@@ -204,30 +216,36 @@ async function callOnce<T>(
       body,
       signal: controller.signal,
     });
+    // Noch unter der Frist: Auch eine Antwort, die nach den Kopfzeilen stockt, ist keine.
+    json = await res.json().catch((err: unknown) => { if (controller.signal.aborted) throw err; return null; }) as TelegramResponse<T> | null;
   } catch (err) {
     if (controller.signal.aborted) {
       throw new TelegramApiError(method, null, `Zeitueberschreitung nach ${timeoutMs} ms`);
     }
-    throw new TelegramApiError(method, null, err instanceof Error ? err.message : 'Netzwerkfehler');
+    const fehler = new TelegramApiError(method, null, err instanceof Error ? err.message : 'Netzwerkfehler');
+    fehler.nichtZugestellt = NIE_VERBUNDEN.has(String((err as { cause?: { code?: unknown } } | null)?.cause?.code));
+    throw fehler;
   } finally {
     clearTimeout(timer);
   }
 
-  const json = await res.json().catch(() => null) as TelegramResponse<T> | null;
   if (!res.ok || !json?.ok) {
-    throw new TelegramApiError(
+    const fehler = new TelegramApiError(
       method,
       res.status,
       json?.description ?? `HTTP ${res.status}`,
       json?.parameters?.retry_after ?? null,
     );
+    fehler.nichtZugestellt = res.status === 429;
+    throw fehler;
   }
   return json.result as T;
 }
 
 /**
  * Fuehrt einen API-Call aus und wiederholt transiente Fehler (429/5xx,
- * Timeout) bis zu zweimal mit Backoff. Bei 429 respektiert der Backoff
+ * Timeout) bis zu zweimal mit Backoff, solange nicht schon `VERSUCHE_BIS_MS`
+ * vergangen sind. Bei 429 respektiert der Backoff
  * `retry_after`, gedeckelt auf 5 s — laenger blockiert die Queue unnoetig,
  * die Aktion selbst ist ja bereits ausgefuehrt.
  */
@@ -238,14 +256,18 @@ export async function callTelegram<T>(
   opts: { timeoutMs?: number; upload?: TelegramUpload | TelegramUpload[] } = {},
 ): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const beginn = Date.now();
+  let nieAngekommen = true;
   let lastErr: TelegramApiError = new TelegramApiError(method, null, 'Kein Versuch ausgefuehrt');
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
     try {
       return await callOnce<T>(token, method, payload, timeoutMs, opts.upload);
     } catch (err) {
       if (!(err instanceof TelegramApiError)) throw err;
+      nieAngekommen &&= err.nichtZugestellt;
+      err.nichtZugestellt = nieAngekommen;
       const retryable = err.status === null || RETRYABLE_STATUS.has(err.status);
-      if (!retryable || attempt >= RETRY_DELAYS_MS.length) throw err;
+      if (!retryable || attempt >= RETRY_DELAYS_MS.length || Date.now() - beginn >= VERSUCHE_BIS_MS) throw err;
       lastErr = err;
       const retryAfterMs = err.retryAfter ? Math.min(err.retryAfter * 1000, 5000) : 0;
       await sleep(Math.max(RETRY_DELAYS_MS[attempt], retryAfterMs));
@@ -368,7 +390,7 @@ export async function sendAnimationBytes(token: string, opts: SendUploadOptions)
     throw new TelegramApiError('sendAnimation', 413, `Animation zu groß (${opts.data.length} Bytes)`);
   }
   return callTelegram<TelegramMessage>(token, 'sendAnimation', uploadPayload(opts), {
-    timeoutMs: 60_000,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
     upload: { field: 'animation', filename: opts.filename, contentType: opts.contentType, data: opts.data },
   });
 }
@@ -401,7 +423,7 @@ export async function sendMediaGroupPhotos(token: string, chatId: string | numbe
   const payload: Record<string, unknown> = { chat_id: chatId, media };
   if (opts.silent) payload.disable_notification = true;
   return callTelegram<TelegramMessage[]>(token, 'sendMediaGroup', payload, {
-    timeoutMs: 60_000,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
     upload: photos.map((p, i) => ({ field: `file${i}` as const, filename: p.filename, contentType: p.contentType, data: p.data })),
   });
 }
@@ -415,7 +437,7 @@ export async function sendDocument(token: string, opts: SendUploadOptions): Prom
     throw new TelegramApiError('sendDocument', 413, `Dokument zu groß (${opts.data.length} Bytes)`);
   }
   return callTelegram<TelegramMessage>(token, 'sendDocument', uploadPayload(opts), {
-    timeoutMs: 60_000,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
     upload: { field: 'document', filename: opts.filename, contentType: opts.contentType, data: opts.data },
   });
 }

@@ -14,6 +14,10 @@
  * (PRF-2-002). Gedeckelt nach Bytes, nicht nach Anzahl (die PNGs liegen
  * zwischen 100 KB und 1 MB); verdrängt wird, was am längsten nicht gelesen
  * wurde.
+ *
+ * Gerastert wird höchstens zweimal gleichzeitig (PRF-3-105). Wie viele neue Bilder
+ * die Seite annimmt, entscheidet die Route (`routes/site.ts`) nach `bildStand` und
+ * `offeneBilder`; der Bot wartet einfach, bis er dran ist.
  */
 import crypto from 'node:crypto';
 import { renderPng, renderJpeg, renderWebp } from './handballTableImage';
@@ -87,12 +91,51 @@ export function zwischengespeichert(key: string, bauen: () => Promise<Buffer | n
 
 export type Format = 'png' | 'jpeg' | 'webp';
 
+/** Ohne das, was sich bei jedem Bauen ändert: die Uhrzeit in der Fußzeile (der Tag zählt) und fortlaufende IDs. */
 function inhaltsSchluessel(format: Format, scale: number, svg: string): string {
-  return `${format}:${scale}:${hash(svg)}`;
+  const inhalt = svg.replace(/(Stand: [^<]*?)\d{2}:\d{2}/g, '$1').replace(/((?:id="|#)(?:lk|wz|tl|no|pl))\d+/g, '$1');
+  return `${format}:${scale}:${hash(inhalt)}`;
 }
 
-function rastern(format: Format, scale: number, svg: string): Promise<Buffer> {
-  return format === 'png' ? renderPng(svg, scale) : format === 'webp' ? renderWebp(svg, scale) : renderJpeg(svg, scale);
+const GLEICHZEITIG = 2;
+let rasternd = 0;
+const wartend: Array<() => void> = [];
+
+async function rastern(format: Format, scale: number, svg: string): Promise<Buffer> {
+  // Wer wartet, übernimmt den Platz dessen, der fertig ist — deshalb zählt nur hoch, wer gleich einen bekommt.
+  if (rasternd < GLEICHZEITIG) rasternd++;
+  else await new Promise<void>(frei => { wartend.push(frei); });
+  try {
+    return await (format === 'png' ? renderPng(svg, scale) : format === 'webp' ? renderWebp(svg, scale) : renderJpeg(svg, scale));
+  } finally {
+    const naechster = wartend.shift();
+    if (naechster) naechster(); else rasternd--;
+  }
+}
+
+/**
+ * Ob ein Bild sofort da ist, gerade entsteht oder erst gerastert werden müsste. Ein neuer Stand der
+ * Mannschaft ändert jeden Kurzweg, aber selten das Bild — dann entscheidet der Inhalt.
+ */
+export async function bildStand(kurzweg: string, svgBauen: () => Promise<string | null> | string | null, format: Format, scale: number): Promise<'da' | 'entsteht' | 'neu'> {
+  const weg = `${format}:${scale}:${kurzweg}`;
+  const ziel = kurzwege.get(weg);
+  if (ziel && lesen(ziel)) return 'da';
+  if (unterwegs.has(`weg:${weg}`)) return 'entsteht';
+  const svg = await svgBauen();
+  if (!svg) return 'neu';
+  const key = inhaltsSchluessel(format, scale, svg);
+  if (!lesen(key)) return unterwegs.has(key) ? 'entsteht' : 'neu';
+  if (kurzwege.size >= MAX_KURZWEGE) kurzwege.clear();
+  kurzwege.set(weg, key);
+  return 'da';
+}
+
+/** Wie viele Bilder gerade entstehen oder darauf warten. */
+export function offeneBilder(): number {
+  let n = 0;
+  for (const key of unterwegs.keys()) if (key.startsWith('weg:')) n++;
+  return n;
 }
 
 /** Ein SVG als PNG (Standard: doppelt gerastert, 1600 px). */

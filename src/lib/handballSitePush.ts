@@ -366,7 +366,7 @@ export async function pushHandballSite(now = new Date(), deps: SitePushDeps = DE
         if (n > 0) { out.messages++; out.recipients += n; }
       }
 
-      // --- Halbzeit — wenn der Bot sie aus der Torfolge gelesen hat ---
+      // --- Halbzeit — sobald der Live-Takt (oder ohne ihn der Bot) sie aus der Torfolge gelesen hat ---
       const imHalbzeitFenster = jetzt - start >= HALFTIME_FROM_MS && jetzt - start <= HALFTIME_UNTIL_MS;
       if ((m.status === 'scheduled' || m.status === 'live') && imHalbzeitFenster && m.halftime_home !== null && m.halftime_away !== null && !schonGeschickt(schluessel(m, 'halftime'))) {
         merke(schluessel(m, 'halftime'));

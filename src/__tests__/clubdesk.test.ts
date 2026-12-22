@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { unlinkSync } from 'fs';
 
 /**
@@ -228,6 +229,102 @@ describe('ClubDesk lesen', () => {
     } finally {
       db.delete(clubdesk_photo).run();
       delete process.env.CLUBDESK_URL; delete process.env.CLUBDESK_TEAMS; delete process.env.SITE_PHOTOS;
+    }
+  });
+
+  it('behält Porträts, wenn die Seite plötzlich niemanden nennt, meldet es und versucht es früher wieder (ARC-4-108)', async () => {
+    const pfad = '/spielbetrieb/teams-und-tabellen';
+    netz.seiten.clear();
+    netz.seiten.set(pfad, UEBERSICHT);
+    netz.seiten.set(`${pfad}/woelfe_1`, TEAMSEITE);
+    Object.assign(process.env, { CLUBDESK_URL: 'https://verein.clubdesk.com', CLUBDESK_TEAMS: '75796=woelfe_1', TELEGRAM_BOT_TOKEN: '1:test', TELEGRAM_ADMIN_CHAT_IDS: '4711' });
+    const echt = global.fetch;
+    const gemeldet: string[] = [];
+    global.fetch = (async (_u: string, init: RequestInit) => { gemeldet.push(String(init.body)); return new Response('{"ok":true,"result":{"message_id":1}}'); }) as unknown as typeof fetch;
+    const { db } = await import('../db');
+    const { clubdesk_photo } = await import('../db/schema');
+    const personen = () => db.select({ id: clubdesk_photo.id }).from(clubdesk_photo).all().map(r => r.id).filter(id => id.includes(':person:')).sort();
+    const namen = new Map([['75796', 'Herren 1']]);
+    const STUNDE = 60 * 60 * 1000;
+    let uhr = Date.parse('2027-02-01T06:00:00Z');
+    const lauf = async (nachStunden: number) => { uhr += nachStunden * STUNDE; return (await cd.clubdeskHolen(namen, false, uhr)).status; };
+    cd.__resetClubdeskForTests();
+    try {
+      expect(await lauf(0)).toBe('ok');
+      expect(personen()).toHaveLength(3);
+      expect(await lauf(19)).toBe('nicht_faellig');
+
+      netz.seiten.set(`${pfad}/woelfe_1`, '<h2>Neuer Aufbau</h2>');
+      expect(await lauf(1)).toBe('ok');
+      expect(personen()).toHaveLength(3);
+      expect(gemeldet).toHaveLength(0);
+      // Nach einer Stunde wieder, dann nach zweien.
+      expect(await lauf(0.9)).toBe('nicht_faellig');
+      expect(await lauf(0.1)).toBe('ok');
+      await vi.waitFor(() => expect(gemeldet).toHaveLength(1));
+      expect(gemeldet[0]).toContain('Herren 1');
+      expect(await lauf(1.9)).toBe('nicht_faellig');
+      expect(await lauf(0.1)).toBe('ok');
+      expect(personen()).toHaveLength(3);
+      expect(gemeldet).toHaveLength(1);
+
+      // Nimmt jemand nur sein Bild weg, verschwindet es wie bisher, und der normale Abstand gilt wieder.
+      netz.seiten.set(`${pfad}/woelfe_1`, `<h3>Spieler(in)</h3>${kachel('2001', 'Trainer Eins', '3001', null)}${kachel('2002', 'Spieler', null, null)}`);
+      expect(await lauf(4)).toBe('ok');
+      expect(personen()).toEqual(['75796:person:2001']);
+      expect(await lauf(19)).toBe('nicht_faellig');
+
+      // Fällt die Seite aus, ebenfalls früher wieder.
+      netz.seiten.delete(`${pfad}/woelfe_1`);
+      expect(await lauf(1)).toBe('ok');
+      expect(await lauf(1)).toBe('ok');
+      expect(personen()).toEqual(['75796:person:2001']);
+
+      // Andere Seite zugeordnet, die noch niemanden nennt: Die Porträts der alten gehen.
+      process.env.CLUBDESK_TEAMS = '75796=woelfe_2';
+      netz.seiten.set(`${pfad}/woelfe_2`, '<h2>Leer</h2>');
+      expect(await lauf(20)).toBe('ok');
+      expect(personen()).toEqual([]);
+
+      // Die letzte Zuordnung gelöscht: Es bleibt nichts liegen.
+      process.env.CLUBDESK_TEAMS = '75796=woelfe_1';
+      netz.seiten.set(`${pfad}/woelfe_1`, TEAMSEITE);
+      expect(await lauf(20)).toBe('ok');
+      expect(personen()).toHaveLength(3);
+      delete process.env.CLUBDESK_TEAMS;
+      expect(await lauf(0)).toBe('aus');
+      expect(db.select({ id: clubdesk_photo.id }).from(clubdesk_photo).all()).toEqual([]);
+    } finally {
+      global.fetch = echt;
+      db.delete(clubdesk_photo).run();
+      cd.__resetClubdeskForTests();
+      for (const k of ['CLUBDESK_URL', 'CLUBDESK_TEAMS', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_ADMIN_CHAT_IDS']) delete process.env[k];
+    }
+  });
+
+  it('entfernt nach einer geänderten Zuordnung auch das Gruppenbild der alten Seite', async () => {
+    netz.seiten.clear();
+    netz.seiten.set('/spielbetrieb/teams-und-tabellen', UEBERSICHT);
+    netz.seiten.set('/spielbetrieb/teams-und-tabellen/woelfe_1', TEAMSEITE);
+    netz.seiten.set('/spielbetrieb/kinderhandball', KINDERHANDBALL);
+    Object.assign(process.env, { CLUBDESK_URL: 'https://verein.clubdesk.com', CLUBDESK_TEAMS: '75796=woelfe_1', SITE_PHOTOS: '75796=mannschaft' });
+    const { db } = await import('../db');
+    const { clubdesk_photo } = await import('../db/schema');
+    const zeilen = () => db.select({ id: clubdesk_photo.id, k: clubdesk_photo.source_key }).from(clubdesk_photo).all();
+    const lauf = () => cd.clubdeskHolen(new Map([['75796', 'Herren 1']]), true);
+    try {
+      expect((await lauf()).geladen).toBe(4);
+      // Zeilen von früher kennen die Seite nicht: Sie bekommen sie, ohne neu geladen zu werden.
+      for (const z of zeilen()) db.update(clubdesk_photo).set({ source_key: z.k.split('|')[1] }).where(eq(clubdesk_photo.id, z.id)).run();
+      expect((await lauf()).geladen).toBe(0);
+      expect(zeilen().every(z => z.k.startsWith('woelfe_1|'))).toBe(true);
+      // „RTV Minis“ hat kein Gruppenbild.
+      process.env.CLUBDESK_TEAMS = '75796=kinderhandball:1000130';
+      expect((await lauf()).status).toBe('ok');
+      expect(zeilen()).toEqual([]);
+    } finally {
+      db.delete(clubdesk_photo).run();
+      for (const k of ['CLUBDESK_URL', 'CLUBDESK_TEAMS', 'SITE_PHOTOS']) delete process.env[k];
     }
   });
 
