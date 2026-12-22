@@ -963,7 +963,19 @@ describe('Handball-Microsite', () => {
     // Kommende Spiele haben ebenfalls eine Seite — mit Paarung statt Endstand.
     const kommend = await get(`/${TEAM}/spiel/m3`);
     expect(kommend.statusCode).toBe(200);
-    expect(kommend.body).toContain('<b class="tore-gross">vs.</b>');
+    expect(kommend.body).toContain('<span class="gegen">gegen</span>');
+    expect(kommend.body).not.toContain('vs.');
+    // UXA-3-211: Termin in der Überschrift, Halle für sich, ein nächster Schritt.
+    expect(kommend.body).toMatch(/<h2>(Mon|Diens|Mitt|Donners|Frei|Sams|Sonn)[a-z]+, \d\d\.\d\d\. · \d\d:\d\d Uhr<\/h2>/);
+    expect(kommend.body).toMatch(/<p class="ort"><svg[\s\S]*?<\/svg><span class="ort-text">Sporthalle Heimerzheim, Schulstraße 1, 53913 Swisttal<\/span><\/p>/);
+    expect(kommend.body).toMatch(/<a class="btn primary" href="\.\.\/\?benachrichtigungen=1">.*Für dieses Team Bescheid bekommen<\/a>/);
+    expect(html).not.toContain('Bescheid bekommen');
+    // Ohne Push auf dem Server bleibt das Kalender-Abo.
+    const { renderSpielHtml } = await import('../lib/handballSitePages');
+    const { seitenUebersicht } = await import('../lib/handballSicht');
+    const ohnePush = renderSpielHtml(seitenUebersicht().teams[0]!, 'm3', { baseUrl: 'https://todo.test.local/96254/', pushEnabled: false, stand: null })!;
+    expect(ohnePush).toContain('href="webcal://todo.test.local/96254/kalender.ics"');
+    expect(ohnePush).not.toContain('Bescheid bekommen');
     expect(kommend.body).not.toContain('bild/endstand');
     // Geteilt wird sie mit dem Spielbild, und das gibt es unter dieser Adresse auch.
     expect(kommend.body).toContain('property="og:image" content="https://todo.test.local/96254/bild/spiel.png?match=m3"');

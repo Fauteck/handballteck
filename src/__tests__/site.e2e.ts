@@ -32,6 +32,7 @@ const SEITEN = [
   ['start', '/'],
   ['team', `/${TEAM}/`],
   ['spiel', `/${TEAM}/spiel/m1`],
+  ['kommend', `/${TEAM}/spiel/m3`],
   ['tafel', '/tafel/'],
 ] as const;
 
@@ -156,6 +157,23 @@ describe('Microsite im Browser', () => {
     await page.goto(`${basis}/tafel/?monitor=1`, { waitUntil: 'networkidle' });
     expect(await page.locator('.kaesten, .hero .theme').count()).toBe(0);
     expect(await page.isVisible('table.tafel td.geg small')).toBe(true);
+    await page.close();
+  });
+
+  it('zeigt Symbol und Halle eines kommenden Spiels bei jeder Breite in derselben Zeile (UXA-3-211)', async () => {
+    const page = await browser.newPage();
+    for (const width of [320, 375, 768, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.goto(`${basis}/${TEAM}/spiel/m3`, { waitUntil: 'networkidle' });
+      const [symbol, text] = await page.evaluate(() => {
+        const bereich = document.createRange();
+        bereich.selectNodeContents(document.querySelector('#spiel .ort-text')!);
+        const zeile = bereich.getClientRects()[0]!, svg = document.querySelector('#spiel .ort svg')!.getBoundingClientRect();
+        return [(svg.top + svg.bottom) / 2, [zeile.top, zeile.bottom]] as const;
+      });
+      expect(symbol, `${width} px`).toBeGreaterThan(text[0]!);
+      expect(symbol, `${width} px`).toBeLessThan(text[1]!);
+    }
     await page.close();
   });
 

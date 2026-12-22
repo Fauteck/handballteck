@@ -261,7 +261,7 @@ describe('Live-Abruf', () => {
     const SPIEL = `/${TEAM}/spiel/m3`;
     await page.clock.install();
     await page.goto(basis + SPIEL);
-    expect(await page.textContent('#spiel')).toContain('vs.');
+    expect(await page.textContent('#spiel .spielstand')).toMatch(/gegen/);
     await page.focus('#spiel .teilen');
     laeuft(7, 5);
     await abruf(SPIEL, 165 * MINUTE);
@@ -278,7 +278,7 @@ describe('Live-Abruf', () => {
     expect(await page.textContent('.toast')).toContain('8:5');
     expect(await page.isVisible('#naechstes .spielinfo')).toBe(true);
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS_DIR}/spielseite-live.png`, fullPage: true });
-    // Beendet, aber noch ohne Ergebnis: der letzte Live-Stand statt „vs.“.
+    // Beendet, aber noch ohne Ergebnis: der letzte Live-Stand statt „gegen“.
     setze('m3', { status: 'finished', score_home: null, score_away: null });
     await abruf(SPIEL);
     expect(await page.textContent('#naechstes')).toMatch(/Abpfiff\s*Sieg/);

@@ -326,8 +326,9 @@ export async function siteRoutes(fastify: FastifyInstance) {
     const t = freigegeben(request.params.teamId);
     const spiel = t?.team.matches.find(m => m.match_id === request.params.matchId);
     if (!t || !spiel) return nichtDa(reply);
-    const s = seite(seitenUebersicht(), `spiel|${t.team.team_id}|${spiel.match_id}|${t.cfg.baseUrl}`, () => renderSpielHtml(t.team, spiel.match_id, {
-      baseUrl: t.cfg.baseUrl, pushEnabled: false, stand: t.stand, teams: mannschaftswahl(),
+    const pushEnabled = sitePushConfig().enabled;
+    const s = seite(seitenUebersicht(), `spiel|${t.team.team_id}|${spiel.match_id}|${t.cfg.baseUrl}|${pushEnabled}`, () => renderSpielHtml(t.team, spiel.match_id, {
+      baseUrl: t.cfg.baseUrl, pushEnabled, stand: t.stand, teams: mannschaftswahl(),
     }) ?? '');
     reply
       .header('Content-Type', 'text/html; charset=utf-8')

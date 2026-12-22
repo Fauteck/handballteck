@@ -85,6 +85,14 @@ export function datumKurz(d: Date, now: Date): string {
   return Math.abs(d.getTime() - now.getTime()) > JAHR_AB_MS ? DATUM_MIT_JAHR.format(d) : DATUM_KURZ.format(d);
 }
 
+const TAG_LANG = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'Europe/Berlin' });
+
+/** Der Termin als Überschrift: „Samstag, 26.12. · 20:30 Uhr“, weit entfernt mit Jahr wie `datumKurz`. */
+export function terminTitel(d: Date, now: Date): string {
+  const tag = Math.abs(d.getTime() - now.getTime()) > JAHR_AB_MS ? DATUM_LANG.format(d) : TAG_LANG.format(d);
+  return `${tag} · ${ZEIT.format(d)} Uhr`;
+}
+
 /** `2627` → „2026/27". */
 export function saisonLabel(seasonId: number | null | undefined): string | null {
   if (!seasonId) return null;

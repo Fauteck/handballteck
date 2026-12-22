@@ -8,7 +8,7 @@ import { vervollstaendigePalette } from './handballTableImage';
 import { readPalette, changesFor } from './handballTeam';
 import { vereinsName } from './handballNamen';
 import { matchPlayers, playerNames } from './handballStatistik';
-import { h, ico, routenLinks, statusWort, DATUM_LANG, ZEIT, teilenHtml, STAND, TAG_ISO, standHeimGast, gegnerVon, DATUM_KURZ, SITE_TITEL, LIVE_ABFRAGE_S, punkteText, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, liveAttribute, sprungleisteHtml, logoPfad, inTagen, bildHtml, standHinweisHtml, anAbschnittsanfang } from './handballSiteBasis';
+import { h, ico, routenLinks, statusWort, DATUM_LANG, ZEIT, teilenHtml, STAND, TAG_ISO, standHeimGast, gegnerVon, DATUM_KURZ, SITE_TITEL, LIVE_ABFRAGE_S, punkteText, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, liveAttribute, sprungleisteHtml, logoPfad, inTagen, bildHtml, standHinweisHtml, anAbschnittsanfang, terminTitel } from './handballSiteBasis';
 import { siteCssText } from './handballSiteDateien';
 import { rechtlichesHtml, type SiteTeamLink, type SiteRenderOptions, heroHtml, verpassenHtml, gruppenKaesten } from './handballSite';
 import { spielverlaufSvg, spielGeschichteHtml, torfolgeText, VIBRATION_KNOPF, tickerEreignisse, ereignisKlartext, liveSpielHtml, fazitHtml } from './handballSiteLive';
@@ -126,22 +126,27 @@ export function renderSpielHtml(team: HandballTeamView, matchId: string, opts: S
   const wannWo = `<p class="muted small abs-3">${h(DATUM_LANG.format(start))}, ${h(ZEIT.format(start))} Uhr${halle ? ` · ${h(halle)}` : ''} · Das Ergebnis der Quelle steht noch aus.</p>`;
   const oben = fertig ? null : m.is_live ? liveSpielHtml(team, m, now, teilenLeise) : letzter ? fazitHtml(team, m, letzter, null, `${wannWo}<div class="row mt-14">${teilenLeise}${verweise}</div>`) : null;
   // Die Kennung am Rückweg: Dahinter setzt der Live-Abruf ein, was neu dazukommt.
+  // UXA-3-211: Der nächste Schritt für alle, die über einen geteilten Link kommen. Das Fenster zum Einschalten liegt
+  // auf der Mannschaftsseite (dort gilt der Service Worker); ohne Push auf diesem Server bleibt das Kalender-Abo.
+  const bescheid = m.status !== 'scheduled' || start.getTime() <= now.getTime() ? ''
+    : opts.pushEnabled ? `<a class="btn primary" href="../?benachrichtigungen=1">${ico('bell')} Für dieses Team Bescheid bekommen</a>`
+      : `<a class="btn primary" href="${h(`${opts.baseUrl.replace(/^https?:\/\//, 'webcal://')}kalender.ics`)}">${ico('calendar')} Kalender dieses Teams abonnieren</a>`;
   const inhalt = `<p id="zurueck"><a class="zurueck" href="../">← Zur Mannschaftsseite</a></p>
 ${anAbschnittsanfang(oben ?? `<section class="card" id="spiel">
-  <h2>${fertig ? 'Endstand' : 'Spiel'}${status && !fertig ? ` <span class="badge">${h(status)}</span>` : ''}</h2>
+  <h2>${fertig ? 'Endstand' : h(terminTitel(start, now))}${status && !fertig ? ` <span class="badge">${h(status)}</span>` : ''}</h2>
   <div class="spielstand" aria-label="${fertig ? 'Endstand' : 'Paarung'}">
     <span class="seite">${h(m.home_name)}</span>
-    <b class="tore-gross">${stand ?? 'vs.'}</b>
+    ${stand ? `<b class="tore-gross">${stand}</b>` : '<span class="gegen">gegen</span>'}
     <span class="seite">${h(m.away_name)}</span>
   </div>
   <div class="info">
-    <span>${h(DATUM_LANG.format(start))}, ${h(ZEIT.format(start))} Uhr · ${m.is_home ? 'Heimspiel' : 'Auswärts'}</span>
+    <span>${fertig ? `${h(DATUM_LANG.format(start))}, ${h(ZEIT.format(start))} Uhr · ` : ''}${m.is_home ? 'Heimspiel' : 'Auswärts'}</span>
     <span class="muted small">${h(wettbewerb)}${ausgang ? ` · ${ausgang}${m.rated ? ' (gewertet)' : ''}` : ''}${hz ? ` · ${hz}` : ''}</span>
-    ${halle ? `<span>${ico('pin')} ${h(halle)}</span>` : ''}
   </div>
+  ${halle ? `<p class="ort">${ico('pin')}<span class="ort-text">${h(halle)}</span></p>` : ''}
   ${fertig ? bildHtml({ pfad: '../bild/endstand', match: m.match_id, alt: `Endstand ${m.home_name} ${m.score_home}:${m.score_away} ${m.away_name}`, hoehe: 450, klasse: 'mt-14' }) : ''}
   <div class="row mt-14">
-    ${teilen}
+    ${bescheid}${teilen}
     ${routen.map(r => `<a class="btn" href="${h(r.href)}" target="_blank" rel="noopener noreferrer">${ico('route')} ${h(r.label)}</a>`).join('')}
     ${m.report_url ? `<a class="btn" href="${h(m.report_url)}" target="_blank" rel="noopener noreferrer">Spielberichtsbogen (PDF)</a>` : ''}
     <a class="btn" href="${h(m.url)}" target="_blank" rel="noopener noreferrer">Auf handball.net</a>

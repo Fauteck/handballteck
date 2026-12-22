@@ -172,6 +172,7 @@ Der Kopf trägt als Ornament feine Diagonalstreifen und einen großen Kreisring 
 | Tabelle | `table`, `tr.own`, `td.pos`, `td.pkt`, `.t i.up/.down`, `.legend`, `dl.kenn`, `.rollbar` | `tabelleHtml()` |
 | Steckbrief / Dialoge | `dialog.popup` (`.steckbrief`), `.thema`, `.opts`, `.teilziele` | `tabelleHtml()`, `verpassenHtml()` |
 | Spielplan und Kalender | `ul.plan` (`.d`, `.g`, `.e.w/.l/.o`, `li.next`), `.filter`, `.kal` | `spielplanHtml()`, `kalenderHtml()` |
+| Spielseite vor und nach dem Spiel | `#spiel` mit `.spielstand` (`.tore-gross` oder `.gegen`), `.info`, `.ort` (Symbol und Halle in einer Zeile) | `renderSpielHtml()` |
 | Live und Fazit | `.livestand`, `.tore-gross`, `.livetore`, `.reiter` (Reiter nur mit CSS), `.livehinweis` | `liveSpielHtml()`, `fazitHtml()` (`handballSiteLive.ts`) |
 | Wege, nichts zu verpassen | `.verpassen`, `.vicon` | `verpassenHtml()` |
 | Listen der Start- und Tafelseite | `table.heim`, `table.stand`, `table.tafel`, `.mannschaften` | `handballSitePages.ts` |
