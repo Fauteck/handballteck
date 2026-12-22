@@ -27,7 +27,7 @@
  */
 
 import { and, eq } from 'drizzle-orm';
-import { db } from '../db';
+import { db, sqlite } from '../db';
 import { handball_team_match, handball_standings, handball_roster, handball_match_player, handball_match_change, handball_team_logo, handball_opponent_form } from '../db/schema';
 import { teamIds as configTeamIds, palette as configPalette, syncLiveIntervalMs, syncIntervalMs } from '../config';
 import { HANDBALL_KIND, HANDBALL_LABEL, fetchActiveSeason, fetchTeamMatches, fetchStandingsWithHistory, fetchRoster, fetchLineups, fetchMatchEventList, fetchMatchLive, klassifiziereHandballFehler, HandballEmptyError, HandballKeinSpielplanError, type HandballMatch, type HandballStandingRow, type HandballLineupSide, type HandballMatchEventItem, type HandballLineup, type HandballLiveSpieler } from './handballNetClient';
@@ -302,11 +302,15 @@ function fehlendeAbsetzen(teamId: string, saisonId: number, spiele: readonly Han
       continue;
     }
     if (jetzt - Date.parse(r.missing_since) < FEHLT_AB_MS) continue;
+    // Altbestand von vor `neuNummerieren`: Dieselbe Partie steht schon unter anderer Nummer daneben.
+    if (spiele.some(m => gleichePaarung(m, r) && (m.startsAt === r.starts_at || (m.round !== null && m.round === r.round)))) {
+      db.delete(handball_team_match).where(eq(handball_team_match.id, r.id)).run();
+      serviceLog.info({ team: teamId, spiel: r.match_id }, '[handball] Doppelte Zeile eines neu nummerierten Spiels entfernt');
+      continue;
+    }
     db.update(handball_team_match).set({ status: 'cancelled', status_name: 'Nicht mehr im Spielplan', updated_at: now }).where(eq(handball_team_match.id, r.id)).run();
     serviceLog.info({ team: teamId, spiel: r.match_id }, '[handball] Spiel steht nicht mehr im Spielplan der Quelle — als abgesetzt markiert');
-    // Steht dieselbe Partie zum selben Termin im Plan, findet sie statt: nichts zu melden.
-    const findetStatt = spiele.some(m => m.phaseId === r.phase_id && m.homeId === r.home_id && m.awayId === r.away_id && m.startsAt === r.starts_at);
-    if (!findetStatt && Date.parse(r.starts_at) > jetzt) {
+    if (Date.parse(r.starts_at) > jetzt) {
       db.insert(handball_match_change).values({
         team_id: teamId, match_id: r.match_id, kind: 'cancelled',
         old_starts_at: r.starts_at, new_starts_at: r.starts_at, detected_at: now,
@@ -316,43 +320,63 @@ function fehlendeAbsetzen(teamId: string, saisonId: number, spiele: readonly Han
 }
 
 /**
- * Dieselbe Partie unter neuer Nummer: Ein bekanntes Spiel fehlt im Plan, und in diesem Lauf taucht
- * erstmals eines mit gleicher Staffel, gleichem Heim- und gleichem Gastteam auf. Das alte Spiel
- * verschwindet dann ohne Meldung; ein anderer Termin wird als Verlegung des neuen gemeldet.
+ * Dieselbe Partie unter neuer Nummer: Ein bekanntes Spiel fehlt im Plan, und erstmals taucht eines
+ * mit gleicher Staffel, gleichem Heim- und gleichem Gastteam auf. Die Zeile behält alles und bekommt
+ * die neue Nummer, ebenso die Merker schon verschickter Meldungen. Einen neuen Termin erkennt danach
+ * `upsertMatch` wie bei jedem anderen Spiel als Verlegung.
  */
-function ersetzteAbsetzen(teamId: string, vorher: ReadonlyArray<typeof handball_team_match.$inferSelect>, spiele: readonly HandballMatch[]): void {
+function neuNummerieren(teamId: string, saisonId: number, spiele: readonly HandballMatch[]): void {
+  const bekannt = db.select().from(handball_team_match)
+    .where(and(eq(handball_team_match.team_id, teamId), eq(handball_team_match.season_id, saisonId))).all();
   const imPlan = new Set(spiele.map(m => m.id));
-  const bekannt = new Set(vorher.map(r => r.match_id));
-  const neue = spiele.filter(m => !bekannt.has(m.id));
-  const jetzt = Date.now();
-  const now = new Date(jetzt).toISOString();
-  for (const alt of vorher) {
-    if (neue.length === 0) return;
-    if (imPlan.has(alt.match_id) || (alt.status !== 'scheduled' && alt.status !== 'postponed')) continue;
-    const gleich = neue.filter(m => m.phaseId === alt.phase_id && m.homeId === alt.home_id && m.awayId === alt.away_id);
-    const neu = gleich.find(m => m.startsAt === alt.starts_at) ?? gleich[0];
-    if (!neu) continue;
-    neue.splice(neue.indexOf(neu), 1);
-    db.update(handball_team_match)
-      .set({ status: 'cancelled', status_name: 'Neu angesetzt', missing_since: alt.missing_since ?? now, updated_at: now })
-      .where(eq(handball_team_match.id, alt.id)).run();
-    serviceLog.info({ team: teamId, spiel: alt.match_id, neu: neu.id }, '[handball] Spiel steht unter neuer Nummer im Spielplan');
-    const aenderung = erkenneAenderung(alt, neu, jetzt);
-    if (aenderung) {
-      db.insert(handball_match_change).values({
-        team_id: teamId, match_id: neu.id, kind: aenderung,
-        old_starts_at: alt.starts_at, new_starts_at: neu.startsAt, detected_at: now,
-      }).run();
+  const nummern = new Set(bekannt.map(r => r.match_id));
+  const neue = new Set(spiele.filter(m => !nummern.has(m.id)));
+  const offen = new Set(bekannt.filter(r => !imPlan.has(r.match_id) && (r.status === 'scheduled' || r.status === 'postponed')));
+  // Trifft dieselbe Paarung zweimal aufeinander, entscheidet erst der Termin, dann der Spieltag.
+  const stufen: Array<(m: HandballMatch, r: BekanntesSpiel) => boolean> = [
+    (m, r) => m.startsAt === r.starts_at,
+    (m, r) => m.round !== null && m.round === r.round,
+    () => true,
+  ];
+  for (const passt of stufen) {
+    for (const alt of offen) {
+      const neu = [...neue].find(m => gleichePaarung(m, alt) && passt(m, alt));
+      if (!neu) continue;
+      neue.delete(neu);
+      offen.delete(alt);
+      nummerUebertragen(teamId, alt.match_id, neu.id);
+      serviceLog.info({ team: teamId, spiel: alt.match_id, neu: neu.id }, '[handball] Spiel steht unter neuer Nummer im Spielplan');
     }
   }
 }
 
+type BekanntesSpiel = typeof handball_team_match.$inferSelect;
+
+function gleichePaarung(m: HandballMatch, r: BekanntesSpiel): boolean {
+  return m.phaseId === r.phase_id && m.homeId === r.home_id && m.awayId === r.away_id;
+}
+
+/** Alles, was an der Spielnummer hängt: die Zeile, ihre Änderungen und die Merker von Bot und Seite. */
+function nummerUebertragen(teamId: string, alt: string, neu: string): void {
+  const von = `${teamId}:${alt}`;
+  const nach = `${teamId}:${neu}`;
+  sqlite.transaction(() => {
+    db.update(handball_team_match).set({ id: nach, match_id: neu }).where(eq(handball_team_match.id, von)).run();
+    db.update(handball_match_change).set({ match_id: neu })
+      .where(and(eq(handball_match_change.team_id, teamId), eq(handball_match_change.match_id, alt))).run();
+    // Die Merker der Seite stehen in derselben Tabelle, mit `site:` davor.
+    for (const vorsatz of ['', 'site:']) {
+      const altesPraefix = `${vorsatz}${von}:`;
+      sqlite.prepare('UPDATE OR IGNORE handball_bot_sent SET id = ? || substr(id, ?) WHERE substr(id, 1, ?) = ?')
+        .run(`${vorsatz}${nach}:`, altesPraefix.length + 1, altesPraefix.length, altesPraefix);
+    }
+  })();
+}
+
 /** Den geholten Spielplan einer Mannschaft übernehmen. */
 function uebernehmeSpielplan(teamId: string, saisonId: number, spiele: readonly HandballMatch[]): void {
-  const vorher = db.select().from(handball_team_match)
-    .where(and(eq(handball_team_match.team_id, teamId), eq(handball_team_match.season_id, saisonId))).all();
+  neuNummerieren(teamId, saisonId, spiele);
   for (const m of spiele) upsertMatch(teamId, m);
-  ersetzteAbsetzen(teamId, vorher, spiele);
   fehlendeAbsetzen(teamId, saisonId, spiele);
   merkeSpielplan(teamId, saisonId);
 }

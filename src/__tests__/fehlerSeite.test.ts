@@ -99,7 +99,7 @@ describe('Zugriffsprotokoll (OBS-4-109)', () => {
     const { buildServer } = await import('../server');
     const laut = await buildServer({ logger: { level: 'info', stream: { write: (z: string) => { zeilen.push(JSON.parse(z) as Record<string, unknown>); } } } });
     laut.get('/__kaputt', async () => { throw new Error('innen kaputt'); });
-    laut.get('/__haengt', async (_request, reply) => { await new Promise(r => setTimeout(r, 1500)); return reply.send('ok'); });
+    laut.all('/__haengt', async (_request, reply) => { await new Promise(r => setTimeout(r, 1500)); return reply.send('ok'); });
     laut.get('/__voll', async (_request, reply) => reply.code(503).send({ error: 'voll' }));
     laut.get('/__langsam', async (_request, reply) => { await new Promise(r => setTimeout(r, 1050)); return reply.send('ok'); });
     try {
@@ -119,8 +119,9 @@ describe('Zugriffsprotokoll (OBS-4-109)', () => {
       const adresse = await laut.listen({ port: 0, host: '127.0.0.1' });
       zeilen.length = 0;
       for (const ms of [100, 1020]) await fetch(`${adresse}/__haengt`, { signal: AbortSignal.timeout(ms) }).catch(() => undefined);
+      await fetch(`${adresse}/__haengt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(1020) }).catch(() => undefined);
       await new Promise(r => setTimeout(r, 100));
-      expect(zeilen.filter(z => z.msg === 'Anfrage abgebrochen')).toEqual([expect.objectContaining({ req: expect.objectContaining({ url: '/__haengt' }) })]);
+      expect(zeilen.filter(z => z.msg === 'Anfrage abgebrochen')).toEqual(['GET', 'POST'].map(method => expect.objectContaining({ req: expect.objectContaining({ url: '/__haengt', method }) })));
     } finally { await laut.close(); }
   });
 });

@@ -92,10 +92,13 @@ function teamsEineEbeneTiefer(teams: SiteTeamLink[]): SiteTeamLink[] {
 export function renderSpielHtml(team: HandballTeamView, matchId: string, opts: SiteRenderOptions): string | null {
   const gefunden = team.matches.find(x => x.match_id === matchId);
   if (!gefunden) return null;
-  // Torfolge und Halbzeit kommen erst Minuten nach dem Endstand: Bis dahin gilt, was der Live-Takt zuletzt sah.
+  // Torfolge und Halbzeit kommen erst Minuten nach dem Endstand: Bis dahin gilt, was der Live-Takt zuletzt
+  // sah — die Torfolge nur, wenn sie beim gemeldeten Endstand ankommt.
   const letzter = gefunden.nachlauf ?? null;
+  const tore = letzter?.items.filter(e => e.goal) ?? [];
+  const vollzaehlig = tore.at(-1)?.home === gefunden.score_home && tore.at(-1)?.away === gefunden.score_away;
   const m = letzter && gefunden.events === null
-    ? { ...gefunden, events: letzter.items.filter(e => e.goal), halftime_home: gefunden.halftime_home ?? letzter.halftime?.home ?? null, halftime_away: gefunden.halftime_away ?? letzter.halftime?.away ?? null }
+    ? { ...gefunden, events: vollzaehlig ? tore : null, halftime_home: gefunden.halftime_home ?? letzter.halftime?.home ?? null, halftime_away: gefunden.halftime_away ?? letzter.halftime?.away ?? null }
     : gefunden;
   const now = opts.now ?? new Date();
   const start = new Date(m.starts_at);
@@ -119,7 +122,9 @@ export function renderSpielHtml(team: HandballTeamView, matchId: string, opts: S
   const teilen = teilenHtml({ url: `${opts.baseUrl}spiel/${encodeURIComponent(m.match_id)}`, titel, text: stand ? `Endstand: ${m.home_name} ${stand} ${m.away_name}` : `${paarung} · ${DATUM_LANG.format(start)}, ${ZEIT.format(start)} Uhr`, bild: bild ? `../${bild}` : null });
   const kopf = heroHtml(team, logo, now, teamsEineEbeneTiefer(opts.teams ?? []), '', '../../');
   const teilenLeise = teilen.replace('class="btn teilen"', 'class="btn ghost teilen"');
-  const oben = fertig ? null : m.is_live ? liveSpielHtml(team, m, now, teilenLeise) : letzter ? fazitHtml(team, m, letzter, null, teilenLeise) : null;
+  const verweise = `${routen.map(r => `<a class="btn ghost" href="${h(r.href)}" target="_blank" rel="noopener noreferrer">${ico('route')} ${h(r.label)}</a>`).join('')}${m.report_url ? `<a class="btn ghost" href="${h(m.report_url)}" target="_blank" rel="noopener noreferrer">Spielberichtsbogen (PDF)</a>` : ''}<a class="btn ghost" href="${h(m.url)}" target="_blank" rel="noopener noreferrer">Auf handball.net</a>`;
+  const wannWo = `<p class="muted small abs-3">${h(DATUM_LANG.format(start))}, ${h(ZEIT.format(start))} Uhr${halle ? ` · ${h(halle)}` : ''} · Das Ergebnis der Quelle steht noch aus.</p>`;
+  const oben = fertig ? null : m.is_live ? liveSpielHtml(team, m, now, teilenLeise) : letzter ? fazitHtml(team, m, letzter, null, `${wannWo}<div class="row mt-14">${teilenLeise}${verweise}</div>`) : null;
   // Die Kennung am Rückweg: Dahinter setzt der Live-Abruf ein, was neu dazukommt.
   const inhalt = `<p id="zurueck"><a class="zurueck" href="../">← Zur Mannschaftsseite</a></p>
 ${oben ?? `<section class="card" id="spiel">

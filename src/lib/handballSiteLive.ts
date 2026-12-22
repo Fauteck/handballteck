@@ -474,10 +474,10 @@ export function vorabKaderHtml(spieler: HandballLiveSpieler[], namen: Map<string
 /**
  * Das Fazit nach dem Abpfiff bis Montagabend anstelle von „Nächstes Spiel“:
  * Endstand, Halbzeit, beste Werfer, das Spiel in Sätzen und der ganze
- * Ticker zum Aufklappen. Liest den letzten Stand des Live-Takts. `knoepfe`: was
- * die Spielseite darunter zusätzlich anbietet.
+ * Ticker zum Aufklappen. Liest den letzten Stand des Live-Takts. `fuss`: was
+ * die Spielseite darunter zusätzlich zeigt.
  */
-export function fazitHtml(team: HandballTeamView, m: HandballMatchView, live: HandballLiveView, naechstes: HandballMatchView | null, knoepfe = ''): string {
+export function fazitHtml(team: HandballTeamView, m: HandballMatchView, live: HandballLiveView, naechstes: HandballMatchView | null, fuss = ''): string {
   const namen = playerNames(team.team_id);
   const ereignisse = tickerEreignisse(m, live.items);
   const heim = m.score_home ?? live.home;
@@ -511,6 +511,6 @@ export function fazitHtml(team: HandballTeamView, m: HandballMatchView, live: Ha
   ${beste.length > 0 ? `<p class="beste"><span class="lbl">Beste Werfer</span> ${beste.map(b => h(b)).join(' · ')}</p>` : ''}
   ${saetze.length > 0 ? `<ul class="lines geschichte">${saetze.map(t => `<li>${h(t)}</li>`).join('')}</ul>` : ''}
   ${zeilen.length > 0 ? `<details class="more ticker"><summary>Ticker zum Nachlesen (${zeilen.length})</summary><ol class="livetore">${zeilen.join('')}</ol></details>` : ''}
-  ${naechstesZeile}${knoepfe ? `<div class="row mt-14">${knoepfe}</div>` : ''}
+  ${naechstesZeile}${fuss}
 </section>`;
 }

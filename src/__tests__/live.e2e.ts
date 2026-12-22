@@ -215,6 +215,8 @@ describe('Live-Abruf', () => {
     expect(await page.textContent('#naechstes')).toMatch(/Abpfiff\s*Sieg/);
     expect(await page.textContent('#naechstes .tore-gross')).toBe('8:5');
     expect(await page.locator('#naechstes .teilen').count()).toBe(1);
+    expect(await page.textContent('#naechstes')).toMatch(/Heimerzheim[\s\S]*Auf handball\.net/);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS_DIR}/spielseite-abpfiff.png`, fullPage: true });
     await page.focus('#naechstes .teilen');
     setze('m3', { status: 'finished', score_home: 28, score_away: 25 });
     await abruf(SPIEL, 11 * MINUTE);

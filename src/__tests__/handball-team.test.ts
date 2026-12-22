@@ -666,15 +666,53 @@ describe('Spiele, die nicht mehr im Spielplan stehen (ARC-3-105)', () => {
   it('meldet ein neu nummeriertes Spiel nicht als abgesetzt', async () => {
     await lauf([1, 2, 3, 4], 0);
     for (const h of [24, 48, 72]) await umnummeriert(0, h);
-    expect(zeile(1).status).toBe('cancelled');
+    expect(zeile(1)).toBeUndefined();
     expect(zeile(99).status).toBe('scheduled');
     expect(mod.changesFor(TEAM)).toEqual([]);
   });
 
+  it('nimmt die Merker verschickter Meldungen auf die neue Nummer mit', async () => {
+    const { sqlite } = await import('../db');
+    await lauf([1, 2, 3, 4], 0);
+    sqlite.exec('DELETE FROM handball_bot_sent');
+    for (const id of [`${TEAM}:1:upcoming:77`, `${TEAM}:12:upcoming:77`, `site:${TEAM}:1:upcoming:5`]) sqlite.prepare("INSERT INTO handball_bot_sent (id, sent_at) VALUES (?, 'x')").run(id);
+    await umnummeriert(0, 24);
+    expect((sqlite.prepare('SELECT id FROM handball_bot_sent ORDER BY id').all() as Array<{ id: string }>).map(r => r.id))
+      .toEqual([`${TEAM}:12:upcoming:77`, `${TEAM}:99:upcoming:77`, `site:${TEAM}:99:upcoming:5`]);
+    sqlite.exec('DELETE FROM handball_bot_sent');
+  });
+
+  it('meldet auch den Rückweg zur alten Nummer als Verlegung, nicht als Absage', async () => {
+    await lauf([1, 2, 3, 4], 0);
+    await umnummeriert(2, 24);
+    for (const h of [48, 72, 96]) await lauf([1, 2, 3, 4], h);
+    expect(mod.changesFor(TEAM).map(c => c.kind)).toEqual(['rescheduled', 'rescheduled']);
+    expect(zeile(99)).toBeUndefined();
+  });
+
+  it('ordnet bei doppelter Paarung erst nach Termin zu', async () => {
+    await lauf([1, 2, 3, 4], 0);
+    // Alle Testspiele haben dieselbe Paarung: 1 wird verlegt, 2 behält den Termin, beide bekommen neue Nummern.
+    vi.setSystemTime(start + 24 * STUNDE);
+    quelle([spiel({ id: 92, round: 2, date: quellzeit(start + 17 * 24 * STUNDE) }), spiel({ id: 91, round: 1, date: quellzeit(start + 60 * 24 * STUNDE) }), ...plan([3, 4])]);
+    await mod.syncHandballTeams(true);
+    expect(mod.changesFor(TEAM).map(c => [c.match_id, c.kind])).toEqual([['91', 'rescheduled']]);
+  });
+
+  it('räumt eine doppelte Zeile aus der Zeit davor still weg', async () => {
+    await lauf([1, 2, 3, 4], 0);
+    const { id: _id, ...rest } = zeile(1);
+    dbRef.insert(schemaRef.handball_team_match).values({ ...rest, id: `${TEAM}:99`, match_id: '99' }).run();
+    for (const h of [24, 48]) await umnummeriert(2, h);
+    expect(zeile(1)).toBeUndefined();
+    expect(mod.changesFor(TEAM).map(c => [c.match_id, c.kind])).toEqual([['99', 'rescheduled']]);
+  });
+
   it('meldet einen neuen Termin unter neuer Nummer als Verlegung', async () => {
     await lauf([1, 2, 3, 4], 0);
+    const alterTermin = zeile(1).starts_at;
     for (const h of [24, 48, 72]) await umnummeriert(2, h);
-    expect(mod.changesFor(TEAM).map(c => [c.match_id, c.kind, c.old_starts_at, c.new_starts_at])).toEqual([['99', 'rescheduled', zeile(1).starts_at, zeile(99).starts_at]]);
+    expect(mod.changesFor(TEAM).map(c => [c.match_id, c.kind, c.old_starts_at, c.new_starts_at])).toEqual([['99', 'rescheduled', alterTermin, zeile(99).starts_at]]);
   });
 
   it('ändert bei einer halben Antwort nichts und vergisst ein einmaliges Fehlen', async () => {
