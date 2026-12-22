@@ -1288,6 +1288,28 @@ describe('Handball-Microsite', () => {
     }
   });
 
+  it('erhöht SEQUENCE nur für ein geändertes Spiel, und nie unter den alten Wert (COM-3-103)', async () => {
+    const nummern = async () => {
+      const ics = (await get(`/${TEAM}/kalender.ics`)).body;
+      return new Map([...ics.matchAll(/UID:handball-([^@]+)@[\s\S]*?SEQUENCE:(\d+)/g)].map(t => [t[1]!, Number(t[2])]));
+    };
+    const vorher = await nummern();
+    expect(vorher.size).toBeGreaterThan(1);
+    // Die alte Zählung lief in Minuten bis 99999 und wäre am 15.01.2027 wieder bei 0 gestartet.
+    for (const n of vorher.values()) expect(n).toBeGreaterThanOrEqual(100_000);
+    const zeile = db.insert(schema.handball_match_change).values({ team_id: TEAM, match_id: 'm3', kind: 'moved', old_starts_at: new Date().toISOString(), new_starts_at: new Date().toISOString(), detected_at: new Date().toISOString() } as never).returning().get();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.parse('2027-01-15T08:01:00Z'));
+      const danach = await nummern();
+      expect(danach.get('m3')).toBe(vorher.get('m3')! + 1);
+      expect([...danach].filter(([id]) => id !== 'm3')).toEqual([...vorher].filter(([id]) => id !== 'm3'));
+    } finally {
+      vi.useRealTimers();
+      db.delete(schema.handball_match_change).where(eq(schema.handball_match_change.id, zeile.id)).run();
+    }
+  });
+
   it('bringt im Skript Tor-Hinweis, sekundengenauen Countdown und den Service Worker nur mit Manifest', async () => {
     const js = (await get(`/${TEAM}/app.js`)).body;
     expect(js).toContain("className = 'toast'");
@@ -1302,17 +1324,16 @@ describe('Handball-Microsite', () => {
   });
 
   it('liefert Feed und Kalender', async () => {
-    // Feed und Kalender: ohne neuen Stand ein 304 — auch wenn der Abruf eine Sekunde später kommt.
-    // Die Uhr steht am Anfang der nächsten Minute: SEQUENCE zählt Minuten, ein Umschlag dazwischen wäre ein neuer Stand.
-    const minute = Math.ceil(Date.now() / 60_000) * 60_000;
+    // Feed und Kalender: ohne neuen Stand ein 304 — auch wenn der Abruf eine Stunde später kommt (COM-3-103).
+    const jetzt = Date.now();
     vi.useFakeTimers({ toFake: ['Date'] });
     for (const datei of ['feed.xml', 'kalender.ics']) {
-      vi.setSystemTime(minute);
+      vi.setSystemTime(jetzt);
       const erster = await get(`/${TEAM}/${datei}`);
       expect(erster.statusCode).toBe(200);
       const etag = String(erster.headers.etag);
       expect(etag).toMatch(/^"[\w-]+"$/);
-      vi.setSystemTime(minute + 1100);
+      vi.setSystemTime(jetzt + 60 * 60_000);
       const zweiter = await fastify.inject({ method: 'GET', url: `/${TEAM}/${datei}`, headers: { 'if-none-match': `W/${etag}` } });
       expect(zweiter.statusCode, datei).toBe(304);
       expect(zweiter.body).toBe('');
