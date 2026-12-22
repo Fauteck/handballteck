@@ -126,6 +126,47 @@ describe('Live-Abruf', () => {
     expect(await page.textContent('#tabelle')).toContain('56:47');
   });
 
+  it('fragt nach einer 429 seltener nach, sagt von wann der Stand ist und findet zurück (PRF-3-106)', async () => {
+    laeuft(7, 5);
+    await page.clock.install();
+    await page.goto(basis + PFAD);
+    let gebremst = true, abrufe = 0;
+    await page.route(u => u.pathname === PFAD, route => { abrufe++; return gebremst ? route.fulfill({ status: 429, headers: { 'Retry-After': '20' }, body: '{}' }) : route.continue(); });
+    await abruf(PFAD);
+    expect(abrufe).toBe(1);
+    expect(await page.locator('.stand-alt').count()).toBe(0);
+    // Abstand 30 s plus bis zu 15 s Versatz: Der nächste Takt fragt noch nicht.
+    await page.clock.runFor(29_000);
+    expect(abrufe).toBe(1);
+    await abruf(PFAD, 17_000);
+    expect(abrufe).toBe(2);
+    await page.waitForSelector('#naechstes .stand-alt');
+    expect(await page.textContent('.stand-alt')).toMatch(/Stand von \d\d:\d\d Uhr/);
+    expect(await page.textContent('#live-ansage')).toContain('Aktualisierung stockt');
+    expect(await page.isVisible('#naechstes [data-frisch]')).toBe(false);
+    if (process.env.SHOTS) await page.locator('#naechstes').screenshot({ path: `${process.env.SHOTS_DIR}/stand-alt.png` });
+    gebremst = false;
+    laeuft(8, 5);
+    await abruf(PFAD, 76_000);
+    await page.waitForSelector('.stand-alt', { state: 'detached' });
+    expect(await page.getAttribute('#naechstes [data-stand]', 'data-stand')).toBe('8:5');
+    // Nach ein paar guten Antworten gilt wieder der normale Takt.
+    await page.clock.runFor(61_000);
+    await page.clock.runFor(31_000);
+    const vorher = abrufe;
+    for (let i = 0; i < 4; i++) await abruf(PFAD);
+    expect(abrufe - vorher).toBe(4);
+  });
+
+  it('sagt auch ohne Verbindung, von wann der Stand ist', async () => {
+    laeuft(7, 5);
+    await page.clock.install();
+    await page.goto(basis + PFAD);
+    await page.route(u => u.pathname === PFAD, route => route.abort());
+    for (let i = 0; i < 4; i++) { await page.clock.runFor(15_000); await page.evaluate(() => null); }
+    await page.waitForSelector('#naechstes .stand-alt');
+  });
+
   it('behält den Fokus, auch wenn der Abschnitt darunter getauscht wird', async () => {
     laeuft(7, 5);
     await page.clock.install();

@@ -93,6 +93,35 @@ describe('Bild-Zwischenspeicher', () => {
     expect(renderPng).toHaveBeenCalledTimes(1);
   });
 
+  it('rastert höchstens zwei Bilder gleichzeitig, und keines geht verloren (PRF-3-105)', async () => {
+    let jetzt = 0, hoechstens = 0;
+    renderPng.mockImplementation(async (svg: string) => {
+      hoechstens = Math.max(hoechstens, ++jetzt);
+      await new Promise(r => setTimeout(r, 5));
+      jetzt--;
+      if (svg.includes('kaputt')) throw new Error('kaputt');
+      return Buffer.from(svg);
+    });
+    const svgs = ['a', 'kaputt', 'b', 'c', 'd', 'e'];
+    const fertig = await Promise.allSettled(svgs.map(s => cache.svgAlsPng(`<svg>${s}</svg>`)));
+    expect(hoechstens).toBe(2);
+    expect(fertig.map(f => f.status)).toEqual(['fulfilled', 'rejected', 'fulfilled', 'fulfilled', 'fulfilled', 'fulfilled']);
+    // Alle Plätze sind wieder frei.
+    await Promise.all(['f', 'g', 'h'].map(s => cache.svgAlsPng(`<svg>${s}</svg>`)));
+    expect(hoechstens).toBe(2);
+  });
+
+  it('weiß, ob ein Bild da ist, entsteht oder fehlt', async () => {
+    expect(cache.bildStand('w', 'png', 2)).toBe('neu');
+    const lauf = cache.bildMitKurzweg('w', () => '<svg>w</svg>');
+    expect(cache.bildStand('w', 'png', 2)).toBe('entsteht');
+    expect(cache.offeneBilder()).toBe(1);
+    await lauf;
+    expect(cache.bildStand('w', 'png', 2)).toBe('da');
+    expect(cache.bildStand('w', 'webp', 2)).toBe('neu');
+    expect(cache.offeneBilder()).toBe(0);
+  });
+
   it('gibt einer unveränderten Sicht denselben Stand, einer geänderten einen neuen', () => {
     const a = Object.freeze({ team_id: '1', matches: [] });
     const b = Object.freeze({ team_id: '1', matches: [{ score_home: 1 }] });

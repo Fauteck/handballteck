@@ -461,13 +461,81 @@ describe('Handball-Microsite', () => {
     await mitLimit.ready();
     try {
       const codes: number[] = [];
-      for (let i = 0; i < 120; i++) codes.push((await mitLimit.inject({ method: 'GET', url: `/${TEAM}/`, remoteAddress: '203.0.113.7' })).statusCode);
+      const { LIVE_ABFRAGE_S } = await import('../lib/handballSiteBasis');
+      // PRF-3-106: 150 offene Seiten im selben WLAN, eine Minute lang.
+      const eineHalle = 150 * (60 / LIVE_ABFRAGE_S);
+      for (let i = 0; i < eineHalle; i++) codes.push((await mitLimit.inject({ method: 'GET', url: `/${TEAM}/`, remoteAddress: '203.0.113.7' })).statusCode);
       expect(codes.filter(c => c === 429)).toHaveLength(0);
-      for (let i = 120; i < 300; i++) await mitLimit.inject({ method: 'GET', url: `/${TEAM}/`, remoteAddress: '203.0.113.7' });
-      expect((await mitLimit.inject({ method: 'GET', url: `/${TEAM}/`, remoteAddress: '203.0.113.7' })).statusCode).toBe(429);
+      const zuViel = await mitLimit.inject({ method: 'GET', url: `/${TEAM}/`, remoteAddress: '203.0.113.7' });
+      expect(zuViel.statusCode).toBe(429);
+      // Daran hält sich die Seite.
+      expect(Number(zuViel.headers['retry-after'])).toBeGreaterThan(0);
+
+      // PRF-3-104: hundert neue Besucher derselben Halle bekommen Stil, Skript, Schrift und Logos.
+      const dateien = ['site.css', 'app.js', 'theme.js', 'logo.png', 'logo-192.png', 'sw.js', 'manifest.webmanifest'];
+      const verfehlt: string[] = [];
+      dateien.push(...['BarlowCondensed-Bold', 'BarlowCondensed-SemiBold', 'Barlow-Regular', 'Barlow-Medium', 'Barlow-SemiBold'].map(f => `fonts/${f}.woff2`), ...['1', '2', '3'].map(n => `logo/${n}.png`));
+      for (let i = 0; i < 100; i++) for (const d of dateien) {
+        if ((await mitLimit.inject({ method: 'GET', url: `/${TEAM}/${d}`, remoteAddress: '203.0.113.7' })).statusCode === 429) verfehlt.push(d);
+      }
+      expect(verfehlt).toEqual([]);
     } finally {
       await mitLimit.close();
     }
+  });
+
+  it('fragt im Browser so oft nach, wie Texte und Rate-Limit es annehmen (PRF-3-106)', async () => {
+    const { LIVE_ABFRAGE_S } = await import('../lib/handballSiteBasis');
+    const { readFileSync } = await import('node:fs');
+    const app = readFileSync('src/client/site-app.js', 'utf8');
+    expect(app).toContain(`LIVE_MS = ${LIVE_ABFRAGE_S * 1000}`);
+    expect(app).toContain('}, LIVE_MS);');
+  });
+
+  it('rechnet je Adresse nur eine begrenzte Zahl neuer Bilder, fertige bleiben erreichbar (PRF-3-105)', async () => {
+    const rateLimit = (await import('@fastify/rate-limit')).default;
+    const { siteRoutes } = await import('../routes/site');
+    const { leereBildCache } = await import('../lib/bildCache');
+    leereBildCache();
+    const app = Fastify();
+    await app.register(rateLimit, { global: true, max: 300, timeWindow: '1 minute' });
+    await app.register(siteRoutes);
+    const hole = (url: string, remoteAddress: string) => app.inject({ method: 'GET', url: `/${TEAM}/bild/${url}`, remoteAddress });
+    try {
+      expect((await hole('spiel.webp', '203.0.113.8')).statusCode).toBe(200);
+      // Ausgedachte Spielnummern: Jede wäre ein neues Bild.
+      const codes: number[] = [];
+      for (let i = 0; i < 45; i++) codes.push((await hole(`endstand.webp?match=gibtsnicht${i}`, '203.0.113.8')).statusCode);
+      expect(codes.indexOf(429)).toBe(39);
+      const gebremst = await hole('endstand.webp?match=nochmal', '203.0.113.8');
+      expect(gebremst.statusCode).toBe(429);
+      expect(Number(gebremst.headers['retry-after'])).toBeGreaterThan(0);
+      expect(gebremst.headers['cache-control']).toBe('no-store');
+      // Das fertige Bild kommt weiter, und andere Adressen trifft die Bremse nicht.
+      expect((await hole('spiel.webp', '203.0.113.8')).statusCode).toBe(200);
+      expect((await hole('endstand.webp?match=nochmal', '203.0.113.9')).statusCode).not.toBe(429);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('weist neue Bilder ab, wenn schon zu viele warten — fertige nicht (PRF-3-105)', async () => {
+    const { bildMitKurzweg, offeneBilder } = await import('../lib/bildCache');
+    expect((await get(`/${TEAM}/bild/spiel.webp`)).statusCode).toBe(200);
+    let frei = () => {};
+    const tor = new Promise<void>(r => { frei = r; });
+    const wartende = Array.from({ length: 20 }, (_, i) => bildMitKurzweg(`test:${i}`, async () => { await tor; return null; }));
+    try {
+      expect(offeneBilder()).toBe(20);
+      const voll = await get(`/${TEAM}/bild/endstand.webp?match=voll`);
+      expect(voll.statusCode).toBe(503);
+      expect(voll.headers['retry-after']).toBe('5');
+      expect((await get(`/${TEAM}/bild/spiel.webp`)).statusCode).toBe(200);
+    } finally {
+      frei();
+      await Promise.all(wartende);
+    }
+    expect(offeneBilder()).toBe(0);
   });
 
   it('verweist auf Logos statt sie einzubetten, und liefert sie verkleinert und dauerhaft zwischenspeicherbar (PRF-1-001)', async () => {
@@ -1064,7 +1132,7 @@ describe('Handball-Microsite', () => {
       // Route nur noch über Google Maps.
       expect(html).not.toContain('openstreetmap');
       expect(html).toContain('Google Maps</a>');
-      expect(html).toMatch(/die Seite aktualisiert sich selbst · Quelle: <a href="[^"]+" target="_blank" rel="noopener noreferrer">handball\.net<\/a>/);
+      expect(html).toMatch(/die Seite aktualisiert sich selbst · <\/span>Quelle: <a href="[^"]+" target="_blank" rel="noopener noreferrer">handball\.net<\/a>/);
     } finally {
       db.delete(schema.handball_roster).where(eq(schema.handball_roster.id, `${TEAM}:p7`)).run();
       db.update(schema.handball_team_match).set({ starts_at: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString(), live_payload: null }).where(eq(schema.handball_team_match.id, id)).run();
@@ -1303,7 +1371,7 @@ describe('Handball-Microsite', () => {
 
     it('lässt die Live-Abfrage ruhen, solange der Rahmen weggescrollt ist (PRF-4)', async () => {
       const js = (await get(`/${TEAM}/app.js`)).body;
-      expect(js).toContain('if (document.hidden || !imBild) return;');
+      expect(js).toContain('if (document.hidden || !imBild || Date.now() < fruehestens) return;');
       expect(js).toContain('if (imBild && !vorher) nachsehen(ZURUECK_MS);');
     });
 

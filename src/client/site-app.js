@@ -607,7 +607,8 @@
     }
     // Außerhalb des Live-Fensters fragt die Seite nur selten nach (eine Verlegung kann den Anwurf vorziehen),
     // nach der Rückkehr in den Tab schon ab einer Minute.
-    var RUHE_MS = 600000, ZURUECK_MS = 60000;
+    // LIVE_MS entspricht LIVE_ABFRAGE_S auf dem Server; ein Test hält beide gleich.
+    var LIVE_MS = 15000, RUHE_MS = 600000, ZURUECK_MS = 60000;
     var zuletztGeholt = Date.now();
     var unterwegsSeit = 0;
     var imLiveFenster = function () {
@@ -617,7 +618,46 @@
     function nachsehen(hoechstalter) {
       if (imLiveFenster() || Date.now() - zuletztGeholt >= hoechstalter) liveHolen();
     }
-    setInterval(function () { nachsehen(RUHE_MS); }, 15000);
+    setInterval(function () { nachsehen(RUHE_MS); standHinweis(); }, LIVE_MS);
+
+    // PRF-3-106: Bremst der Server (429, 503), fragt die Seite seltener und versetzt nach, statt mit allen anderen
+    // in der Halle weiter im Takt zu klopfen. Jede Antwort halbiert den Abstand wieder, bis der normale Takt gilt.
+    var BREMSE_MAX_MS = 60000;
+    var abstand = LIVE_MS;
+    var fruehestens = 0;
+    function warten(ms) {
+      fruehestens = Date.now() + ms;
+      setTimeout(function () { nachsehen(RUHE_MS); }, ms);
+    }
+    function bremsen(retryAfter) {
+      abstand = Math.min(BREMSE_MAX_MS, abstand * 2);
+      var verlangt = Math.min(BREMSE_MAX_MS, (Number(retryAfter) || 0) * 1000);
+      warten(Math.max(abstand, verlangt) + Math.floor(Math.random() * LIVE_MS));
+    }
+    function lockern() {
+      abstand = Math.max(LIVE_MS, abstand / 2);
+      if (abstand > LIVE_MS) warten(abstand);
+    }
+
+    // Kommt während eines Spiels nichts mehr an, sagt die Seite, von wann ihr Stand ist.
+    var VERALTET_MS = 40000;
+    var letzterErfolg = Date.now();
+    var gescheitert = false;
+    var standZeile = null;
+    function standHinweis() {
+      if (!gescheitert || !imLiveFenster()) {
+        if (standZeile) { standZeile.remove(); standZeile = null; ansage.textContent = ''; }
+        return;
+      }
+      if (standZeile || document.hidden || Date.now() - letzterErfolg < VERALTET_MS) return;
+      var abschnitt = document.querySelector('#naechstes, #live, #tafel');
+      if (!abschnitt) return;
+      standZeile = document.createElement('p');
+      standZeile.className = 'offline stand-alt';
+      standZeile.textContent = 'Aktualisierung stockt — Stand von ' + new Date(letzterErfolg).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }) + ' Uhr.';
+      abschnitt.prepend(standZeile);
+      ansage.textContent = standZeile.textContent;
+    }
     document.addEventListener('visibilitychange', function () { if (!document.hidden) nachsehen(ZURUECK_MS); });
     window.addEventListener('pageshow', function (ev) { if (ev.persisted) nachsehen(0); });
     // Die Spieluhr zählt zwischen zwei Abrufen weiter — höchstens bis data-uhr-max Sekunden nach dem letzten Ereignis.
@@ -749,19 +789,26 @@
     }
 
     function liveHolen() {
-      if (document.hidden || !imBild) return;
+      if (document.hidden || !imBild || Date.now() < fruehestens) return;
       // Hängt ein Abruf, darf ihn nach einer halben Minute der nächste ablösen.
       if (unterwegsSeit && Date.now() - unterwegsSeit < 30000) return;
+      if (unterwegsSeit) gescheitert = true;
       var start = unterwegsSeit = Date.now();
       // Bedingt nachfragen: Ohne neuen Stand antwortet der Server mit 304 statt der ganzen Seite (PRF-1-002).
       fetch(location.pathname + location.search, { cache: 'no-cache', credentials: 'omit' })
-        .then(function (res) { return res.ok ? res.text() : null; })
+        .then(function (res) {
+          if (res.ok) return res.text();
+          if (start === unterwegsSeit && (res.status === 429 || res.status === 503)) bremsen(res.headers.get('Retry-After'));
+          throw new Error('HTTP ' + res.status);
+        })
         .then(function (html) {
-          if (!html || start !== unterwegsSeit) return;
+          if (start !== unterwegsSeit) return;
           var doc = new DOMParser().parseFromString(html, 'text/html');
           // Eine Antwort ohne diese Angabe ist nicht diese Seite (Wartungsseite eines Proxys).
-          if (!doc.body.hasAttribute('data-live-ab')) return;
-          zuletztGeholt = start;
+          if (!doc.body.hasAttribute('data-live-ab')) throw new Error('andere Seite');
+          zuletztGeholt = letzterErfolg = start;
+          gescheitert = false;
+          lockern();
           var neueStaende = staende(doc);
           torHinweis(letzteStaende, neueStaende);
           letzteStaende = neueStaende;
@@ -774,8 +821,12 @@
           titelOriginal = doc.title;
           titelSetzen();
         })
-        .catch(function () {})
-        .then(function () { if (start === unterwegsSeit) unterwegsSeit = 0; });
+        .catch(function () { if (start === unterwegsSeit) gescheitert = true; })
+        .then(function () {
+          if (start !== unterwegsSeit) return;
+          unterwegsSeit = 0;
+          standHinweis();
+        });
     }
   }
 

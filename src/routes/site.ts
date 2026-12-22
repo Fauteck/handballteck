@@ -24,13 +24,13 @@
  * Mannschaften (`../<Team-ID>/`).
  */
 
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import fs from 'node:fs';
 import { z } from 'zod';
-import { siteConfig, siteRootUrl, istLiveFenster } from '../lib/handballSiteBasis';
+import { siteConfig, siteRootUrl, istLiveFenster, LIVE_ABFRAGE_S } from '../lib/handballSiteBasis';
 import { siteTeam, renderSiteHtml, fotoFreigegeben, type SiteTeamLink } from '../lib/handballSite';
 import { renderStartManifest, renderFeedXml, renderSiteIcs, renderManifest } from '../lib/handballSiteFeeds';
-import { siteImagePng, siteImageWebp, bildBreite, wochenendePng, siteLogoPng, siteFontPath, istBildArt, siteCssText } from '../lib/handballSiteDateien';
+import { siteImagePng, siteImageWebp, siteImageFehlt, bildBreite, wochenendePng, siteLogoPng, siteFontPath, istBildArt, siteCssText } from '../lib/handballSiteDateien';
 import { SITE_SW_JS, SITE_APP_JS, SITE_THEME_JS, inhaltsHash } from '../lib/handballSiteAssets';
 import { renderSpielHtml, renderStartHtml, renderTafelHtml } from '../lib/handballSitePages';
 import { fotoJpeg } from '../lib/clubdesk';
@@ -40,7 +40,7 @@ import {
 } from '../lib/handballSitePush';
 import { readPalette, readTeamIds } from '../lib/handballTeam';
 import { logoDataUri, logoVersion } from '../lib/handballLogos';
-import { zwischengespeichert } from '../lib/bildCache';
+import { offeneBilder, zwischengespeichert } from '../lib/bildCache';
 import sharp from 'sharp';
 import { handballOverview, seitenUebersicht } from '../lib/handballSicht';
 import { vervollstaendigePalette } from '../lib/handballTableImage';
@@ -164,12 +164,36 @@ export async function siteRoutes(fastify: FastifyInstance) {
   const limit = (max: number) => ({ config: { rateLimit: { max, timeWindow: '1 minute' } } });
 
   /**
-   * PRF-3-004: Die Seiten selbst. Der Live-Modus fragt alle 15 s nach; in einer
-   * Halle stehen viele Zuschauer hinter derselben Adresse (WLAN, NAT), und mit
-   * 60/min bekam schon der 31. eine 429 — genau während des Spiels. Seit dem
-   * Zwischenspeicher kostet eine Antwort rund 1 ms oder ist ein 304.
+   * PRF-3-004, PRF-3-106: Die Seiten selbst. In einer Halle stehen viele Zuschauer
+   * hinter derselben Adresse (WLAN, NAT); 150 offene Seiten sollen den Live-Modus
+   * mitmachen können. Seit dem Zwischenspeicher kostet eine Antwort rund 1 ms oder
+   * ist ein 304.
    */
-  const SEITEN_LIMIT = 300;
+  const SEITEN_LIMIT = 150 * (60 / LIVE_ABFRAGE_S);
+
+  /**
+   * PRF-3-104: Dateien, die ein Browser einmal lädt und behält (Stil, Skript, Schriften,
+   * Logos, App-Symbol). Gezählt wird je Route; am meisten holt ein neuer Besucher bei den
+   * Schriften (fünf). Damit bekommen 100 neue Besucher je Minute aus einem WLAN alles.
+   */
+  const DATEI_LIMIT = 600;
+
+  /**
+   * PRF-3-105: Fertige Bilder kosten fast nichts, ein neues einen Kern rund eine
+   * Zehntelsekunde. Deshalb zählen je Adresse beide: Abrufe großzügig, neue Bilder
+   * knapp. Und insgesamt warten höchstens BILDER_OFFEN auf ihre Berechnung.
+   */
+  const BILD_LIMIT = 300;
+  const NEUE_BILDER_LIMIT = 40;
+  const BILDER_OFFEN = 20;
+  const neueBilder = fastify.hasDecorator('createRateLimit') ? fastify.createRateLimit({ max: NEUE_BILDER_LIMIT, timeWindow: '1 minute' }) : null;
+
+  /** Sekunden bis zum nächsten Versuch, wenn gerade kein neues Bild gerechnet werden soll; sonst null. */
+  async function bildWartezeit(request: FastifyRequest): Promise<{ code: 429 | 503; sekunden: number } | null> {
+    if (offeneBilder() >= BILDER_OFFEN) return { code: 503, sekunden: 5 };
+    const stand = await neueBilder?.(request);
+    return stand && !stand.isAllowed && stand.isExceeded ? { code: 429, sekunden: Math.max(1, stand.ttlInSeconds) } : null;
+  }
 
   /**
    * Stil und Skript: Der Hash im Namen (`?v=…`) macht sie ein Jahr lang
@@ -239,7 +263,7 @@ export async function siteRoutes(fastify: FastifyInstance) {
   });
 
   // Das Wochenende als Bild zum Weiterschicken — ein Cache-Eintrag je Wochenende, wie die Bilder der Mannschaften.
-  fastify.get('/bild/wochenende.png', limit(30), async (request, reply) => {
+  fastify.get('/bild/wochenende.png', limit(BILD_LIMIT), async (request, reply) => {
     const sicht = seitenUebersicht();
     const erste = sicht.configured ? sicht.teams[0] : undefined;
     if (!sicht.configured || !erste || !siteConfig(erste.team_id).enabled) return nichtDa(reply);
@@ -247,14 +271,14 @@ export async function siteRoutes(fastify: FastifyInstance) {
   });
 
   // Manifest und Service Worker der Startseite — die Wurzel ist der Scope, die Mannschaften liegen darin.
-  fastify.get('/manifest.webmanifest', limit(120), async (_request, reply) => {
+  fastify.get('/manifest.webmanifest', limit(DATEI_LIMIT), async (_request, reply) => {
     const sicht = handballOverview();
     const erste = sicht.configured ? sicht.teams[0] : undefined;
     if (!erste || !siteConfig(erste.team_id).enabled) return nichtDa(reply);
     return reply.header('Content-Type', 'application/manifest+json; charset=utf-8').header('Cache-Control', 'public, max-age=3600').send(JSON.stringify(renderStartManifest(erste)));
   });
 
-  fastify.get('/sw.js', limit(120), async (_request, reply) => {
+  fastify.get('/sw.js', limit(DATEI_LIMIT), async (_request, reply) => {
     const sicht = handballOverview();
     const erste = sicht.configured ? sicht.teams[0] : undefined;
     if (!erste || !siteConfig(erste.team_id).enabled) return nichtDa(reply);
@@ -306,12 +330,12 @@ export async function siteRoutes(fastify: FastifyInstance) {
     return reply.send(s.html);
   });
 
-  fastify.get<{ Params: { teamId: string } }>('/:teamId/app.js', limit(120), async (request, reply) => {
+  fastify.get<{ Params: { teamId: string } }>('/:teamId/app.js', limit(DATEI_LIMIT), async (request, reply) => {
     if (!freigabeOhneSicht(request.params.teamId)) return nichtDa(reply);
     return festeDatei(request, reply, SITE_APP_JS, APP_JS_HASH, 'application/javascript; charset=utf-8');
   });
 
-  fastify.get<{ Params: { teamId: string } }>('/:teamId/theme.js', limit(120), async (request, reply) => {
+  fastify.get<{ Params: { teamId: string } }>('/:teamId/theme.js', limit(DATEI_LIMIT), async (request, reply) => {
     if (!freigabeOhneSicht(request.params.teamId)) return nichtDa(reply);
     return festeDatei(request, reply, SITE_THEME_JS, THEME_JS_HASH, 'application/javascript; charset=utf-8');
   });
@@ -321,7 +345,7 @@ export async function siteRoutes(fastify: FastifyInstance) {
    * mit gültigem Vorschau-Schlüssel die Vorschau-Regeln, sonst die Freigabe je
    * Mannschaft von der Einstellungsseite. Sonst 404 wie für Unbekanntes.
    */
-  fastify.get<{ Params: { teamId: string; wer: string } }>('/:teamId/foto/:wer', limit(120), async (request, reply) => {
+  fastify.get<{ Params: { teamId: string; wer: string } }>('/:teamId/foto/:wer', limit(BILD_LIMIT), async (request, reply) => {
     const t = freigegeben(request.params.teamId);
     if (!t) return nichtDa(reply);
     const wer = /^(gruppe|\d{1,12})\.jpg$/.exec(request.params.wer)?.[1];
@@ -333,24 +357,24 @@ export async function siteRoutes(fastify: FastifyInstance) {
     return reply.header('Content-Type', 'image/jpeg').header('Cache-Control', vorschau ? 'private, max-age=3600' : 'public, max-age=3600').header('X-Robots-Tag', 'noindex').send(jpeg);
   });
 
-  fastify.get<{ Params: { teamId: string } }>('/:teamId/site.css', limit(120), async (request, reply) => {
+  fastify.get<{ Params: { teamId: string } }>('/:teamId/site.css', limit(DATEI_LIMIT), async (request, reply) => {
     if (!freigabeOhneSicht(request.params.teamId)) return nichtDa(reply);
     const css = siteCssText();
     return festeDatei(request, reply, css.text, css.hash, 'text/css; charset=utf-8');
   });
 
-  fastify.get<{ Params: { teamId: string } }>('/:teamId/sw.js', limit(120), async (request, reply) => {
+  fastify.get<{ Params: { teamId: string } }>('/:teamId/sw.js', limit(DATEI_LIMIT), async (request, reply) => {
     if (!freigabeOhneSicht(request.params.teamId)) return nichtDa(reply);
     return reply.header('Content-Type', 'application/javascript; charset=utf-8').header('Cache-Control', 'no-cache').send(SITE_SW_JS);
   });
 
-  fastify.get<{ Params: { teamId: string } }>('/:teamId/manifest.webmanifest', limit(120), async (request, reply) => {
+  fastify.get<{ Params: { teamId: string } }>('/:teamId/manifest.webmanifest', limit(DATEI_LIMIT), async (request, reply) => {
     const t = freigegeben(request.params.teamId);
     if (!t) return nichtDa(reply);
     return reply.header('Content-Type', 'application/manifest+json; charset=utf-8').header('Cache-Control', 'public, max-age=3600').send(JSON.stringify(renderManifest(t.team)));
   });
 
-  fastify.get<{ Params: { teamId: string } }>('/:teamId/logo.png', limit(120), async (request, reply) => {
+  fastify.get<{ Params: { teamId: string } }>('/:teamId/logo.png', limit(DATEI_LIMIT), async (request, reply) => {
     const t = freigegeben(request.params.teamId);
     if (!t) return nichtDa(reply);
     const png = await siteLogoPng(t.team, vervollstaendigePalette(readPalette()));
@@ -364,7 +388,7 @@ export async function siteRoutes(fastify: FastifyInstance) {
    * zwischenspeicherbar. Nur unter einer freigegebenen Mannschaft, und nur,
    * was der Abruf von handball.net gespeichert hat.
    */
-  fastify.get<{ Params: { teamId: string; datei: string }; Querystring: { v?: string } }>('/:teamId/logo/:datei', limit(120), async (request, reply) => {
+  fastify.get<{ Params: { teamId: string; datei: string }; Querystring: { v?: string } }>('/:teamId/logo/:datei', limit(DATEI_LIMIT), async (request, reply) => {
     if (!freigabeOhneSicht(request.params.teamId)) return nichtDa(reply);
     const id = /^(\d{1,12})\.png$/.exec(request.params.datei)?.[1];
     const version = id ? logoVersion(id) : null;
@@ -382,14 +406,14 @@ export async function siteRoutes(fastify: FastifyInstance) {
       .header('X-Robots-Tag', 'noindex').send(png);
   });
 
-  fastify.get<{ Params: { teamId: string } }>('/:teamId/logo-192.png', limit(120), async (request, reply) => {
+  fastify.get<{ Params: { teamId: string } }>('/:teamId/logo-192.png', limit(DATEI_LIMIT), async (request, reply) => {
     const t = freigegeben(request.params.teamId);
     if (!t) return nichtDa(reply);
     const png = await siteLogoPng(t.team, vervollstaendigePalette(readPalette()), 192);
     return reply.header('Content-Type', 'image/png').header('Cache-Control', 'public, max-age=86400').send(png);
   });
 
-  fastify.get<{ Params: { teamId: string; datei: string } }>('/:teamId/fonts/:datei', limit(120), async (request, reply) => {
+  fastify.get<{ Params: { teamId: string; datei: string } }>('/:teamId/fonts/:datei', limit(DATEI_LIMIT), async (request, reply) => {
     if (!freigabeOhneSicht(request.params.teamId)) return nichtDa(reply);
     const schrift = siteFontPath(request.params.datei);
     if (!schrift) return nichtDa(reply);
@@ -401,7 +425,7 @@ export async function siteRoutes(fastify: FastifyInstance) {
    * `torjaeger`, `kader`, `saison`. Als `.webp?b=800|1200|1600` zum Ansehen auf der Seite, als `.png`
    * zum Teilen und für Vorschaubilder.
    */
-  fastify.get<{ Params: { teamId: string; datei: string }; Querystring: { match?: string; b?: string } }>('/:teamId/bild/:datei', limit(120), async (request, reply) => {
+  fastify.get<{ Params: { teamId: string; datei: string }; Querystring: { match?: string; b?: string } }>('/:teamId/bild/:datei', limit(BILD_LIMIT), async (request, reply) => {
     const t = freigegeben(request.params.teamId);
     if (!t) return nichtDa(reply);
     const [, art = '', endung] = /^([a-z]+)\.(png|webp)$/.exec(request.params.datei) ?? [];
@@ -409,6 +433,13 @@ export async function siteRoutes(fastify: FastifyInstance) {
     if (!istBildArt(art) || !breite) return nichtDa(reply);
     const match = typeof request.query.match === 'string' && /^[\w-]{1,64}$/.test(request.query.match) ? request.query.match : null;
     const spiel = art === 'endstand' || art === 'spiel' ? match : null;
+    if (siteImageFehlt(t.team, art, spiel, endung === 'webp' ? 'webp' : 'png', breite)) {
+      const warten = await bildWartezeit(request);
+      if (warten) {
+        return reply.code(warten.code).header('Retry-After', String(warten.sekunden)).header('Cache-Control', 'no-store')
+          .send({ error: 'busy', message: 'Gerade werden zu viele Bilder berechnet — bitte gleich noch einmal versuchen.' });
+      }
+    }
     return endung === 'webp'
       ? sendeBild(request, reply, await siteImageWebp(t.team, art, spiel, breite), 'image/webp')
       : sendeBild(request, reply, await siteImagePng(t.team, art, spiel), 'image/png');
