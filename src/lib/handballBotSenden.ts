@@ -7,7 +7,7 @@
  */
 import { sendMessage, sendPhotoBytes, sendAnimationBytes, sendFileIdAgain, sendDocument, setMessageReaction, answerCallbackQuery, TelegramApiError, sendChatAction, sendVenue, answerInlineQuery, sendMediaGroupPhotos, getMe, type InlineKeyboard, type ChatAction, type InlineQueryResultPhoto, type AnswerInlineQueryOptions, type TelegramMessage } from './telegramClient';
 import { getHandballBotToken } from './handballBotBasis';
-import { istNetzfehler, type Versandrunde } from './handballBotRunde';
+import { alsFortsetzung, istNetzfehler, type Versandrunde } from './handballBotRunde';
 
 /** Telegrams Obergrenze für eine Bildunterschrift, mit Luft für Entities. */
 export const CAPTION_MAX_CHARS = 1000;
@@ -83,7 +83,8 @@ async function defaultSend(chatId: string, text: string, keyboard: InlineKeyboar
   let letzte: number | void = undefined;
   for (const [i, teil] of teile.entries()) {
     // Die Knöpfe unter den letzten Teil — bei einer gestückelten Nachricht gehören sie ans Ende; der Effekt an den ersten.
-    const msg = await sendMessage(token, { chatId, text: teil, keyboard: i === teile.length - 1 ? keyboard : null, messageEffectId: i === 0 ? extras.effectId : undefined });
+    const senden = () => sendMessage(token, { chatId, text: teil, keyboard: i === teile.length - 1 ? keyboard : null, messageEffectId: i === 0 ? extras.effectId : undefined });
+    const msg = await (i === 0 ? senden() : alsFortsetzung(senden));
     letzte = msg?.message_id;
   }
   return letzte;

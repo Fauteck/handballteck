@@ -91,8 +91,10 @@ export function zwischengespeichert(key: string, bauen: () => Promise<Buffer | n
 
 export type Format = 'png' | 'jpeg' | 'webp';
 
+/** Ohne das, was sich bei jedem Bauen ändert: die Uhrzeit in der Fußzeile (der Tag zählt) und fortlaufende IDs. */
 function inhaltsSchluessel(format: Format, scale: number, svg: string): string {
-  return `${format}:${scale}:${hash(svg)}`;
+  const inhalt = svg.replace(/(Stand: [^<]*?)\d{2}:\d{2}/g, '$1').replace(/((?:id="|#)(?:lk|wz|tl|no|pl))\d+/g, '$1');
+  return `${format}:${scale}:${hash(inhalt)}`;
 }
 
 const GLEICHZEITIG = 2;

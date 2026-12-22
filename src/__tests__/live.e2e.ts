@@ -53,12 +53,37 @@ function setzeTabelle(tore: number): void {
   db.update(schema.handball_standings).set({ payload: tabelle(tore) }).run();
 }
 
-/** Stellt die Uhr der Seite vor und wartet, bis der Abruf durch ist, den das auslöst. */
+type Zaehler = { offen: number; gesamt: number };
+
+/** Zählt in der Seite mit, welche Abrufe unterwegs sind. Der `MessageChannel` lässt ihr Skript zuerst fertig werden; seine Uhr ist nicht gestellt. */
+function abrufeZaehlen(): void {
+  const w = window as unknown as Zaehler;
+  const echt = window.fetch.bind(window);
+  w.offen = w.gesamt = 0;
+  window.fetch = (...a) => {
+    w.offen++; w.gesamt++;
+    const antwort = echt(...a);
+    void antwort.then(r => r.clone().text()).catch(() => null).finally(() => {
+      const k = new MessageChannel();
+      k.port1.onmessage = () => { w.offen--; k.port1.close(); };
+      k.port2.postMessage(0);
+    });
+    return antwort;
+  };
+}
+
+/** Stellt die Uhr der Seite vor und wartet, bis alles durch ist, was das auslöst; sonst liefe die gestellte Uhr den Antworten davon. */
+async function vorstellen(ms = 15_000): Promise<number> {
+  await page.clock.runFor(ms);
+  await expect.poll(() => page.evaluate(() => (window as unknown as Zaehler).offen), { interval: 10, timeout: 5000 }).toBe(0);
+  return page.evaluate(() => (window as unknown as Zaehler).gesamt);
+}
+
+/** Wie `vorstellen`, verlangt aber, dass dabei ein Abruf dieser Seite beantwortet wurde. */
 async function abruf(pfad: string, ms = 15_000): Promise<void> {
   const antwort = page.waitForResponse(r => new URL(r.url()).pathname === pfad);
-  await page.clock.runFor(ms);
-  await (await antwort).finished();
-  await page.evaluate(() => new Promise(r => { setTimeout(r, 0); void Promise.resolve().then(() => r(null)); }));
+  await vorstellen(ms);
+  await antwort;
 }
 
 beforeAll(async () => {
@@ -97,6 +122,7 @@ beforeEach(async () => {
   db.insert(schema.handball_standings).values({ phase_id: 12800, season_id: 2627, competition_name: 'Kreisoberliga mB', fetched_at: now, payload: tabelle(55) }).run();
   ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, locale: 'de-DE', timezoneId: 'Europe/Berlin', reducedMotion: 'reduce', serviceWorkers: 'block' });
   page = await ctx.newPage();
+  await page.addInitScript(abrufeZaehlen);
   page.setDefaultTimeout(5000);
 });
 
@@ -151,12 +177,11 @@ describe('Live-Abruf', () => {
     await abruf(PFAD, 76_000);
     await page.waitForSelector('.stand-alt', { state: 'detached' });
     expect(await page.getAttribute('#naechstes [data-stand]', 'data-stand')).toBe('8:5');
-    // Nach ein paar guten Antworten gilt wieder der normale Takt.
-    await page.clock.runFor(61_000);
-    await page.clock.runFor(31_000);
-    const vorher = abrufe;
-    for (let i = 0; i < 4; i++) await abruf(PFAD);
-    expect(abrufe - vorher).toBe(4);
+    // Nach ein paar guten Antworten gilt wieder der normale Takt. Gezählt wird in der Seite.
+    let vorher = 0, danach = 0;
+    for (let i = 0; i < 8; i++) vorher = await vorstellen();
+    for (let i = 0; i < 4; i++) danach = await vorstellen();
+    expect(danach - vorher).toBe(4);
   });
 
   it('sagt auch ohne Verbindung, von wann der Stand ist', async () => {

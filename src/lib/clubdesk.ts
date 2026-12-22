@@ -381,12 +381,24 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
         db.delete(clubdesk_photo).where(eq(clubdesk_photo.team_id, teamId)).run();
         continue;
       }
+      // Bilder von einer anderen Seite gehören nach einer geänderten Zuordnung nicht mehr hierher.
+      const fremde = db.select({ id: clubdesk_photo.id, k: clubdesk_photo.source_key }).from(clubdesk_photo).where(eq(clubdesk_photo.team_id, teamId)).all()
+        .filter(z => z.k.includes('|') && !z.k.startsWith(`${slug}|`)).map(z => z.id);
+      if (fremde.length > 0) {
+        db.delete(clubdesk_photo).where(inArray(clubdesk_photo.id, fremde)).run();
+        seiteWiederVoll(teamId);
+      }
       if (jugend && !frei?.gruppe) {
         db.delete(clubdesk_photo).where(eq(clubdesk_photo.id, `${teamId}:gruppe`)).run();
       } else if (gruppe) {
         const id = `${teamId}:gruppe`;
-        const schluessel = `${gruppe.imageId}:${gruppe.signature}`;
-        if (gespeicherterSchluessel(id) !== schluessel) {
+        // Mit der Seite davor; Zeilen von vor Dezember 2026 kennen nur das Bild.
+        const bildSchluessel = `${gruppe.imageId}:${gruppe.signature}`;
+        const schluessel = `${slug}|${bildSchluessel}`;
+        const gespeichert = gespeicherterSchluessel(id);
+        if (gespeichert === bildSchluessel) {
+          db.update(clubdesk_photo).set({ source_key: schluessel }).where(eq(clubdesk_photo.id, id)).run();
+        } else if (gespeichert !== schluessel) {
           try {
             const bild = await safeFetchImage(bildUrl(basis, gruppe.imageId, gruppe.signature, null), { allowHost: nurHost, maxBytes: GRUPPE_MAX_BYTES, timeoutMs: 90_000 });
             const jpeg = await alsJpeg(bild.buffer, GRUPPE_BREITE);
@@ -402,14 +414,7 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
         db.delete(clubdesk_photo).where(and(eq(clubdesk_photo.team_id, teamId), eq(clubdesk_photo.kind, 'person'))).run();
         continue;
       }
-      // Porträts von einer anderen Seite gehören nach einer geänderten Zuordnung nicht mehr hierher.
       const person = and(eq(clubdesk_photo.team_id, teamId), eq(clubdesk_photo.kind, 'person'));
-      const fremde = db.select({ id: clubdesk_photo.id, k: clubdesk_photo.source_key }).from(clubdesk_photo).where(person).all()
-        .filter(z => z.k.includes('|') && !z.k.startsWith(`${slug}|`)).map(z => z.id);
-      if (fremde.length > 0) {
-        db.delete(clubdesk_photo).where(inArray(clubdesk_photo.id, fremde)).run();
-        seiteWiederVoll(teamId);
-      }
       if (!personenPfad) continue;
       try {
         const personen = personenLesen(await safeFetchHtml(`${basis}${personenPfad}`, { allowHost: nurHost }));
@@ -426,7 +431,6 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
           if (!p.imageId || !p.signature) continue;
           const id = `${teamId}:person:${p.contactId}`;
           behalten.push(id);
-          // Mit der Seite davor; Zeilen von vor Dezember 2026 kennen nur das Bild.
           const bildSchluessel = `${p.imageId}:${p.signature}`;
           const schluessel = `${slug}|${bildSchluessel}`;
           if ([schluessel, bildSchluessel].includes(gespeicherterSchluessel(id) ?? '')) {

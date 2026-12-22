@@ -125,6 +125,19 @@ describe('Bild-Zwischenspeicher', () => {
     expect(cache.offeneBilder()).toBe(0);
   });
 
+  it('erkennt ein echtes Bild wieder, obwohl Uhrzeit und IDs darin neu sind', async () => {
+    const { renderFixtureSvg } = await vi.importActual<typeof import('../lib/handballTableImage')>('../lib/handballTableImage');
+    const karte = (stand: string, ort = 'Halle A') => renderFixtureSvg({
+      competitionName: 'Liga', homeName: 'A', awayName: 'B', ownIsHome: true, dateLabel: 'Sa.', timeLabel: '14:00 Uhr', venue: ort,
+      homeLogo: 'data:image/png;base64,A', awayLogo: 'data:image/png;base64,B', brand: { adresse: 'verein.example', stand },
+    });
+    expect(karte('22.12.2026 10:00')).not.toBe(karte('22.12.2026 10:00'));
+    await cache.bildMitKurzweg('echt1', () => karte('22.12.2026 10:00'));
+    expect(await cache.bildStand('echt2', () => karte('22.12.2026 10:07'), 'png', 2)).toBe('da');
+    expect(await cache.bildStand('echt3', () => karte('23.12.2026 10:00'), 'png', 2)).toBe('neu');
+    expect(await cache.bildStand('echt4', () => karte('22.12.2026 10:07', 'Halle B'), 'png', 2)).toBe('neu');
+  });
+
   it('gibt einer unveränderten Sicht denselben Stand, einer geänderten einen neuen', () => {
     const a = Object.freeze({ team_id: '1', matches: [] });
     const b = Object.freeze({ team_id: '1', matches: [{ score_home: 1 }] });

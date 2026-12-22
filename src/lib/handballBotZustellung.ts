@@ -13,7 +13,7 @@ import { TelegramApiError, type InlineKeyboard } from './telegramClient';
 import { serviceLog } from './serviceLogger';
 import { listSubscribers, unsubscribe, type HandballSubscriber, verfolgt, type Zustellung } from './handballBotBasis';
 import { CAPTION_MAX_CHARS, SendExtras, HandballBotDeps, CHAT_WEG } from './handballBotSenden';
-import { istNetzfehler, nieAngekommen, type Versandrunde } from './handballBotRunde';
+import { alsFortsetzung, istNetzfehler, nieAngekommen, type Versandrunde } from './handballBotRunde';
 
 export function merke(id: string): void {
   db.insert(handball_bot_sent).values({ id, sent_at: new Date().toISOString() }).onConflictDoNothing().run();
@@ -128,7 +128,7 @@ export async function rundsendenBild(png: Buffer, text: string, filename: string
       serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Bild nicht zustellbar — Textfassung');
       return alsText(chatId);
     }
-    if (!passt) await deps.send(chatId, text);
+    if (!passt) await alsFortsetzung(async () => deps.send(chatId, text));
     return id;
   }, wer, art, deps.runde);
 }

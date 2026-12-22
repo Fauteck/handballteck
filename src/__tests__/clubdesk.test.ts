@@ -1,4 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { eq } from 'drizzle-orm';
 import { unlinkSync } from 'fs';
 
 /**
@@ -298,6 +299,32 @@ describe('ClubDesk lesen', () => {
       db.delete(clubdesk_photo).run();
       cd.__resetClubdeskForTests();
       for (const k of ['CLUBDESK_URL', 'CLUBDESK_TEAMS', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_ADMIN_CHAT_IDS']) delete process.env[k];
+    }
+  });
+
+  it('entfernt nach einer geänderten Zuordnung auch das Gruppenbild der alten Seite', async () => {
+    netz.seiten.clear();
+    netz.seiten.set('/spielbetrieb/teams-und-tabellen', UEBERSICHT);
+    netz.seiten.set('/spielbetrieb/teams-und-tabellen/woelfe_1', TEAMSEITE);
+    netz.seiten.set('/spielbetrieb/kinderhandball', KINDERHANDBALL);
+    Object.assign(process.env, { CLUBDESK_URL: 'https://verein.clubdesk.com', CLUBDESK_TEAMS: '75796=woelfe_1', SITE_PHOTOS: '75796=mannschaft' });
+    const { db } = await import('../db');
+    const { clubdesk_photo } = await import('../db/schema');
+    const zeilen = () => db.select({ id: clubdesk_photo.id, k: clubdesk_photo.source_key }).from(clubdesk_photo).all();
+    const lauf = () => cd.clubdeskHolen(new Map([['75796', 'Herren 1']]), true);
+    try {
+      expect((await lauf()).geladen).toBe(4);
+      // Zeilen von früher kennen die Seite nicht: Sie bekommen sie, ohne neu geladen zu werden.
+      for (const z of zeilen()) db.update(clubdesk_photo).set({ source_key: z.k.split('|')[1] }).where(eq(clubdesk_photo.id, z.id)).run();
+      expect((await lauf()).geladen).toBe(0);
+      expect(zeilen().every(z => z.k.startsWith('woelfe_1|'))).toBe(true);
+      // „RTV Minis“ hat kein Gruppenbild.
+      process.env.CLUBDESK_TEAMS = '75796=kinderhandball:1000130';
+      expect((await lauf()).status).toBe('ok');
+      expect(zeilen()).toEqual([]);
+    } finally {
+      db.delete(clubdesk_photo).run();
+      for (const k of ['CLUBDESK_URL', 'CLUBDESK_TEAMS', 'SITE_PHOTOS']) delete process.env[k];
     }
   });
 

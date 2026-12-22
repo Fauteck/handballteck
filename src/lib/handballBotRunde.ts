@@ -24,6 +24,16 @@ export function nieAngekommen(err: unknown): boolean {
   return err instanceof TelegramApiError && err.nichtZugestellt;
 }
 
+/** Führt den nächsten Teil einer mehrteiligen Meldung aus: Der Anfang ist da, also darf sie nicht als Ganzes noch einmal kommen. */
+export async function alsFortsetzung<T>(teil: () => Promise<T>): Promise<T> {
+  try {
+    return await teil();
+  } catch (err) {
+    if (err instanceof TelegramApiError) err.nichtZugestellt = false;
+    throw err;
+  }
+}
+
 export class VersandAbgebrochen extends Error {
   constructor() { super('Telegram antwortet nicht — Runde abgebrochen'); this.name = 'VersandAbgebrochen'; }
 }

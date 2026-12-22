@@ -17,7 +17,8 @@
  */
 
 const API_BASE = 'https://api.telegram.org';
-const DEFAULT_TIMEOUT_MS = 10_000;
+// Über der Verbindungsfrist von Node (gut 10 s): Nur dann ist erkennbar, dass nie eine Verbindung zustande kam.
+const DEFAULT_TIMEOUT_MS = 15_000;
 /** Backoff vor dem 2. bzw. 3. Versuch. */
 const RETRY_DELAYS_MS = [500, 2000];
 /** Danach beginnt kein neuer Versuch mehr: Ein Upload mit einer Minute Frist kostete sonst drei (PRF-3-101). */

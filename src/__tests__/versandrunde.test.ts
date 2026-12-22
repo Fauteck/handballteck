@@ -129,6 +129,16 @@ describe('Telegram antwortet nicht', () => {
     expect(an.sort()).toEqual(['1 Ankündigung', '1 Endstand', '2 Ankündigung', '2 Endstand', '3 Ankündigung', '3 Endstand']);
   });
 
+  it('schickt ein angekommenes Bild nicht noch einmal, wenn nur der Text danach scheitert', async () => {
+    abonniere('1');
+    const { Versandrunde } = await import('../lib/handballBotRunde');
+    const sendPhoto = vi.fn(async () => 1);
+    const send = async () => { const e = netzfehler(); e.nichtZugestellt = true; throw e; };
+    await zustellung.rundsendenBild(Buffer.from('x'), 'a\n' + 'b'.repeat(1200), 'x.png', { send, sendPhoto, runde: new Versandrunde() }, null, () => true, 'endstand');
+    await zustellung.nachsenden(new Versandrunde());
+    expect(sendPhoto).toHaveBeenCalledTimes(1);
+  });
+
   it('endet auch, wenn nur jeder zweite Chat hängt — aber nicht, weil es viele sind', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     abonniere(...Array.from({ length: 60 }, (_, i) => String(i + 10)));
@@ -180,7 +190,8 @@ describe('Telegram antwortet nicht', () => {
     const kurz = telegram.callTelegram('t', 'sendMessage', {}).catch((e: unknown) => e);
     await vi.advanceTimersByTimeAsync(40_000);
     await kurz;
-    expect(f).toHaveBeenCalledTimes(3);
+    // Zweimal 15 s, dann ist Schluss: Der dritte Versuch begänne nach mehr als 25 s.
+    expect(f).toHaveBeenCalledTimes(2);
   });
 });
 
