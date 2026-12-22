@@ -1313,6 +1313,18 @@ export async function renderPng(svg: string, scale = 2): Promise<Buffer> {
 }
 
 /**
+ * Dasselbe als WebP — für die Anzeige auf der Seite (PRF-3-103): ein Bruchteil der Bytes eines
+ * PNG. Geteilt und in Vorschauen gezeigt wird weiter das PNG, das nimmt jedes Ziel an.
+ */
+export async function renderWebp(svg: string, scale = 2): Promise<Buffer> {
+  return sharp(Buffer.from(svg), { density: Math.max(18, Math.round(72 * scale)) })
+    .resize({ width: Math.round(WIDTH * scale) })
+    .flatten({ background: '#ffffff' })
+    .webp({ quality: 80, smartSubsample: true })
+    .toBuffer();
+}
+
+/**
  * Dasselbe als JPEG — für den Inline-Modus des Bots, dessen Ergebnisse
  * Telegram selbst von einer URL holt und dort nur JPEG annimmt
  * (`InlineQueryResultPhoto.photo_url`). `scale` unter 1 ergibt das

@@ -169,9 +169,9 @@ describe('Handball-Microsite', () => {
     expect(html).toMatch(/>Datenschutzhinweis<\/a><\/div>\s*<\/footer>/);
     expect(html).not.toContain('nicht-kommerzielles Projekt');
     // Spielernamen stehen immer da: die Saisonkarte ja; Torjäger und Kader erst, wenn es Tore und einen Kader gibt.
-    expect(html).toContain('saison.png');
-    expect(html).not.toContain('torjaeger.png');
-    expect(html).not.toContain('kader.png');
+    expect(html).toContain('bild/saison.');
+    expect(html).not.toContain('bild/torjaeger.');
+    expect(html).not.toContain('bild/kader.');
   });
 
   it('zeigt Tendenzpfeile gegenüber dem vorigen Spieltag, sobald der Verlauf da ist', async () => {
@@ -596,7 +596,7 @@ describe('Handball-Microsite', () => {
       expect(html).toContain('<li><a href="#team">Team</a></li>');
       const team = html.slice(html.indexOf('id="team"'));
       expect(team).toContain('<h2>Team</h2>');
-      expect(team.slice(0, team.indexOf('</section>'))).toContain('./bild/kader.png');
+      expect(team.slice(0, team.indexOf('</section>'))).toContain('bild/kader.');
       // Ohne Fotos kein Bildnachweis der Vereinsseite.
       expect(team.slice(0, team.indexOf('</section>'))).not.toContain('ClubDesk');
     } finally {
@@ -622,7 +622,7 @@ describe('Handball-Microsite', () => {
       expect(html).toContain('<li><a href="#statistiken">Statistiken</a></li>');
       const statistiken = html.slice(html.indexOf('id="statistiken"'));
       expect(statistiken).toContain('<h2>Statistiken</h2>');
-      expect(statistiken.indexOf('Tore im Saisonverlauf')).toBeLessThan(statistiken.indexOf('./bild/torjaeger.png'));
+      expect(statistiken.indexOf('Tore im Saisonverlauf')).toBeLessThan(statistiken.indexOf('bild/torjaeger.'));
       expect(html).not.toContain('id="mannschaft"');
 
       // Ein Testspiel zählt nicht und darf die Kurven nicht um ein Spiel ohne Tore strecken.
@@ -811,6 +811,24 @@ describe('Handball-Microsite', () => {
     expect((await get(`/${TEAM}/bild/irgendwas.png`)).statusCode).toBe(404);
   });
 
+  it('zeigt die Bilder als WebP in festen Breiten, deutlich kleiner als das PNG, und antwortet mit 304 (PRF-3-103)', async () => {
+    const png = await get(`/${TEAM}/bild/spiel.png`);
+    const gross = await get(`/${TEAM}/bild/spiel.webp?b=1600`);
+    const klein = await get(`/${TEAM}/bild/spiel.webp?b=800`);
+    expect(gross.headers['content-type']).toBe('image/webp');
+    expect(gross.rawPayload.subarray(8, 12).toString()).toBe('WEBP');
+    expect(klein.rawPayload.length).toBeLessThan(gross.rawPayload.length);
+    expect(gross.rawPayload.length * 2).toBeLessThan(png.rawPayload.length);
+    // Jede andere Breite ist keine Adresse der Seite.
+    for (const b of ['801', '1e3', '']) expect((await get(`/${TEAM}/bild/spiel.webp?b=${b}`)).statusCode).toBe(404);
+    for (const [url, antwort] of [['spiel.png', png], ['spiel.webp?b=800', klein]] as const) {
+      const nochmal = await fastify.inject({ method: 'GET', url: `/${TEAM}/bild/${url}`, headers: { 'if-none-match': String(antwort.headers.etag) } });
+      expect(nochmal.statusCode).toBe(304);
+    }
+    // Auf der Seite steht kein PNG als sichtbares Bild mehr.
+    expect((await get(`/${TEAM}/`)).body).not.toMatch(/<img[^>]*bild\/[a-z]+\.png/);
+  });
+
   it('zeigt zu jedem gespielten Spiel eine Spielseite — mit Dateien aus der Ebene darüber, ohne eigenen Service Worker', async () => {
     const plan = (await get(`/${TEAM}/`)).body;
     expect(plan).toContain('href="./spiel/m1"');
@@ -822,7 +840,7 @@ describe('Handball-Microsite', () => {
     expect(html).toContain('<b class="tore-gross">30:22</b>');
     expect(html).toContain('href="../site.css?v=');
     expect(html).toContain('src="../app.js?v=');
-    expect(html).toContain('src="../bild/endstand.png?match=m1"');
+    expect(html).toContain('src="../bild/endstand.webp?match=m1&amp;b=800"');
     expect(html).toContain('<a class="zurueck" href="../">');
     expect(html).toContain('property="og:image" content="https://todo.test.local/96254/bild/endstand.png?match=m1"');
     expect(html).not.toContain('rel="manifest"');
@@ -831,7 +849,11 @@ describe('Handball-Microsite', () => {
     const kommend = await get(`/${TEAM}/spiel/m3`);
     expect(kommend.statusCode).toBe(200);
     expect(kommend.body).toContain('<b class="tore-gross">vs.</b>');
-    expect(kommend.body).not.toContain('bild/endstand.png');
+    expect(kommend.body).not.toContain('bild/endstand');
+    // Geteilt wird sie mit dem Spielbild, und das gibt es unter dieser Adresse auch.
+    expect(kommend.body).toContain('property="og:image" content="https://todo.test.local/96254/bild/spiel.png?match=m3"');
+    expect((await get(`/${TEAM}/bild/spiel.png?match=m3`)).statusCode).toBe(200);
+    expect((await get(`/${TEAM}/bild/spiel.png?match=m1`)).statusCode).toBe(404);
   });
 
   it('antwortet für unbekannte oder unzulässige Spiele und ohne Freigabe mit 404', async () => {
@@ -940,8 +962,8 @@ describe('Handball-Microsite', () => {
     const { SITE_APP_JS } = await import('../lib/handballSite');
     expect(() => new Function(SITE_APP_JS)).not.toThrow();
     const team = (await get(`/${TEAM}/`)).body;
-    // Nächstes Spiel: die Mannschaftsseite (deren Vorschaubild ist das Spielbild), letztes: die Spielseite mit Endstandbild.
-    expect(team).toContain('data-url="https://todo.test.local/96254/" data-titel=');
+    // Beide Spiele führen zu ihrer Spielseite: Der Link gilt vor, während und nach dem Spiel (FEA-3-103).
+    expect(team).toContain('data-url="https://todo.test.local/96254/spiel/m3" data-titel=');
     expect(team).toContain('data-bild="./bild/spiel.png"');
     expect(team).toContain('data-url="https://todo.test.local/96254/spiel/m2"');
     expect(team).toContain('data-bild="./bild/endstand.png?match=m2"');

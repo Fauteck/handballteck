@@ -390,9 +390,10 @@ function reiterHtml(m: HandballMatchView, felder: Array<{ art: string; titel: st
  * links, Gast rechts), Spieluhr, Über-/Unterzahl und drei Reiter — Ticker,
  * Aufstellung, Spielinfo. Liest nur, was der Live-Takt gespeichert hat; fehlt
  * es (der Takt ist aus oder die Quelle meldet noch nichts), bleibt es beim
- * Spielstand der Spielliste und einem Hinweis.
+ * Spielstand der Spielliste und einem Hinweis. `knoepfe`: was die Spielseite
+ * unter dem Spiel zusätzlich anbietet.
  */
-export function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now: Date): string {
+export function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now: Date, knoepfe = ''): string {
   const live = m.live;
   const start = new Date(m.starts_at);
   const mitLive = live !== null && live.home !== null && live.away !== null;
@@ -458,7 +459,7 @@ export function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now:
   ])}
   <p class="muted small abs-25">${vorMin !== null ? (vorMin < 1 ? 'Stand gerade eben' : `Stand vor ${vorMin} Min.`) : 'Der Zwischenstand kommt, sobald handball.net ihn liefert'} · die Seite aktualisiert sich selbst · Quelle: <a href="${h(m.url)}" target="_blank" rel="noopener noreferrer">handball.net</a></p>
   <div class="row mt-14">
-    ${VIBRATION_KNOPF}
+    ${VIBRATION_KNOPF}${knoepfe}
   </div>
 </section>`;
 }

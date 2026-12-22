@@ -14,7 +14,7 @@ import { clientDatei } from './clientDatei';
 import { bisLesbar, DUNKELSCHRIFT, kontrast, mischen, schriftAuf, schriftFuerVerlauf, SCHWARZ, WEISS } from './farbkontrast';
 
 /** Kurzer Inhaltshash für `?v=` und ETag. */
-export function inhaltsHash(text: string): string {
+export function inhaltsHash(text: string | Buffer): string {
   return createHash('sha1').update(text).digest('hex').slice(0, 10);
 }
 

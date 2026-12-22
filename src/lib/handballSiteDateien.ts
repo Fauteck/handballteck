@@ -12,11 +12,11 @@ import { clubName } from '../config';
 import { logoDataUri, logoVersion, matchPlayers, readPalette } from './handballTeam';
 import { type HandballTeamView } from './handballSicht';
 import { vervollstaendigePalette, renderWeekendSvg, type FullPalette } from './handballTableImage';
-import { bildMitKurzweg, zwischengespeichert, standVon, leereBildCache } from './bildCache';
+import { bildMitKurzweg, zwischengespeichert, standVon, leereBildCache, type Format } from './bildCache';
 import { bildMarke } from './handballBotImages';
 import { bildTabelle, bildKader, bildSpiel, bildVerlauf, bildTorjaeger, bildSaison, endstandBild } from './handballBot';
 import { siteCss, inhaltsHash } from './handballSiteAssets';
-import { h, ZEIT, gegnerVon, naechstesWochenende, spielWochenende, tagMonat, TAG_ISO } from './handballSiteBasis';
+import { h, ZEIT, gegnerVon, naechstesWochenende, spielWochenende, tagMonat, TAG_ISO, BILD_BREITEN, type BildBreite } from './handballSiteBasis';
 
 /** Die Bilder der Seite — mit und ohne Spielernamen. */
 export const SITE_IMAGES = ['spiel', 'endstand', 'tabelle', 'verlauf', 'torjaeger', 'kader', 'saison'] as const;
@@ -42,7 +42,11 @@ async function bildSvg(team: HandballTeamView, art: SiteImageArt, matchId: strin
       return s && s.rows.length > 0 ? bildTabelle(team, s) : null;
     }
     case 'kader': return bildKader(team);
-    case 'spiel': return team.next_match && !team.next_match.is_live ? bildSpiel(team.next_match) : null;
+    case 'spiel': {
+      // Mit `match` auch während des Spiels: Der geteilte Link der Spielseite behält sein Vorschaubild.
+      const m = matchId ? team.matches.find(x => x.match_id === matchId) : team.next_match?.is_live ? null : team.next_match;
+      return m && (m.status === 'scheduled' || m.is_live) && !m.rated ? bildSpiel(m) : null;
+    }
     case 'endstand': {
       const m = matchId
         ? team.matches.find(x => x.match_id === matchId && (x.status === 'finished' || x.rated)) ?? null
@@ -66,7 +70,22 @@ async function bildSvg(team: HandballTeamView, art: SiteImageArt, matchId: strin
  * `null` heißt: dafür gibt es nichts zu zeichnen.
  */
 export async function siteImagePng(team: HandballTeamView, art: SiteImageArt, matchId: string | null): Promise<Buffer | null> {
-  return bildMitKurzweg(`seite:${team.team_id}:${art}:${matchId ?? ''}:${standVon(team)}`, () => bildSvg(team, art, matchId));
+  return siteImage(team, art, matchId, 'png', 1600);
+}
+
+/** Dasselbe Bild als WebP in einer der angebotenen Breiten — was die Seite selbst anzeigt (PRF-3-103). */
+export async function siteImageWebp(team: HandballTeamView, art: SiteImageArt, matchId: string | null, breite: BildBreite): Promise<Buffer | null> {
+  return siteImage(team, art, matchId, 'webp', breite);
+}
+
+/** Die Breite aus `?b=`; ohne Angabe die größte, bei jeder anderen Zahl null — sonst ließe sich je Breite ein Rendering auslösen. */
+export function bildBreite(b: unknown): BildBreite | null {
+  if (b === undefined) return 1600;
+  return BILD_BREITEN.find(x => String(x) === b) ?? null;
+}
+
+function siteImage(team: HandballTeamView, art: SiteImageArt, matchId: string | null, format: Format, breite: BildBreite): Promise<Buffer | null> {
+  return bildMitKurzweg(`seite:${team.team_id}:${art}:${matchId ?? ''}:${standVon(team)}`, () => bildSvg(team, art, matchId), format, breite / 800);
 }
 
 /**

@@ -293,6 +293,19 @@ export function teilenHtml(o: { url: string; titel: string; text: string; bild?:
   return `<button type="button" class="btn teilen" data-teilen data-url="${h(o.url)}" data-titel="${h(o.titel)}" data-text="${h(o.text)}"${o.bild ? ` data-bild="${h(o.bild)}"` : ''} hidden>${ICON.share} Teilen</button>`;
 }
 
+/** Die Breiten, in denen die Seite ihre Bilder anbietet. */
+export const BILD_BREITEN = [800, 1200, 1600] as const;
+export type BildBreite = typeof BILD_BREITEN[number];
+
+/**
+ * Ein berechnetes Bild zum Ansehen (PRF-3-103): WebP, und der Browser nimmt die Breite, die er
+ * braucht. `pfad` ist die Adresse ohne Endung (`./bild/spiel`), `match` das Spiel dazu.
+ */
+export function bildHtml(o: { pfad: string; match?: string; alt: string; hoehe?: number; klasse?: string; sofort?: boolean }): string {
+  const adresse = (b: BildBreite) => `${o.pfad}.webp?${o.match ? `match=${encodeURIComponent(o.match)}&` : ''}b=${b}`;
+  return `<img class="bild${o.klasse ? ` ${o.klasse}` : ''}" src="${h(adresse(800))}" srcset="${h(BILD_BREITEN.map(b => `${adresse(b)} ${b}w`).join(', '))}" sizes="(min-width:960px) 690px, calc(100vw - 64px)" width="800"${o.hoehe ? ` height="${o.hoehe}"` : ''} alt="${h(o.alt)}" loading="${o.sofort ? 'eager' : 'lazy'}">`;
+}
+
 /** Der Kalendertag in deutscher Ortszeit als Zahl — für „heute", „morgen", „in 6 Tagen". */
 export const TAG_ISO = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Europe/Berlin' });
 

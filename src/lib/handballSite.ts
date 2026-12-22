@@ -46,7 +46,7 @@ import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
 import type { HandballStandingRow } from './handballNetClient';
 import { inhaltsHash, SITE_SW_JS, SITE_APP_JS, SITE_THEME_JS } from './handballSiteAssets';
 import { hatGruppenbild, portraits } from './clubdesk';
-import { SITE_TITEL, logoPfad, h, DATUM_LANG, DATUM_KURZ, ZEIT, STAND, datumKurz, saisonLabel, gegnerVon, punkteText, standHeimGast, statusWort, routenLinks, eigeneZeile, gespielt, sprungleisteHtml, klappe, liveAttribute, ICON, ico, teilenHtml, TAG_ISO, tageBis, inTagen } from './handballSiteBasis';
+import { SITE_TITEL, bildHtml, logoPfad, h, DATUM_LANG, DATUM_KURZ, ZEIT, STAND, datumKurz, saisonLabel, gegnerVon, punkteText, standHeimGast, statusWort, routenLinks, eigeneZeile, gespielt, sprungleisteHtml, klappe, liveAttribute, ICON, ico, teilenHtml, TAG_ISO, tageBis, inTagen } from './handballSiteBasis';
 import { siteCssText } from './handballSiteDateien';
 import { spielDetailsHtml, liveSpielHtml, vorabKaderHtml, fazitHtml } from './handballSiteLive';
 // Aus dieser Datei gelöst (2026-11-30); weiter von hier exportiert, damit Aufrufer bleiben, wie sie sind.
@@ -242,7 +242,7 @@ function naechstesSpielHtml(team: HandballTeamView, now: Date, baseUrl: string):
   const heute = tageBis(start, now) <= 0;
   return `<section class="card dark next s-next" id="naechstes">
   <h2>Nächstes Spiel <span class="badge" data-countdown="${h(m.starts_at)}">${h(inTagen(start, now))}</span></h2>
-  <img class="bild" src="./bild/spiel.png" width="800" height="450" alt="${h(`${m.home_name} gegen ${m.away_name}`)}" loading="eager">
+  ${bildHtml({ pfad: './bild/spiel', alt: `${m.home_name} gegen ${m.away_name}`, hoehe: 450, sofort: true })}
   <div class="info">
     <b>${m.is_home ? `gegen ${h(gegnerVon(m))}` : `bei ${h(gegnerVon(m))}`}</b>
     <span>${heute ? 'Heute' : h(DATUM_LANG.format(start))}, ${h(ZEIT.format(start))} Uhr · ${m.is_home ? 'Heimspiel' : 'Auswärts'}</span>
@@ -253,7 +253,7 @@ function naechstesSpielHtml(team: HandballTeamView, now: Date, baseUrl: string):
   ${m.vorab_aufstellung && m.vorab_aufstellung.length > 0 ? vorabKaderHtml(m.vorab_aufstellung, playerNames(team.team_id)) : ''}
   ${gegnerSteckbriefHtml(team, m, now)}
   <div class="row mt-14">
-    ${teilenHtml({ url: baseUrl, titel: `${m.home_name} gegen ${m.away_name}`, text: `${m.home_name} gegen ${m.away_name} · ${DATUM_LANG.format(start)}, ${ZEIT.format(start)} Uhr${halle ? ` · ${halle}` : ''}`, bild: './bild/spiel.png' }).replace('class="btn teilen"', 'class="btn ghost teilen"')}
+    ${teilenHtml({ url: `${baseUrl}spiel/${encodeURIComponent(m.match_id)}`, titel: `${m.home_name} gegen ${m.away_name}`, text: `${m.home_name} gegen ${m.away_name} · ${DATUM_LANG.format(start)}, ${ZEIT.format(start)} Uhr${halle ? ` · ${halle}` : ''}`, bild: './bild/spiel.png' }).replace('class="btn teilen"', 'class="btn ghost teilen"')}
     ${routen.map(r => `<a class="btn ghost" href="${h(r.href)}" target="_blank" rel="noopener noreferrer">${ico('route')} ${h(r.label)}</a>`).join('')}
     <a class="btn ghost" href="${h(m.url)}" target="_blank" rel="noopener noreferrer">Spielseite auf handball.net</a>
   </div>
@@ -268,7 +268,7 @@ function letztesSpielHtml(team: HandballTeamView, baseUrl: string): string {
   const hz = m.halftime_home !== null && m.halftime_away !== null ? `Halbzeit ${m.halftime_home}:${m.halftime_away}` : '';
   return `<section class="card result s-last" id="letztes">
   <h2>Letztes Spiel</h2>
-  <img class="bild" src="./bild/endstand.png?match=${encodeURIComponent(m.match_id)}" width="800" height="450" alt="${h(`Endstand ${m.home_name} ${m.score_home}:${m.score_away} ${m.away_name}`)}" loading="lazy">
+  ${bildHtml({ pfad: './bild/endstand', match: m.match_id, alt: `Endstand ${m.home_name} ${m.score_home}:${m.score_away} ${m.away_name}`, hoehe: 450 })}
   <div class="row mt-3 zwischen">
     <div>
       <div class="stand">${standHeimGast(m)} <span class="muted stand-zusatz">${ausgang}${m.rated ? ' (gewertet)' : ''}</span></div>
@@ -455,10 +455,10 @@ function saisonTeilHtml(team: HandballTeamView): string {
   if (zeilen.length === 0 && !hatVerlauf && !karte) return '';
   return `<details class="more season" id="saison"><summary>Saisonverlauf</summary>
   <div class="body">
-  ${hatVerlauf ? `<img class="bild" src="./bild/verlauf.png" alt="Tabellenplatz je Spieltag" loading="lazy" width="800">` : ''}
+  ${hatVerlauf ? bildHtml({ pfad: './bild/verlauf', alt: 'Tabellenplatz je Spieltag' }) : ''}
   ${zeilen.length > 0 ? `<ul class="lines">${zeilen.map(z => `<li>${h(z)}</li>`).join('')}</ul>` : ''}
   </div>
-  ${karte ? `<img class="bild mt-14" src="./bild/saison.png" alt="Saisonkarte" loading="lazy" width="800" height="450">` : ''}
+  ${karte ? bildHtml({ pfad: './bild/saison', alt: 'Saisonkarte', hoehe: 450, klasse: 'mt-14' }) : ''}
 </details>`;
 }
 
@@ -472,10 +472,10 @@ function saisonHtml(team: HandballTeamView): string {
   <h2>Saison</h2>
   ${k.zeile}
   <div class="body">
-  ${hatVerlauf ? `<img class="bild" src="./bild/verlauf.png" alt="Tabellenplatz je Spieltag" loading="lazy" width="800">` : ''}
+  ${hatVerlauf ? bildHtml({ pfad: './bild/verlauf', alt: 'Tabellenplatz je Spieltag' }) : ''}
   ${zeilen.length > 0 ? `<ul class="lines">${zeilen.map(z => `<li>${h(z)}</li>`).join('')}</ul>` : ''}
   </div>
-  ${bildSaison(team) ? `<img class="bild mt-14" src="./bild/saison.png" alt="Saisonkarte" loading="lazy" width="800" height="450">` : ''}
+  ${bildSaison(team) ? bildHtml({ pfad: './bild/saison', alt: 'Saisonkarte', hoehe: 450, klasse: 'mt-14' }) : ''}
 </section>`;
 }
 
@@ -546,7 +546,7 @@ function teamHtml(team: HandballTeamView, anhang: string, vorschau: boolean): st
   <h2>Team${vorschau && fotos ? ' <span class="badge">Vorschau</span>' : ''}</h2>
   ${k.zeile}
   ${gruppe ? `<img class="bild" src="./foto/gruppe.jpg${h(anhang)}" alt="${h(`Gruppenbild ${vereinsName(team.name)} ${team.label}`)}" loading="lazy" width="1600">` : ''}
-  ${kader ? `<img class="bild${gruppe ? ' mt-14' : ''}" src="./bild/kader.png" alt="Kader" loading="lazy" width="800" height="450">` : ''}
+  ${kader ? bildHtml({ pfad: './bild/kader', alt: 'Kader', hoehe: 450, klasse: gruppe ? 'mt-14' : '' }) : ''}
   ${[...abschnitte].map(([titel, leute]) => `<h3 class="unter">${h(titel)}</h3>
   <ul class="portraets">${leute.map(p => `<li><img src="./foto/${h(p.contactId)}.jpg${h(anhang)}" alt="" loading="lazy" width="400" height="500"><b>${h(p.name)}</b>${p.position ? `<span>${h(p.position)}</span>` : ''}</li>`).join('')}</ul>`).join('')}
   ${fotos ? '<p class="muted small abs-25">Fotos: Vereinsseite der Wölfe Voreifel (ClubDesk).</p>' : ''}
@@ -564,7 +564,7 @@ function statistikenHtml(team: HandballTeamView): string {
   <h2>Statistiken</h2>
   ${k.zeile}
   ${verlauf ? `<h3 class="unter">Tore im Saisonverlauf</h3>${verlauf}` : ''}
-  <img class="bild" src="./bild/torjaeger.png" alt="Torschützen der Saison" loading="lazy" width="800">
+  ${bildHtml({ pfad: './bild/torjaeger', alt: 'Torschützen der Saison' })}
 </section>`;
 }
 
