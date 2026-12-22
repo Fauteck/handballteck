@@ -1357,8 +1357,10 @@ describe('Handball-Microsite', () => {
     };
     const vorher = await nummern();
     expect(vorher.size).toBeGreaterThan(1);
-    // Die alte Zählung lief in Minuten bis 99999 und wäre am 15.01.2027 wieder bei 0 gestartet.
-    for (const n of vorher.values()) expect(n).toBeGreaterThanOrEqual(100_000);
+    // Die alte Zählung lief in Minuten bis 99999, dann ab 100000 je Spiel. Wer damit importiert hat,
+    // bekommt mit der neuen Dauer (UXA-4-220) eine höhere Nummer, danach steht sie still.
+    for (const n of vorher.values()) expect(n).toBeGreaterThanOrEqual(200_000);
+    expect(await nummern()).toEqual(vorher);
     db.update(schema.handball_team_match).set({ ics_sequence: 1 }).where(eq(schema.handball_team_match.id, `${TEAM}:m3`)).run();
     vi.useFakeTimers({ toFake: ['Date'] });
     try {

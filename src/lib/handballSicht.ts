@@ -341,6 +341,24 @@ export function gruppeVon(name: string, rows: Array<{ competition_name: string; 
   return null;
 }
 
+/** Die Altersklasse im Text: „A-Jugend“, „mA-Jugend“, „mJA“, „wA“, „männliche Jugend A“; null, wenn keine dasteht. */
+function altersklasseAus(text: string): string | null {
+  const t = /\b[mwg]?J?-?([A-F])[- ]?Jugend\b/i.exec(text) ?? /\bJugend\s+([A-F])\b/i.exec(text) ?? /\b[mwg]J?-?([A-F])\b/.exec(text);
+  return t ? t[1]!.toUpperCase() : null;
+}
+
+/**
+ * Wie lange ein Spiel im Kalender dauert, in Minuten: Erwachsene und A-Jugend spielen 2 × 30, mit
+ * Pause und Auszeiten rund 90; alle Jüngeren kürzer, 75 (UXA-4-220). Der Bereich kennt nur
+ * „Jugend männlich/weiblich“, die A-Jugend steht im Label, in der Altersklasse oder im Wettbewerb.
+ */
+export function spieldauerMin(team: Pick<HandballTeamView, 'group' | 'label' | 'championship_name' | 'matches'>): 75 | 90 {
+  if (team.group === 'herren' || team.group === 'frauen') return 90;
+  if (team.group === 'kinder') return 75;
+  const klasse = [team.label, team.championship_name, hauptWettbewerb(team.matches)].map(t => altersklasseAus(t ?? '')).find(k => k !== null);
+  return klasse === 'A' ? 90 : 75;
+}
+
 /**
  * Die Spiele einer Mannschaft in ihrer laufenden Saison, gleich so aus der Datenbank (PRF-4-102).
  * Frühere Saisons bleiben gespeichert; mitgelesen machten sie den Aufbau jedes Jahr langsamer.

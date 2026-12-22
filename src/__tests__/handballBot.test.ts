@@ -1001,6 +1001,33 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
     expect(ics).toContain('LOCATION:Sporthalle Heimerzheim\\, Schulstrasse 1\\, 53913 Swisttal');
   });
 
+  it('setzt die Dauer im Kalender nach Bereich: 90 Minuten für Erwachsene und A-Jugend, sonst 75 (UXA-4-220)', async () => {
+    const { handballOverview, spieldauerMin } = await import('../lib/handballSicht');
+    legeSpiel();
+    const team = handballOverview().teams[0]!;
+    const dauer = (over: Partial<typeof team>) => {
+      const ics = bot.icsKalender({ ...team, ...over });
+      const zeit = (feld: string) => Date.parse(new RegExp(`${feld}:(\\d{4})(\\d\\d)(\\d\\d)T(\\d\\d)(\\d\\d)(\\d\\d)Z`).exec(ics)!.slice(1).join('-').replace(/^(\d+-\d+-\d+)-(\d+)-(\d+)-(\d+)$/, '$1T$2:$3:$4Z'));
+      return (zeit('DTEND') - zeit('DTSTART')) / 60_000;
+    };
+    // Die B-Jugend, wie sie aus der Datenbank kommt.
+    expect(dauer({})).toBe(75);
+    expect(dauer({ group: 'herren', label: '1. Herren' })).toBe(90);
+    expect(dauer({ group: 'frauen', label: '2. Damen' })).toBe(90);
+    expect(dauer({ group: 'kinder', label: 'Minis' })).toBe(75);
+    const ohne = { championship_name: null, matches: [] };
+    for (const label of ['A-Jugend', 'mA-Jugend', 'wA-Jugend', 'weibliche A-Jugend', 'mJA', 'wA', 'männliche Jugend A']) {
+      expect(spieldauerMin({ ...ohne, group: 'jungen', label }), label).toBe(90);
+    }
+    for (const label of ['B-Jugend', 'wC-Jugend', 'mJD', 'HSG Wölfe Voreifel']) {
+      expect(spieldauerMin({ ...ohne, group: 'maedchen', label }), label).toBe(75);
+    }
+    // Sagt das Label nichts, entscheidet die Altersklasse, dann der Wettbewerb; das Label geht vor.
+    expect(spieldauerMin({ ...ohne, group: 'jungen', label: 'Wölfe II', championship_name: 'A-Jugend' })).toBe(90);
+    expect(spieldauerMin({ ...ohne, group: null, label: 'Wölfe II', matches: [{ ...team.matches[0]!, competition_name: 'Regionalliga männliche Jugend A' }] })).toBe(90);
+    expect(spieldauerMin({ ...ohne, group: 'jungen', label: 'B-Jugend', championship_name: 'A-Jugend' })).toBe(75);
+  });
+
   it('/live liest die Torfolge, wenn ein Spiel läuft, und nennt sonst die nächsten', async () => {
     abonniere();
     const { deps, gesendet } = sammler();

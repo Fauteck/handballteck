@@ -10,7 +10,7 @@ import { siteEnabled, siteUrl, publicUrl } from '../config';
 import { type HandballLineup, type HandballLineupSide, type HandballMatch, type HandballMatchEvents } from './handballNetClient';
 import { rosterFor, playerNames, matchTopScorers, playerMatchLog, tendenzReferenz, type HandballPlayerStats, type HandballRosterName, type HandballPlayerGame } from './handballStatistik';
 import { type HandballChangeView } from './handballTeam';
-import { type HandballMatchView, type HandballTeamView, type HandballStandingsView } from './handballSicht';
+import { spieldauerMin, type HandballMatchView, type HandballTeamView, type HandballStandingsView } from './handballSicht';
 import { ohneTestspiele } from './handballSaison';
 import type { HandballVenue } from './handballBotSenden';
 
@@ -512,8 +512,12 @@ export function textLive(team: HandballTeamView, m: HandballMatchView, events: H
   return `⏱ <b>${escapeHtml(paarungMitStand(team.name, m, events.latest.home, events.latest.away))}</b>${wo ? ` — ${escapeHtml(wo)}` : ''}${events.halftime ? `\nHalbzeit ${standHeimGast(events.halftime.home, events.halftime.away)}` : ''}`;
 }
 
-/** Bis Dezember 2026 stand hier eine Minutenzahl unter 100000. Kalender, die sie kennen, nehmen nur höhere Nummern an. */
-const SEQUENCE_AB = 100_000;
+/**
+ * Der Sockel der SEQUENCE. Kalender nehmen nur höhere Nummern an: Bis Dezember 2026 stand hier eine
+ * Minutenzahl unter 100000, dann 100000. Mit der Dauer je Bereich (UXA-4-220) hebt der neue Sockel
+ * jeden schon importierten Termin genau einmal an. Ändert sich wieder die Bauart aller Termine, den Sockel erhöhen, nie senken.
+ */
+const SEQUENCE_AB = 200_000;
 
 /**
  * Der Spielplan als Kalenderdatei (RFC 5545), zum Import ins Telefon. Eine
@@ -528,10 +532,11 @@ export function icsKalender(team: HandballTeamView): string {
   // Steuerzeichen verbietet RFC 5545 im Text (SEC-4-105).
   const esc = (t: string) => t.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n?|\n/g, '\\n').replace(/\p{Cc}/gu, '');
   const zeilen = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Handballteck//Bot//DE', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${esc(team.name)}`];
+  const dauerMs = spieldauerMin(team) * 60 * 1000;
   for (const m of team.matches) {
     if (m.status === 'cancelled') continue;
     const start = new Date(m.starts_at);
-    const ende = new Date(start.getTime() + 75 * 60 * 1000);
+    const ende = new Date(start.getTime() + dauerMs);
     const titel = `${m.home_name} – ${m.away_name}${m.status === 'postponed' ? ' (verschoben)' : ''}`;
     const ort = [m.venue_name, m.venue_address].filter(Boolean).join(', ');
     zeilen.push(
