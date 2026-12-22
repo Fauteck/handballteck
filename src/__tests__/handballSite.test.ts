@@ -931,10 +931,23 @@ describe('Handball-Microsite', () => {
     expect((await get(`/${TEAM}/`)).body).not.toMatch(/<img[^>]*bild\/[a-z]+\.png/);
   });
 
-  it('zeigt zu jedem gespielten Spiel eine Spielseite — mit Dateien aus der Ebene darüber, ohne eigenen Service Worker', async () => {
+  it('führt aus jeder Zeile des Spielplans auf die eigene Spielseite, auch vor dem Spiel (UXA-2-207)', async () => {
+    const html = (await get(`/${TEAM}/`)).body;
+    const plan = html.slice(html.indexOf('id="spielplan"'), html.indexOf('</section>', html.indexOf('id="spielplan"')));
+    const zeilen = plan.slice(0, plan.indexOf('data-kalender')).match(/<li[ >][\s\S]*?<\/li>/g)!.filter(z => z.includes('data-ha='));
+    expect(zeilen).toHaveLength(3);
+    for (const z of zeilen) expect(z).toMatch(/<a class="titel" href="\.\/spiel\/m[123]">HV Erftstadt<\/a>/);
+    // Im Abschnitt führt nichts mehr aus der Seite hinaus, auch nicht im Kalender.
+    expect(plan).not.toMatch(/target="_blank"|href="https?:/);
+    expect(plan).toMatch(/<a class="tag(?: heute)? mit" href="\.\/spiel\/m3"[^>]*aria-label="[^"]*Heimspiel gegen HV Erftstadt, \d\d:\d\d Uhr">/);
+    // Wer weiter zur Quelle will, findet sie auf der Spielseite, mit Namen.
+    expect((await get(`/${TEAM}/spiel/m3`)).body).toMatch(/target="_blank" rel="noopener noreferrer">Auf handball\.net<\/a>/);
+  });
+
+  it('zeigt zu jedem Spiel eine Spielseite — mit Dateien aus der Ebene darüber, ohne eigenen Service Worker', async () => {
     const plan = (await get(`/${TEAM}/`)).body;
     expect(plan).toContain('href="./spiel/m1"');
-    expect(plan).not.toContain('href="./spiel/m3"');
+    expect(plan).toContain('href="./spiel/m3"');
     const res = await get(`/${TEAM}/spiel/m1`);
     expect(res.statusCode).toBe(200);
     expect(res.headers['x-robots-tag']).toBe('noindex, nofollow');

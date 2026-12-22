@@ -341,6 +341,7 @@ function tabelleHtml(team: HandballTeamView, now: Date, saison = ''): string {
 </section>`;
 }
 
+/** Der Spielplan. Jede Zeile führt auf die eigene Spielseite, auch vor dem Spiel (UXA-2-207); der Weg zu handball.net steht dort. */
 function spielplanHtml(team: HandballTeamView, now: Date): string {
   if (team.matches.length === 0) return '';
   const naechstesId = team.next_match?.match_id ?? null;
@@ -364,7 +365,7 @@ function spielplanHtml(team: HandballTeamView, now: Date): string {
     const gespieltEintrag = mitStand && !m.is_live;
     return `<li${m.match_id === naechstesId ? ' class="next"' : ''}${kurz.has(m.match_id) ? ' data-kurz' : ''} data-ha="${m.is_home ? 'heim' : 'aus'}" data-st="${gespieltEintrag ? 'gespielt' : 'kommend'}">
       <span class="d">${h(datumKurz(start, now))}<small>${m.round ? `${m.round}. Spieltag` : h(ZEIT.format(start))}</small></span>
-      <span class="g"><a class="titel" href="${h(m.url)}" target="_blank" rel="noopener noreferrer">${h(gegnerVon(m))}</a><div class="ha">${m.is_home ? 'Heim' : 'Auswärts'}${m.venue_name ? ` · ${h(m.venue_name)}` : ''}${status && mitStand ? ` · ${h(status)}` : ''}${gespieltEintrag ? ` · <a class="spielseite" href="${h(`./spiel/${encodeURIComponent(m.match_id)}`)}">Spielseite →</a>` : ''}</div></span>
+      <span class="g"><a class="titel" href="${h(`./spiel/${encodeURIComponent(m.match_id)}`)}">${h(gegnerVon(m))}</a><div class="ha">${m.is_home ? 'Heim' : 'Auswärts'}${m.venue_name ? ` · ${h(m.venue_name)}` : ''}${status && mitStand ? ` · ${h(status)}` : ''}</div></span>
       ${ergebnis}
       ${mitStand && !m.is_live ? spielDetailsHtml(m) : ''}
     </li>`;
@@ -416,17 +417,15 @@ function kalenderHtml(team: HandballTeamView, now: Date): string {
       const mitStand = (m: HandballMatchView) => m.score_home !== null && m.score_away !== null && (m.status === 'finished' || m.rated);
       const spielLink = (m: HandballMatchView) => `./spiel/${encodeURIComponent(m.match_id)}`;
       const label = (m: HandballMatchView) => `${DATUM_KURZ.format(new Date(m.starts_at))}, ${m.is_home ? 'Heimspiel gegen' : 'Auswärtsspiel bei'} ${gegnerVon(m)}${mitStand(m) ? `, ${standHeimGast(m)}` : `, ${ZEIT.format(new Date(m.starts_at))} Uhr`}`;
-      // Ein Tag mit genau einem gespielten Spiel ist als ganze Zelle der Link: Der Chip allein wäre
-      // auf dem Telefon kaum 17 px hoch. Mehrere Spiele an einem Tag behalten je einen Chip-Link.
-      const zelleIstLink = spiele.length === 1 && mitStand(spiele[0]!);
+      // Ein Tag mit genau einem Spiel ist als ganze Zelle der Link: Der Chip allein wäre
+      // auf dem Telefon kaum 17 px hoch. Mehrere Spiele an einem Tag haben je einen Chip-Link (44 px, `a.chip`).
+      const zelleIstLink = spiele.length === 1;
       const chips = spiele.map(m => {
         // H/A fällt auf dem Telefon weg (die Zelle ist zu schmal); Auswärts zeigt dort der gestrichelte Rand.
         const inhalt = `<span class="hide-sm">${m.is_home ? 'H' : 'A'} </span>${h(mitStand(m) ? `${standHeimGast(m)}` : ZEIT.format(new Date(m.starts_at)))}`;
         const klasse = `chip ${m.is_home ? 'heim' : 'aus'} ${mitStand(m) ? (m.won === true ? 'w' : m.won === false ? 'l' : '') : ''}`.trim();
         if (zelleIstLink) return `<span class="${klasse}">${inhalt}</span>`;
-        return mitStand(m)
-          ? `<a class="${klasse}" href="${h(spielLink(m))}" title="${h(label(m))}" aria-label="${h(label(m))}">${inhalt}</a>`
-          : `<span class="${klasse}" title="${h(label(m))}" aria-label="${h(label(m))}" role="img">${inhalt}</span>`;
+        return `<a class="${klasse}" href="${h(spielLink(m))}" title="${h(label(m))}" aria-label="${h(label(m))}">${inhalt}</a>`;
       }).join('');
       const klasseTag = `tag${iso === heute ? ' heute' : ''}${spiele.length > 0 ? ' mit' : ''}`;
       zellen.push(zelleIstLink
