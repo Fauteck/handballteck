@@ -6,7 +6,7 @@
 
 import { vervollstaendigePalette } from './handballTableImage';
 import { readPalette, vereinsName, matchPlayers, changesFor, playerNames } from './handballTeam';
-import { h, ico, siteCssText, betreiberZeile, type SiteTeamLink, type SiteRenderOptions, routenLinks, statusWort, DATUM_LANG, ZEIT, spielverlaufSvg, spielGeschichteHtml, heroHtml, teilenHtml, torfolgeText, STAND, TAG_ISO, standHeimGast, gegnerVon, VIBRATION_KNOPF, DATUM_KURZ, SITE_TITEL, punkteText, verpassenHtml, gruppenKaesten, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, liveAttribute, sprungleisteHtml, logoPfad, inTagen, tickerEreignisse, ereignisKlartext } from './handballSite';
+import { h, ico, siteCssText, rechtlichesHtml, type SiteTeamLink, type SiteRenderOptions, routenLinks, statusWort, DATUM_LANG, ZEIT, spielverlaufSvg, spielGeschichteHtml, heroHtml, teilenHtml, torfolgeText, STAND, TAG_ISO, standHeimGast, gegnerVon, VIBRATION_KNOPF, DATUM_KURZ, SITE_TITEL, punkteText, verpassenHtml, gruppenKaesten, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, liveAttribute, sprungleisteHtml, logoPfad, inTagen, tickerEreignisse, ereignisKlartext } from './handballSite';
 import { inhaltsHash, SITE_THEME_JS, SITE_APP_JS } from './handballSiteAssets';
 import { type HandballTeamView, HANDBALL_GROUPS } from './handballSicht';
 import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
@@ -56,7 +56,7 @@ ${o.inhalt}
 </main>
 <footer class="wrap">
   ${o.fuss}
-  ${betreiberZeile()}
+  ${rechtlichesHtml()}
 </footer>
 ${o.dialog ?? ''}
 <script src="${o.dateien}app.js?v=${inhaltsHash(SITE_APP_JS)}" defer></script>

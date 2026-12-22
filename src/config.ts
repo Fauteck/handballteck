@@ -355,10 +355,6 @@ export function sitePhotos(): Map<string, TeamPhotoRelease> {
   return out;
 }
 
-export function siteOperator(): string | null {
-  return env('SITE_OPERATOR') ?? null;
-}
-
 /** Eine https-Adresse aus der Konfiguration, sonst der Standard. */
 function httpsAdresse(name: string, standard: string): string {
   const v = env(name);
@@ -372,10 +368,6 @@ export function siteImprintUrl(): string {
 
 export function sitePrivacyUrl(): string {
   return httpsAdresse('SITE_PRIVACY_URL', 'https://woelfevoreifel.clubdesk.com/datenschutz');
-}
-
-export function siteFeedbackMail(): string | null {
-  return env('SITE_FEEDBACK_MAIL') ?? null;
 }
 
 // --- Einstellungsseite ----------------------------------------------------------

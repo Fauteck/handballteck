@@ -26,7 +26,6 @@ vi.mock('../lib/safeFetch', async importOriginal => ({
   ...(await importOriginal<typeof import('../lib/safeFetch')>()),
   safeFetchImage: async (url: string) => { logoAbrufe.push(url); throw new Error('HTTP 404 beim Laden des Bildes'); },
 }));
-delete process.env.SITE_OPERATOR; delete process.env.SITE_FEEDBACK_MAIL;
 
 const TEAM = '96254';
 

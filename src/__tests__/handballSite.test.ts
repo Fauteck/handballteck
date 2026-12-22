@@ -23,7 +23,6 @@ delete process.env.TELEGRAM_ADMIN_CHAT_IDS;
 delete process.env.TEAM_IDS;
 delete process.env.PRIMARY_COLOR; delete process.env.SECONDARY_COLOR; delete process.env.ACCENT_COLOR;
 delete process.env.SITE_URL; delete process.env.SITE_ENABLED;
-delete process.env.SITE_OPERATOR; delete process.env.SITE_FEEDBACK_MAIL;
 
 const sendPush = vi.fn();
 vi.mock('../lib/webPush', () => ({
@@ -61,8 +60,6 @@ describe('Handball-Microsite', () => {
     const { siteRoutes } = await import('../routes/site');
     sitePush = await import('../lib/handballSitePush');
     runMigrations();
-    process.env.SITE_OPERATOR = 'Niklas Fauteck';
-    process.env.SITE_FEEDBACK_MAIL = 'info@fauteck.eu';
 
     const now = new Date().toISOString();
     const spiel = (id: string, startsAt: string, status: string, home: number | null, away: number | null, heim = true) => ({
@@ -168,9 +165,9 @@ describe('Handball-Microsite', () => {
     expect(html.indexOf('class="verpassen"')).toBeLessThan(html.indexOf('<main'));
     expect(html).not.toContain('data-share');
     expect(html).not.toContain('t.me/');
-    // Footer: wer die Seite baut und wohin Rückmeldungen gehen.
-    expect(html).toContain('nicht-kommerzielles Projekt von Niklas Fauteck für HSG Wölfe Voreifel. Keine Verbindung zu handball.net.');
-    expect(html).toContain('<a href="mailto:info@fauteck.eu">info@fauteck.eu</a>');
+    // Footer: Quelle und Stand, danach nur Impressum und Datenschutzhinweis.
+    expect(html).toMatch(/>Datenschutzhinweis<\/a><\/div>\s*<\/footer>/);
+    expect(html).not.toContain('nicht-kommerzielles Projekt');
     // Spielernamen stehen immer da: die Saisonkarte ja; Torjäger und Kader erst, wenn es Tore und einen Kader gibt.
     expect(html).toContain('saison.png');
     expect(html).not.toContain('torjaeger.png');

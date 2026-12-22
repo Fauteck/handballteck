@@ -37,7 +37,7 @@
  * am Stand der Übersicht (`updated_at`) und an einer kurzen Frist.
  */
 
-import { sitePhotos, siteOperator, siteFeedbackMail, siteImprintUrl, sitePrivacyUrl, clubName } from '../config';
+import { sitePhotos, siteImprintUrl, sitePrivacyUrl, clubName } from '../config';
 import { vereinsName, playerNames, playerStats, playerMatchLog, readPalette, tendenzReferenz, opponentFormFor } from './handballTeam';
 import { seitenUebersicht, aktuellesSpiel, ohneTestspiele, HANDBALL_GROUPS, NACHLAUF_FEST_MS, type HandballGroup, type HandballTeamView, type HandballMatchView } from './handballSicht';
 import { vervollstaendigePalette } from './handballTableImage';
@@ -89,21 +89,10 @@ export interface SiteRenderOptions {
   vorschau?: string | null;
 }
 
-/**
- * Wer die Seite baut und wohin Rückmeldungen gehen, dazu Impressum und
- * Datenschutzhinweis des Vereins — der Schluss des Footers jeder Seite. Eine
- * Eigenschaft der Instanz, nicht der Mannschaft; ohne `SITE_OPERATOR` und
- * `SITE_FEEDBACK_MAIL` fehlt der Satz, die beiden Verweise stehen immer da
- * (auch eingebettet, wo der Satz ausgeblendet ist).
- */
-export function betreiberZeile(): string {
-  const wer = siteOperator();
-  const mail = siteFeedbackMail();
-  const teile = [`Ein nicht-kommerzielles Projekt${wer ? ` von ${h(wer)}` : ''} für ${h(clubName())}. Keine Verbindung zu handball.net.`];
-  if (mail) teile.push(`Fehler gesehen, Wunsch offen? Feedback an <a href="mailto:${h(mail)}">${h(mail)}</a>.`);
+/** Impressum und Datenschutzhinweis des Vereins — der Schluss des Footers jeder Seite, auch eingebettet. */
+export function rechtlichesHtml(): string {
   const verweis = (url: string, text: string) => `<a href="${h(url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
-  return `${wer || mail ? `<div class="betreiber">${teile.join(' ')}</div>` : ''}
-  <div class="rechtliches">${verweis(siteImprintUrl(), 'Impressum')} · ${verweis(sitePrivacyUrl(), 'Datenschutzhinweis')} (Website des Vereins)</div>`;
+  return `<div class="rechtliches">${verweis(siteImprintUrl(), 'Impressum')} · ${verweis(sitePrivacyUrl(), 'Datenschutzhinweis')}</div>`;
 }
 
 function formStrip(team: HandballTeamView): string {
@@ -751,7 +740,7 @@ ${abschnitte.spielplan}
 <footer class="wrap">
   <div>Daten von <a href="https://www.handball.net/team/${encodeURIComponent(team.team_id)}" target="_blank" rel="noopener noreferrer">handball.net</a>${wettbewerb ? ` · ${h(wettbewerb)}` : ''}${opts.stand ? ` · Stand ${h(STAND.format(new Date(opts.stand)))} Uhr` : ''}.
   Spielzeiten in deutscher Ortszeit.</div>
-  ${betreiberZeile()}
+  ${rechtlichesHtml()}
 </footer>
 ${verpassen.dialog}
 <script src="./app.js?v=${inhaltsHash(SITE_APP_JS)}" defer></script>

@@ -144,7 +144,7 @@ const BAUSTEINE = `
     </section>
   </div>
 </main>
-<footer class="wrap"><div>footer.wrap · Daten von handball.net</div><div class="betreiber">.betreiber</div></footer>
+<footer class="wrap"><div>footer.wrap · Daten von handball.net</div><div class="rechtliches">.rechtliches</div></footer>
 `;
 
 const VORSCHAU_JS = `
