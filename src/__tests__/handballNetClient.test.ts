@@ -300,7 +300,7 @@ describe('Tabelle', () => {
 describe('Gespielte Spieltage bei ungerader Mannschaftszahl (ARC-3-104)', () => {
   /** Sieben Mannschaften, jede Runde hat eine spielfrei; `gespielt` Runden sind vorbei, `extra` Spiele in einer späteren vorgezogen. */
   const staffel = (gespielt: number, extra: { runde: number; teams: number[] } | null = null, ausgefallen: number[] = []) => {
-    const zahl = new Array<number>(7).fill(0);
+    const zahl = Array.from({ length: 7 }, () => 0);
     const data: unknown[] = [];
     for (let runde = 1; runde <= 14; runde++) {
       for (let t = 0; t < 7; t++) {
