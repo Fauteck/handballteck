@@ -6,7 +6,7 @@
  * Mannschaft.
  */
 
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { db, sqlite } from '../db';
 import { handball_team_match, handball_standings } from '../db/schema';
 import { teamLabelAusConfig, konfigurationsStand, teamGroups } from '../config';
@@ -14,6 +14,7 @@ import { sourceTimeToUtc, type HandballLiveState, type HandballMatchEventItem, t
 import { laufendeSaison, ohneTestspiele } from './handballSaison';
 import { ausTeamSicht, laeuftGerade, torfolgeAusZeile, readTeamIds, NACHFASSEN_BIS_MS, gewerteteSpiele } from './handballTeam';
 import { anzeigeName } from './handballNamen';
+import { getSetting, setSetting } from './settings';
 
 // ---------------------------------------------------------------------------
 // Sicht für den Tab
@@ -357,6 +358,30 @@ export function spieldauerMin(team: Pick<HandballTeamView, 'group' | 'label' | '
   if (team.group === 'kinder') return 75;
   const klasse = [team.label, team.championship_name, hauptWettbewerb(team.matches)].map(t => altersklasseAus(t ?? '')).find(k => k !== null);
   return klasse === 'A' ? 90 : 75;
+}
+
+/**
+ * Zählt `ics_sequence` aller Spiele einer Mannschaft hoch, wenn sich ihre Spieldauer geändert hat —
+ * durch ein neues Label, einen neuen Bereich oder einen anderen Wettbewerb. Ohne höhere SEQUENCE
+ * übernehmen Kalender das neue Ende eines schon importierten Termins womöglich nicht (UXA-4-220).
+ * Die zuletzt bekannte Dauer steht in `settings`; beim ersten Mal wird sie nur gemerkt. Läuft beim
+ * Start (Umgebung), nach jedem Speichern der Einstellungen und nach jedem Abruf.
+ */
+export function spieldauerAbgleichen(): void {
+  for (const team of handballOverview().teams) {
+    if (team.matches.length === 0) continue;
+    const schluessel = `kalender.dauer.${team.team_id}`;
+    const dauer = String(spieldauerMin(team));
+    const bisher = getSetting(schluessel);
+    if (bisher === dauer) continue;
+    sqlite.transaction(() => {
+      if (bisher !== null) {
+        db.update(handball_team_match).set({ ics_sequence: sql`${handball_team_match.ics_sequence} + 1` })
+          .where(eq(handball_team_match.team_id, team.team_id)).run();
+      }
+      setSetting(schluessel, dauer);
+    })();
+  }
 }
 
 /**

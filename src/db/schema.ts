@@ -9,7 +9,7 @@
  */
 import { sqliteTable, text, integer, real, blob } from 'drizzle-orm/sqlite-core';
 
-/** Schlüssel-Wert-Ablage der Instanz (VAPID-Schlüsselpaar). */
+/** Schlüssel-Wert-Ablage der Instanz (VAPID-Schlüsselpaar, Werte der Einstellungsseite, zuletzt bekannte Spieldauer je Mannschaft). */
 export const settings = sqliteTable('settings', {
   key: text('key').primaryKey(),
   value: text('value').notNull(),

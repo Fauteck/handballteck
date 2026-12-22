@@ -1028,6 +1028,31 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
     expect(spieldauerMin({ ...ohne, group: 'jungen', label: 'B-Jugend', championship_name: 'A-Jugend' })).toBe(75);
   });
 
+  it('hebt die SEQUENCE, wenn sich die Spieldauer einer Mannschaft ändert, in beide Richtungen (UXA-4-220)', async () => {
+    const { handballOverview, spieldauerAbgleichen } = await import('../lib/handballSicht');
+    legeSpiel();
+    /** Dauer und Nummer des Termins, nachdem die Mannschaft so eingetragen wurde. */
+    const termin = (eintrag: string) => {
+      trageTeamEin({ team_ids: eintrag });
+      spieldauerAbgleichen();
+      const ics = bot.icsKalender(handballOverview().teams[0]!);
+      return { ende: /DTEND:(\S+)/.exec(ics)![1]!, nummer: Number(/SEQUENCE:(\d+)/.exec(ics)![1]) };
+    };
+    // Beim ersten Mal wird die Dauer nur gemerkt, danach steht die Nummer still.
+    const erst = termin(`${TEAM}=B-Jugend`);
+    expect(erst.nummer).toBe(200_000);
+    expect(termin(`${TEAM}=B-Jugend`)).toEqual(erst);
+    // Ein neues Label mit gleicher Dauer ändert am Termin nichts.
+    expect(termin(`${TEAM}=C-Jugend`)).toEqual(erst);
+    const lang = termin(`${TEAM}=A-Jugend`);
+    expect(lang.ende > erst.ende).toBe(true);
+    expect(lang.nummer).toBe(erst.nummer + 1);
+    expect(termin(`${TEAM}=A-Jugend`)).toEqual(lang);
+    const zurueck = termin(`${TEAM}=B-Jugend`);
+    expect(zurueck.ende).toBe(erst.ende);
+    expect(zurueck.nummer).toBe(lang.nummer + 1);
+  });
+
   it('/live liest die Torfolge, wenn ein Spiel läuft, und nennt sonst die nächsten', async () => {
     abonniere();
     const { deps, gesendet } = sammler();

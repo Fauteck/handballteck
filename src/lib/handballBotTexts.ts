@@ -525,6 +525,7 @@ const SEQUENCE_AB = 200_000;
  * holt, bekommt dieselben UIDs mit höherer SEQUENCE, und der Kalender
  * ersetzt den Termin statt ihn zu verdoppeln. SEQUENCE zählt, wie oft
  * sich Termin, Halle, Namen oder Absage des Spiels geändert haben (COM-3-103); ohne Änderung bleibt die Datei gleich.
+ * Auch eine neue Spieldauer zählt sie hoch (`spieldauerAbgleichen`).
  */
 export function icsKalender(team: HandballTeamView): string {
   const stamp = (iso: string) => iso.replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
