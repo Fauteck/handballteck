@@ -197,6 +197,12 @@
     });
   }
   teilenEinrichten(document);
+  // Der Name der Bilddatei aus dem Titel des Geteilten: „HSG Beispiel 30:22 TV Probe“ wird hsg-beispiel-30-22-tv-probe.png.
+  function bildName(titel) {
+    var name = titel.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').slice(0, 80).replace(/^-+|-+$/g, '');
+    return (name || 'spiel') + '.png';
+  }
   var teilDialog = null;
   function teilFenster(k) {
     var url = k.getAttribute('data-url') || location.href;
@@ -238,11 +244,11 @@
       });
     }
     if (bildHref) {
-      var sp = document.createElement('a'); sp.className = 'btn ghost'; sp.textContent = 'Bild speichern'; sp.href = bildHref; sp.setAttribute('download', 'woelfe-im-revier.png'); ziele.appendChild(sp);
+      var sp = document.createElement('a'); sp.className = 'btn ghost'; sp.textContent = 'Bild speichern'; sp.href = bildHref; sp.setAttribute('download', bildName(titel)); ziele.appendChild(sp);
     }
     teilDialog.appendChild(ziele);
     var hinweis = document.createElement('p'); hinweis.className = 'muted small';
-    hinweis.textContent = 'Signal und Instagram haben keinen Teilen-Link für Webseiten: Link kopieren oder Bild speichern und dort einfügen. Auf dem Telefon öffnet „Teilen" direkt das Menü des Geräts.';
+    hinweis.textContent = 'Signal und Instagram haben keinen Teilen-Link für Webseiten: Link kopieren oder Bild speichern und dort einfügen. Auf dem Telefon öffnet „Teilen“ direkt das Menü des Geräts.';
     teilDialog.appendChild(hinweis);
     var zu = document.createElement('form'); zu.method = 'dialog'; zu.className = 'schliessen';
     var zub = document.createElement('button'); zub.className = 'btn ghost'; zub.type = 'submit'; zub.textContent = 'Schließen'; zu.appendChild(zub); teilDialog.appendChild(zu);
@@ -258,7 +264,7 @@
     if (!navigator.share) { teilFenster(k); return; }
     bildOderNichts(rel).then(function (blob) {
       var datei = null;
-      try { datei = blob ? new File([blob], 'woelfe-im-revier.png', { type: 'image/png' }) : null; } catch (e) {}
+      try { datei = blob ? new File([blob], bildName(titel), { type: 'image/png' }) : null; } catch (e) {}
       var mitBild = datei && navigator.canShare && navigator.canShare({ files: [datei] });
       // Mit Datei geht der Link in den Text: Viele Ziele verwerfen url, sobald eine Datei dabei ist.
       return navigator.share(mitBild ? { files: [datei], title: titel, text: text + ' ' + url } : { title: titel, text: text, url: url });

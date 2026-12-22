@@ -650,7 +650,7 @@ export function verpassenHtml(baseUrl: string, pushEnabled: boolean, telegram: {
       <button class="btn ghost" type="button" data-unsubscribe hidden>Ausschalten</button>
     </div>
   </form>
-  <p class="muted small" data-ios hidden>iPhone und iPad: Safari erlaubt Benachrichtigungen nur für Seiten auf dem Home-Bildschirm. Erst „Teilen → Zum Home-Bildschirm", dann von dort öffnen und hier einschalten.</p>
+  <p class="muted small" data-ios hidden>iPhone und iPad: Safari erlaubt Benachrichtigungen nur für Seiten auf dem Home-Bildschirm. Erst „Teilen → Zum Home-Bildschirm“, dann von dort öffnen und hier einschalten.</p>
   <form method="dialog" class="schliessen"><button class="btn ghost" type="submit">Schließen</button></form>
 </dialog>
 <dialog class="popup" id="installieren" aria-labelledby="installieren-titel">

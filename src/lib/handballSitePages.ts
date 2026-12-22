@@ -170,7 +170,7 @@ ${schuetzen.length > 0 ? `<section class="card" id="schuetzen">
 
 /** Die Reihenfolge „Herren, Damen, Jugend" für die Sortierung der Heimspiele; Weitere zuletzt. */
 const GRUPPEN_RANG: Record<string, number> = { herren: 0, frauen: 1, jungen: 2, maedchen: 3, kinder: 4 };
-const GRUPPEN_KURZ: Record<string, string> = { herren: 'Herren', frauen: 'Damen', jungen: 'Jugend m', maedchen: 'Jugend w', kinder: 'Kinder' };
+const GRUPPEN_NAME: Record<string, string> = Object.fromEntries(HANDBALL_GROUPS.map(g => [g.id, g.label]));
 
 /**
  * Die Startseite (`/`), „Wölfe live - Handball im Revier": der Überblick über alle
@@ -264,7 +264,7 @@ export function renderStartHtml(teams: HandballTeamView[], opts: { teams: SiteTe
         : fertig ? ` <b class="erg ${m.won === true ? 'w' : m.won === false ? 'l' : ''}">${standHeimGast(m)}</b>` : '';
       return `<tr data-ts="${h(m.starts_at)}" data-ort="${h(name.toLowerCase())}" data-gr="${rang}">
       <td class="wann" data-label="Datum">${h(DATUM_KURZ.format(start))}<small>${h(ZEIT.format(start))} Uhr</small></td>
-      <td class="team" data-label="Mannschaft"><a href="${h(link(t, '#naechstes'))}">${h(t.label)}</a>${t.group ? `<small>${h(GRUPPEN_KURZ[t.group])}</small>` : ''}</td>
+      <td class="team" data-label="Mannschaft"><a href="${h(link(t, '#naechstes'))}">${h(t.label)}</a>${t.group ? `<small>${h(GRUPPEN_NAME[t.group])}</small>` : ''}</td>
       <td class="geg" data-label="Gegner">${h(gegnerVon(m))}${ergebnis}<small>${h(m.competition_name)}</small></td>
       <td class="ort" data-label="Spielort">${name || adresse ? `<b>${ico('pin')} ${name ? h(name) : h(adresse)}</b>${name && adresse ? `<small>${h(adresse)}</small>` : ''}${routen.length > 0 ? `<a href="${h(routen[0].href)}" target="_blank" rel="noopener noreferrer">${ico('route')} Route</a>` : ''}` : '<span class="muted">Halle noch nicht bekannt</span>'}</td>
     </tr>`;

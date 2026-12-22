@@ -32,7 +32,7 @@ function eigenerPlatz(team: HandballTeamView): { position: number; points: numbe
 }
 
 function naechstesKurz(m: HandballMatchView): string {
-  return `${DATUM.format(new Date(m.starts_at))} ${m.is_home ? 'vs' : '@'} ${gegnerVon(m)} (${m.is_home ? 'H' : 'A'})`;
+  return `${DATUM.format(new Date(m.starts_at))} ${m.is_home ? 'gegen' : 'bei'} ${gegnerVon(m)} (${m.is_home ? 'H' : 'A'})`;
 }
 
 /**

@@ -1192,11 +1192,16 @@ describe('Befunde vom ersten Abend', () => {
     await bot.handleHandballUpdate(update('/kader'), deps);
     expect(gesendet[0].text).toContain('14* Maximilian Block');
     expect(gesendet[0].text).toContain('21  Jan Raab (TW)');
-    expect(gesendet[0].text).toContain('Eine Nummer (*) fehlen im Kader');
+    expect(gesendet[0].text).toContain('Eine Nummer (*) fehlt im Kader und stammt aus der letzten Aufstellung.');
     // Die Bilanz zeigt den Verlauf.
     await bot.handleHandballUpdate(update('/spieler Block'), deps);
     expect(gesendet[1].text).toContain('4 Tore in 2 Spielen · 2,0 pro Spiel');
     expect(gesendet[1].text).toContain('Tore je Spiel: 2 · 2');
+    // Fehlt eine zweite Nummer, steht der Satz in der Mehrzahl (UXA-4-219).
+    dbRef.insert(schemaRef.handball_roster).values({ id: `${TEAM}:p-zwei`, team_id: TEAM, player_id: 'p-zwei', first_name: 'Paul', last_name: 'Probe', number: null, role: 'player', season_id: 2627, updated_at: now }).run();
+    dbRef.insert(schemaRef.handball_match_player).values({ id: `${TEAM}:neu:p-zwei`, team_id: TEAM, match_id: 'neu', player_id: 'p-zwei', number: 15, is_goalkeeper: false, goals: 0, seven_meter_goals: 0, seven_meter_attempts: 0, two_minutes: 0, updated_at: now }).run();
+    await bot.handleHandballUpdate(update('/kader'), deps);
+    expect(gesendet[2].text).toContain('2 Nummern (*) fehlen im Kader und stammen aus der letzten Aufstellung.');
   });
 
   it('zeigt in den Ergebnissen Halbzeit und besten Torschützen, mit Jahr bei großem Abstand', async () => {
@@ -1666,7 +1671,7 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
       expect(kurz.length).toBeLessThanOrEqual(120);
       expect(lang).toContain('Tabelle: 1. Platz, 6 Punkte nach 3 Spielen');
       expect(lang).toContain('Nächstes Spiel: Sa., 03.10. 14:00 Uhr gegen HV Erftstadt (Heimspiel)');
-      expect(kurz).toBe('🤾 HSG Wölfe Voreifel · Platz 1 · Nächstes: Sa., 03.10. vs HV Erftstadt (H)');
+      expect(kurz).toBe('🤾 HSG Wölfe Voreifel · Platz 1 · Nächstes: Sa., 03.10. gegen HV Erftstadt (H)');
       // Unverändert: kein Aufruf.
       aufrufe.length = 0;
       expect((await bot.pflegeHandballBotBeschreibung()).status).toBe('unveraendert');

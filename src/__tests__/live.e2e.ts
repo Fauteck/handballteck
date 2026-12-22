@@ -220,10 +220,11 @@ describe('Live-Abruf', () => {
     await page.route('**/bild/spiel.png', route => { if (route.request().resourceType() !== 'fetch') return route.continue(); bilder++; return route.fulfill({ contentType: 'image/png', body: `Bild ${bilder}`, headers: { 'cache-control': 'public, max-age=300' } }); });
     await page.clock.install();
     await page.addInitScript(() => {
-      const w = window as unknown as { geteilt: unknown[] };
+      const w = window as unknown as { geteilt: unknown[]; namen: string[] };
       w.geteilt = [];
+      w.namen = [];
       Object.defineProperty(navigator, 'canShare', { value: () => true });
-      Object.defineProperty(navigator, 'share', { value: async (d: ShareData) => { w.geteilt.push({ url: d.url, text: d.text, bild: d.files ? await d.files[0]!.text() : null }); } });
+      Object.defineProperty(navigator, 'share', { value: async (d: ShareData) => { if (d.files) w.namen.push(d.files[0]!.name); w.geteilt.push({ url: d.url, text: d.text, bild: d.files ? await d.files[0]!.text() : null }); } });
     });
     const geteilt = () => page.evaluate(() => (window as unknown as { geteilt: Array<{ url?: string; text: string; bild: string | null }> }).geteilt);
     await page.goto(basis + PFAD, { waitUntil: 'networkidle' });
@@ -231,6 +232,8 @@ describe('Live-Abruf', () => {
     await page.click('#naechstes [data-teilen]');
     await expect.poll(async () => (await geteilt()).length).toBe(1);
     expect((await geteilt())[0]!.bild).toBe('Bild 1');
+    // Der Dateiname kommt aus dem Spiel, nicht fest aus dem Skript (UXA-4-219).
+    expect(await page.evaluate(() => (window as unknown as { namen: string[] }).namen)).toEqual(['b-jugend-gegen-hv-erftstadt.png']);
     expect((await geteilt())[0]!.text).toContain(`/${TEAM}/spiel/m3`);
     // Noch ein Tipp ohne Tausch dazwischen: kein zweiter Abruf.
     await page.click('#naechstes [data-teilen]');

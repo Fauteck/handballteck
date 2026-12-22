@@ -619,7 +619,7 @@ export function textKader(team: HandballTeamView): string {
 function kaderFussnote(spieler: HandballRosterName[]): string {
   const ausAufstellung = spieler.filter(r => r.numberSource === 'lineup').length;
   return ausAufstellung > 0
-    ? `Nummern laut Kader — am Spieltag werden sie manchmal getauscht. ${ausAufstellung === 1 ? 'Eine Nummer (*)' : `${ausAufstellung} Nummern (*)`} fehlen im Kader und stammen aus der letzten Aufstellung.`
+    ? `Nummern laut Kader — am Spieltag werden sie manchmal getauscht. ${ausAufstellung === 1 ? 'Eine Nummer (*) fehlt im Kader und stammt' : `${ausAufstellung} Nummern (*) fehlen im Kader und stammen`} aus der letzten Aufstellung.`
     : 'Nummern laut Kader — am Spieltag werden sie manchmal getauscht.';
 }
 
