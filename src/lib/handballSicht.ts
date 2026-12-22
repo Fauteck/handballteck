@@ -218,8 +218,8 @@ export function halbzeitAusTorfolge(events: HandballMatchEventItem[] | null): { 
 
 function sicht(r: typeof handball_team_match.$inferSelect, rated = false): HandballMatchView {
   const s = ausTeamSicht(r);
-  // Den Halbzeitstand merkt sich sonst nur der Bot, wenn er ihn live sieht — ohne Bot oder
-  // nach einem verpassten Blick fehlte er. Die gespeicherte Torfolge kennt ihn immer.
+  // Den Halbzeitstand merkt sich der Live-Takt oder der Bot; nach einem verpassten Blick fehlte
+  // er. Die gespeicherte Torfolge kennt ihn immer.
   const halbzeit = r.halftime_home === null || r.halftime_away === null ? halbzeitAusTorfolge(torfolgeAusZeile(r.events_payload)) : null;
   const won =(r.status === 'finished' || rated) && s.eigeneTore !== null && s.gegnerTore !== null && s.eigeneTore !== s.gegnerTore
     ? s.eigeneTore > s.gegnerTore

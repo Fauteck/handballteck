@@ -38,7 +38,7 @@ import { serviceLog } from './serviceLogger';
 import { TeilAbruf } from './teilAbruf';
 import type { HandballTeamView, HandballMatchView } from './handballSicht';
 import { anzeigeName } from './handballNamen';
-import { bewerteZeitzone } from './handballZeitzone';
+import { bewerteZeitzone, merkeAnwurfSchaetzung } from './handballZeitzone';
 import { alteLogosVerkleinern, logoGescheitert, logosNachholen } from './handballLogos';
 
 /** Ab wann nach dem Anwurf nachgefasst wird: 2 × 25 Minuten plus Pause, minus etwas Luft. */
@@ -539,7 +539,7 @@ export function saisonVorbei(team: Pick<HandballTeamView, 'matches'>, now = new 
   return { vorbei: true, frisch: alter >= SAISONKARTE_MIN_ALTER_MS && alter <= SAISONKARTE_MAX_ALTER_MS, letztes };
 }
 
-/** Halbzeitstand am Spiel merken — kommt aus der Torfolge, gesehen vom Bot. */
+/** Halbzeitstand am Spiel merken — aus der Torfolge, gesehen vom Live-Takt oder, wenn der aus ist, vom Bot. */
 export function setzeHalbzeit(teamId: string, matchId: string, home: number, away: number): void {
   db.update(handball_team_match).set({ halftime_home: home, halftime_away: away })
     .where(eq(handball_team_match.id, `${teamId}:${matchId}`)).run();
@@ -646,7 +646,12 @@ async function liveStandHolen(teamId: string): Promise<number> {
   for (const r of laufend) {
     fetched++;
     try {
-      const { unbekannt, torArten, ...stand } = await fetchMatchLive(r.match_id);
+      const { unbekannt, torArten, kurz, ...stand } = await fetchMatchLive(r.match_id);
+      // ARC-3-101: Der Halbzeitstand gehört ans Spiel, nicht zum Bot — der Push der Seite braucht ihn auch ohne Telegram.
+      if (stand.halftime) {
+        if (r.halftime_home === null) merkeAnwurfSchaetzung(teamId, r.match_id, kurz);
+        setzeHalbzeit(teamId, r.match_id, stand.halftime.home, stand.halftime.away);
+      }
       for (const name of unbekannt) {
         if (unbekannteEreignisse.has(name)) continue;
         unbekannteEreignisse.add(name);

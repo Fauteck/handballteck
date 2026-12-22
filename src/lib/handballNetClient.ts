@@ -871,8 +871,17 @@ export function liveEreignisseAus(events: RawEvent[]): { items: HandballMatchEve
   return { items: items.slice(-LIVE_EREIGNISSE_MAX), unbekannt: [...unbekannt], torArten: [...torArten] };
 }
 
-/** Der Zwischenstand; `unbekannt` nennt Ereignisnamen ohne Zuordnung — zum Loggen, nicht zum Speichern. */
-export function liveStandAus(events: RawEvent[]): HandballLiveState & { unbekannt: string[]; torArten: string[] } {
+/** Was der Live-Abruf neben dem Stand mitbringt — zum Loggen und Auswerten, nicht zum Speichern am Spiel. */
+interface HandballLiveBeiwerk {
+  /** Ereignisnamen ohne Zuordnung. */
+  unbekannt: string[];
+  torArten: string[];
+  /** Dieselbe Torfolge in Kurzform, für den Zeitzonen-Selbsttest. */
+  kurz: HandballMatchEvents;
+}
+
+/** Der Zwischenstand samt Beiwerk aus einer rohen Torfolge. */
+export function liveStandAus(events: RawEvent[]): HandballLiveState & HandballLiveBeiwerk {
   const k = halbzeitAus(events);
   const { items, unbekannt, torArten } = liveEreignisseAus(events);
   return {
@@ -884,11 +893,12 @@ export function liveStandAus(events: RawEvent[]): HandballLiveState & { unbekann
     items,
     unbekannt,
     torArten,
+    kurz: k,
   };
 }
 
 /** Der Zwischenstand eines Spiels — ein Aufruf, den nur der Live-Takt macht. */
-export async function fetchMatchLive(matchId: string): Promise<HandballLiveState & { unbekannt: string[]; torArten: string[] }> {
+export async function fetchMatchLive(matchId: string): Promise<HandballLiveState & HandballLiveBeiwerk> {
   const body = await hnFetch<{ data?: RawEvent[] }>(`/api/new/matches/${encodeURIComponent(matchId)}/events`);
   return liveStandAus(body.data ?? []);
 }

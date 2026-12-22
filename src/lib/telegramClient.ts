@@ -20,6 +20,8 @@ const API_BASE = 'https://api.telegram.org';
 const DEFAULT_TIMEOUT_MS = 10_000;
 /** Backoff vor dem 2. bzw. 3. Versuch. */
 const RETRY_DELAYS_MS = [500, 2000];
+/** Danach beginnt kein neuer Versuch mehr: Ein Upload mit einer Minute Frist kostete sonst drei (PRF-3-101). */
+const VERSUCHE_BIS_MS = 25_000;
 /** HTTP-Status, bei denen ein erneuter Versuch sinnvoll ist. */
 const RETRYABLE_STATUS = new Set([429, 500, 502, 503, 504]);
 
@@ -227,7 +229,8 @@ async function callOnce<T>(
 
 /**
  * Fuehrt einen API-Call aus und wiederholt transiente Fehler (429/5xx,
- * Timeout) bis zu zweimal mit Backoff. Bei 429 respektiert der Backoff
+ * Timeout) bis zu zweimal mit Backoff, solange nicht schon `VERSUCHE_BIS_MS`
+ * vergangen sind. Bei 429 respektiert der Backoff
  * `retry_after`, gedeckelt auf 5 s — laenger blockiert die Queue unnoetig,
  * die Aktion selbst ist ja bereits ausgefuehrt.
  */
@@ -238,6 +241,7 @@ export async function callTelegram<T>(
   opts: { timeoutMs?: number; upload?: TelegramUpload | TelegramUpload[] } = {},
 ): Promise<T> {
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const beginn = Date.now();
   let lastErr: TelegramApiError = new TelegramApiError(method, null, 'Kein Versuch ausgefuehrt');
   for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
     try {
@@ -245,7 +249,7 @@ export async function callTelegram<T>(
     } catch (err) {
       if (!(err instanceof TelegramApiError)) throw err;
       const retryable = err.status === null || RETRYABLE_STATUS.has(err.status);
-      if (!retryable || attempt >= RETRY_DELAYS_MS.length) throw err;
+      if (!retryable || attempt >= RETRY_DELAYS_MS.length || Date.now() - beginn >= VERSUCHE_BIS_MS) throw err;
       lastErr = err;
       const retryAfterMs = err.retryAfter ? Math.min(err.retryAfter * 1000, 5000) : 0;
       await sleep(Math.max(RETRY_DELAYS_MS[attempt], retryAfterMs));

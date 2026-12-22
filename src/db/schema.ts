@@ -66,7 +66,7 @@ export const handball_team_match = sqliteTable('handball_team_match', {
   away_logo_url: text('away_logo_url'),
   /** Früher der Spielbericht der Quelle als Text — seit 29.11.2026 nicht mehr geholt und nicht mehr gelesen. */
   report_text: text('report_text'),
-  /** Halbzeitstand aus der Torfolge, sobald der Bot ihn gesehen hat. */
+  /** Halbzeitstand aus der Torfolge, sobald der Live-Takt oder der Bot ihn gesehen hat. */
   halftime_home: integer('halftime_home'),
   halftime_away: integer('halftime_away'),
   /** Wann die Aufstellung dieses Spiels nach `handball_match_player` geschrieben wurde. */
