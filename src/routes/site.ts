@@ -12,8 +12,10 @@
  *   Kader stehen dort ebenso (Freigabe des Vereins vom 2026-10-23).
  * - Die Bilder kommen aus einem Cache, die Routen sind gedrosselt — sonst
  *   wäre der Bild-Generator eine offene Rechenlast.
- * - Die Push-Anmeldung speichert nur den Endpoint des Browsers; wer ihn
- *   kennt, kann ihn auch wieder austragen. Ein Nutzerbezug entsteht nicht.
+ * - Die Push-Anmeldung speichert, was der Versand braucht: den Endpoint des
+ *   Browsers mit seinen zwei Schlüsseln, Mannschaft, Vorlauf und Themen, dazu
+ *   Fehlerzähler und Zeitpunkte. Keinen Namen, keine IP-Adresse, keine
+ *   Browserkennung. Wer den Endpoint kennt, kann ihn auch wieder austragen.
  *
  * Alle Verweise in der Seite sind relativ, deshalb liegt sie unter einer
  * Adresse mit Schrägstrich am Ende; die Route ohne leitet dorthin um. Die
@@ -431,7 +433,6 @@ export async function siteRoutes(fastify: FastifyInstance) {
       endpoint: subscription.endpoint, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth,
       lead: istLead(lead) ? lead : '1h', mode: istMode(mode) ? mode : 'all',
       topics: bereinigeThemen(topics, scope === CLUB),
-      userAgent: typeof request.headers['user-agent'] === 'string' ? request.headers['user-agent'] : null,
     });
     // SEC-3-004: Eine neue Anmeldung zählt erst, wenn der Push-Dienst die Bestätigung annimmt — sonst
     // war es keine (Schein-Endpoint, unbekannte Domain) und die Zeile geht wieder. Eine bestehende

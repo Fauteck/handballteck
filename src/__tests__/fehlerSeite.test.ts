@@ -92,3 +92,28 @@ describe('Fehler des Dienstes', () => {
     expect(res.statusCode).toBe(400);
   });
 });
+
+describe('Zugriffsprotokoll (OBS-4-109)', () => {
+  it('schweigt bei Erfolg und schreibt je Fehler genau eine Zeile mit reqId', async () => {
+    const zeilen: Array<Record<string, unknown>> = [];
+    const { buildServer } = await import('../server');
+    const laut = await buildServer({ logger: { level: 'info', stream: { write: (z: string) => { zeilen.push(JSON.parse(z) as Record<string, unknown>); } } } });
+    laut.get('/__kaputt', async () => { throw new Error('innen kaputt'); });
+    laut.get('/__voll', async (_request, reply) => reply.code(503).send({ error: 'voll' }));
+    laut.get('/__langsam', async (_request, reply) => { await new Promise(r => setTimeout(r, 1050)); return reply.send('ok'); });
+    try {
+      for (let i = 0; i < 100; i++) expect((await laut.inject({ url: '/robots.txt', remoteAddress: `10.0.0.${i}` })).statusCode).toBe(200);
+      expect(zeilen).toEqual([]);
+      const nach = async (url: string): Promise<Array<Record<string, unknown>>> => { zeilen.length = 0; await laut.inject({ url }); return [...zeilen]; };
+      const fuenfhundert = await nach('/__kaputt');
+      expect(fuenfhundert).toHaveLength(1);
+      expect(fuenfhundert[0]).toMatchObject({ level: 50, reqId: expect.any(String), req: { url: '/__kaputt' } });
+      expect(String(fuenfhundert[0]!.err)).toContain('innen kaputt');
+      const voll = await nach('/__voll');
+      expect(voll).toHaveLength(1);
+      expect(voll[0]).toMatchObject({ reqId: expect.any(String), res: { statusCode: 503 } });
+      expect(await nach('/gibt/es/nicht')).toHaveLength(1);
+      expect(await nach('/__langsam')).toHaveLength(1);
+    } finally { await laut.close(); }
+  });
+});

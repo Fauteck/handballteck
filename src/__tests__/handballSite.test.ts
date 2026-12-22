@@ -1213,16 +1213,21 @@ describe('Handball-Microsite', () => {
 
   it('liefert Feed und Kalender', async () => {
     // Feed und Kalender: ohne neuen Stand ein 304 — auch wenn der Abruf eine Sekunde später kommt.
+    // Die Uhr steht am Anfang der nächsten Minute: SEQUENCE zählt Minuten, ein Umschlag dazwischen wäre ein neuer Stand.
+    const minute = Math.ceil(Date.now() / 60_000) * 60_000;
+    vi.useFakeTimers({ toFake: ['Date'] });
     for (const datei of ['feed.xml', 'kalender.ics']) {
+      vi.setSystemTime(minute);
       const erster = await get(`/${TEAM}/${datei}`);
       expect(erster.statusCode).toBe(200);
       const etag = String(erster.headers.etag);
       expect(etag).toMatch(/^"[\w-]+"$/);
-      await new Promise(r => setTimeout(r, 1100));
+      vi.setSystemTime(minute + 1100);
       const zweiter = await fastify.inject({ method: 'GET', url: `/${TEAM}/${datei}`, headers: { 'if-none-match': `W/${etag}` } });
       expect(zweiter.statusCode, datei).toBe(304);
       expect(zweiter.body).toBe('');
     }
+    vi.useRealTimers();
     const feed = await get(`/${TEAM}/feed.xml`);
     expect(feed.statusCode).toBe(200);
     expect(feed.headers['content-type']).toContain('rss+xml');
@@ -1235,6 +1240,18 @@ describe('Handball-Microsite', () => {
     expect(ics.headers['content-type']).toContain('text/calendar');
     expect(ics.body).toContain('BEGIN:VCALENDAR');
     expect(ics.body).toContain('UID:handball-m3@todoteck');
+  });
+
+  it('hält Zeilenumbrüche und Steuerzeichen aus den Kalenderzeilen heraus (SEC-4-105)', async () => {
+    const halle = (name: string) => db.update(schema.handball_team_match).set({ venue_name: name }).where(eq(schema.handball_team_match.match_id, 'm3')).run();
+    try {
+      for (const umbruch of ['\r', '\r\n', '\n']) {
+        halle(`Halle${umbruch}ATTENDEE:mailto:x@y\u0007`);
+        const ics = (await get(`/${TEAM}/kalender.ics`)).body;
+        expect(ics).toContain('LOCATION:Halle\\nATTENDEE:mailto:x@y\\, Schulstraße 1');
+        expect(ics.replace(/\r\n/g, '')).not.toMatch(/\p{Cc}/u);
+      }
+    } finally { halle('Sporthalle Heimerzheim'); }
   });
 
   describe('Seitenfunktionen: Mini-Kopf, Kalender, Steckbrief, Tagesansicht', () => {

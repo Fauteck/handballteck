@@ -509,7 +509,9 @@ export function textLive(team: HandballTeamView, m: HandballMatchView, events: H
  */
 export function icsKalender(team: HandballTeamView): string {
   const stamp = (iso: string) => iso.replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
-  const esc = (t: string) => t.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+  // Zeilenumbrüche werden `\n`, auch ein einzelnes \r: Es beendete sonst die Zeile. Andere
+  // Steuerzeichen verbietet RFC 5545 im Text (SEC-4-105).
+  const esc = (t: string) => t.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n?|\n/g, '\\n').replace(/\p{Cc}/gu, '');
   const zeilen = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Handballteck//Bot//DE', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${esc(team.name)}`];
   for (const m of team.matches) {
     if (m.status === 'cancelled') continue;

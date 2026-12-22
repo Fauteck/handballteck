@@ -131,7 +131,6 @@ export interface SiteSubscriptionInput {
   mode: Mode;
   /** Gewählte Themen; ohne Angabe gilt der Modus. */
   topics?: Topic[] | null;
-  userAgent?: string | null;
 }
 
 /**
@@ -144,14 +143,13 @@ export function saveSiteSubscription(teamId: string, input: SiteSubscriptionInpu
   db.insert(handball_site_subscription).values({
     team_id: teamId, endpoint: input.endpoint, p256dh: input.p256dh, auth: input.auth,
     lead: input.lead, mode: input.mode, topics: input.topics ? input.topics.join(',') : null,
-    user_agent: input.userAgent?.slice(0, 200) ?? null,
     failures: 0, created_at: now, last_seen_at: now,
   }).onConflictDoUpdate({
     target: handball_site_subscription.endpoint,
     set: {
       team_id: teamId, p256dh: input.p256dh, auth: input.auth, lead: input.lead, mode: input.mode,
       topics: input.topics ? input.topics.join(',') : null,
-      user_agent: input.userAgent?.slice(0, 200) ?? null, failures: 0, last_seen_at: now,
+      failures: 0, last_seen_at: now,
     },
   }).run();
   const row = db.select().from(handball_site_subscription).where(eq(handball_site_subscription.endpoint, input.endpoint)).get()!;
