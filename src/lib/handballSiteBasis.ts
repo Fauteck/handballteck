@@ -232,6 +232,21 @@ export function istLiveFenster(m: HandballMatchView | null | undefined, now = ne
   return m.status === 'scheduled' && bis > 0 && bis <= LIVE_VORLAUF_MS;
 }
 
+/**
+ * Was der Seite sagt, wann sie sich selbst aktualisiert: `data-live`, solange ein Spiel läuft oder
+ * gleich beginnt, und `data-live-ab` mit dem Beginn des nächsten Live-Fensters (leer ohne
+ * angesetztes Spiel). Ohne den zweiten Wert blieb eine Seite, die früher geöffnet wurde, beim
+ * alten Stand stehen (UXA-2-105).
+ */
+export function liveAttribute(spiele: ReadonlyArray<HandballMatchView | null | undefined>, now = new Date()): string {
+  const kuenftig = spiele
+    .filter((m): m is HandballMatchView => !!m && m.status === 'scheduled')
+    .map(m => Date.parse(m.starts_at) - LIVE_VORLAUF_MS)
+    .filter(ab => ab > now.getTime());
+  const ab = kuenftig.length > 0 ? new Date(Math.min(...kuenftig)).toISOString() : '';
+  return `${spiele.some(m => istLiveFenster(m, now)) ? ' data-live="1"' : ''} data-live-ab="${ab}"`;
+}
+
 /** Einen ISO-Tag (JJJJ-MM-TT) um n Tage verschieben. */
 export function verschiebeTag(iso: string, n: number): string {
   const [j, m, t] = iso.split('-').map(Number);

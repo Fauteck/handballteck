@@ -26,7 +26,6 @@ vi.mock('../lib/safeFetch', async importOriginal => ({
   ...(await importOriginal<typeof import('../lib/safeFetch')>()),
   safeFetchImage: async (url: string) => { logoAbrufe.push(url); throw new Error('HTTP 404 beim Laden des Bildes'); },
 }));
-delete process.env.SITE_OPERATOR; delete process.env.SITE_FEEDBACK_MAIL;
 
 const TEAM = '96254';
 
@@ -229,10 +228,95 @@ describe('Tageslauf', () => {
       return sonst(url);
     });
     global.fetch = f as unknown as typeof fetch;
+    erlaube();
+    const r = await mod.syncHandballTeams();
+    expect(r.status).toBe('ok');
+    expect(r.detail).toContain('11111');
+    expect(mod.getHandballHealth().lastError).toContain('11111');
+    expect(mod.handballOverview().teams.find(t => t.team_id === TEAM)?.next_match).toBeTruthy();
+    // ARC-2-102: Die leere Mannschaft ruht, statt in jedem Takt den ganzen Lauf aufzuhalten.
+    const abrufe = () => f.mock.calls.filter(c => String(c[0]).includes('team_id=11111')).length;
+    const nachErstem = abrufe();
+    expect((await mod.syncHandballTeams()).status).toBe('ok');
+    expect(abrufe()).toBe(nachErstem);
+    // Gemeldet wird sie einmal, auch wenn sie beim nächsten Nachfragen noch leer ist.
+    const meldungen = () => f.mock.calls.filter(c => String(c[0]).includes('api.telegram.org')).length;
+    await mod.syncHandballTeams(true);
+    expect(meldungen()).toBe(1);
+    // Eine geänderte Mannschaftsliste fragt sofort wieder.
+    mod.abrufsperrenAufheben();
+    const vorher = abrufe();
+    await mod.syncHandballTeams();
+    expect(abrufe()).toBeGreaterThan(vorher);
+  });
+
+  it('hält den Live-Takt, während eine andere Mannschaft keinen Spielplan hat (ARC-2-102)', async () => {
+    trageTeamEin(`11111,${TEAM}`);
+    legeSpiel({ starts_at: new Date(Date.now() - 10 * 60 * 1000).toISOString() });
+    const sonst = quelle([spiel({ id: 'm1', date: quellzeit(Date.now() - 10 * 60 * 1000), status: { id: 3, name: 'En juego', is_live: true, is_finished: false }, result: { local: 4, visitor: 3 } })]).getMockImplementation()!;
+    global.fetch = vi.fn().mockImplementation((url: string) => (String(url).includes('team_id=11111') ? Promise.resolve(antwort({ data: [] })) : sonst(url))) as unknown as typeof fetch;
+    process.env.SYNC_LIVE_INTERVAL_MS = '60000';
+    try {
+      expect((await mod.syncHandballTeams()).status).toBe('ok');
+      expect(mod.naechsterAbstandMs()).toBe(60_000);
+      expect(dbRef.select().from(schemaRef.handball_team_match).all().find(z => z.match_id === 'm1')!.score_home).toBe(4);
+    } finally {
+      delete process.env.SYNC_LIVE_INTERVAL_MS;
+    }
+  });
+
+  it.each([['eine von zweien', `11111,${TEAM}`], ['die einzige Mannschaft', '11111']])('fasst ein Spiel der alten Saison nach, solange die neue noch leer ist: %s', async (_name, ids) => {
+    trageTeamEin(ids);
+    const anwurf = Date.now() - 100 * 60 * 1000;
+    legeSpiel({ id: '11111:alt', team_id: '11111', match_id: 'alt', season_id: 2526, starts_at: new Date(anwurf).toISOString(), updated_at: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString() });
+    let stand = 10;
+    const sonst = quelle([spiel()]).getMockImplementation()!;
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      const u = String(url);
+      if (!u.includes('/matches') || !u.includes('team_id=11111')) return sonst(url);
+      return Promise.resolve(antwort({ data: u.includes('2526') ? [spiel({ id: 'alt', phase: { ...spiel().phase, season_id: 2526 }, date: quellzeit(anwurf), status: { id: 3, name: 'En juego', is_live: true, is_finished: false }, result: { local: stand, visitor: 3 } })] : [] }));
+    }) as unknown as typeof fetch;
+    const tore = () => dbRef.select().from(schemaRef.handball_team_match).all().find(z => z.match_id === 'alt')!.score_home;
+    expect((await mod.syncHandballTeams()).status).toBe('ok');
+    expect(tore()).toBe(10);
+    // Auch im nächsten Takt, während die Pause der leeren neuen Saison läuft.
+    stand = 11;
+    expect((await mod.syncHandballTeams()).status).toBe('ok');
+    expect(tore()).toBe(11);
+    // Der Hinweis auf den fehlenden Spielplan bleibt.
+    expect(mod.getHandballHealth().lastError).toContain('11111');
+  });
+
+  it('nennt bei geändertem Aufbau die Ursache statt „kein Spielplan“', async () => {
+    trageTeamEin(`11111,${TEAM}`);
+    const sonst = quelle([spiel()]).getMockImplementation()!;
+    global.fetch = vi.fn().mockImplementation((url: string) => (String(url).includes('team_id=11111') ? Promise.resolve(antwort({ data: [{ id: 'x' }] })) : sonst(url))) as unknown as typeof fetch;
     const r = await mod.syncHandballTeams();
     expect(r.status).toBe('auth_error');
-    expect(r.detail).toContain('11111');
+    expect(r.detail).toContain('nicht den erwarteten Aufbau');
+    // Die andere Mannschaft wurde trotzdem geholt.
     expect(mod.handballOverview().teams.find(t => t.team_id === TEAM)?.next_match).toBeTruthy();
+  });
+
+  it('nennt den Aufbaufehler auch, wenn die andere Mannschaft gerade leer ist', async () => {
+    trageTeamEin(`11111,${TEAM}`);
+    const sonst = quelle([]).getMockImplementation()!;
+    let kaputt = false;
+    const voll = quelle([spiel()]).getMockImplementation()!;
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (String(url).includes('team_id=11111')) return Promise.resolve(antwort({ data: kaputt ? [{ id: 'x' }] : [] }));
+      return kaputt ? sonst(url) : voll(url);
+    }) as unknown as typeof fetch;
+    expect((await mod.syncHandballTeams()).status).toBe('ok');
+    kaputt = true;
+    expect((await mod.syncHandballTeams(true)).detail).toContain('nicht den erwarteten Aufbau');
+  });
+
+  it('wertet es als Ausfall, wenn keine einzige Mannschaft Spiele hat', async () => {
+    trageTeamEin(`11111,${TEAM}`);
+    quelle([]);
+    expect((await mod.syncHandballTeams()).status).toBe('auth_error');
+    expect(mod.naechsterAbstandMs()).toBeGreaterThan(29 * 60 * 1000);
   });
 
   it('fasst am Spieltag nach und holt nach dem Abpfiff die Tabelle einmal neu', async () => {
@@ -328,7 +412,6 @@ describe('Tageslauf', () => {
       // Von Hand, damit der Lauf trotz Pause nach draußen geht — die Pause selbst wird trotzdem gesetzt.
       const r = await mod.syncHandballTeams(true);
       expect(r.status).toBe('transient_error');
-      expect(r.teilweise).toBeUndefined();
       minuten.push(Math.round(mod.naechsterAbstandMs() / 60_000));
     }
     // Ohne Spiel in Reichweite gilt mindestens der normale Takt (15 min); die Pause steht in `detail`.
@@ -357,7 +440,6 @@ describe('Tageslauf', () => {
     global.fetch = f as unknown as typeof fetch;
     const r = await mod.syncHandballTeams();
     expect(r.status).toBe('transient_error');
-    expect(r.teilweise).toBe(true);
     const zeilen = dbRef.select().from(schemaRef.handball_team_match).all();
     expect(zeilen.some(z => z.team_id === '75796')).toBe(true);
     expect(zeilen.some(z => z.team_id === TEAM)).toBe(false);
@@ -486,6 +568,32 @@ describe('Aufstellungen und Bilanz', () => {
     expect(stats[1]).toMatchObject({ name: 'Nr. 22', games: 1, goals: 2 });
     const m2 = dbRef.select().from(schemaRef.handball_team_match).all().find(r => r.match_id === 'm2')!;
     expect(m2.lineup_stored_at).not.toBeNull();
+  });
+
+  it('zählt nur die laufende Saison ohne Testspiele (ARC-2-103)', () => {
+    const vor = (tage: number) => new Date(Date.now() - tage * 24 * 60 * 60 * 1000).toISOString();
+    const now = new Date().toISOString();
+    const kader = (id: string, name: string, saison: number) => ({ id: `${TEAM}:${id}`, team_id: TEAM, player_id: id, first_name: 'Max', last_name: name, number: 7, role: 'player' as const, season_id: saison, updated_at: now });
+    dbRef.insert(schemaRef.handball_roster).values([kader('p-neu', 'Heute', 2627), kader('p-alt', 'Früher', 2526)]).run();
+    legeSpiel({ id: `${TEAM}:v`, match_id: 'v', season_id: 2526, status: 'finished', starts_at: vor(300) });
+    legeSpiel({ id: `${TEAM}:t`, match_id: 't', status: 'finished', starts_at: vor(60), competition_name: 'Testspiele Senioren m/w' });
+    mod.storeLineup(TEAM, 'v', seite([{ playerId: 'p-neu', goals: 50 }, { playerId: 'p-alt', goals: 60 }]));
+    mod.storeLineup(TEAM, 't', seite([{ playerId: 'p-neu', goals: 9 }]));
+    // In der Vorbereitung gibt es nur Testspiele — dann zählen sie, wie in Bilanz und Rekorden.
+    expect(mod.playerStats(TEAM).map(p => [p.name, p.goals, p.games])).toEqual([['Max Heute', 9, 1]]);
+
+    legeSpiel({ id: `${TEAM}:l`, match_id: 'l', status: 'finished', starts_at: vor(5) });
+    // Das erste Pflichtspiel ist beendet, seine Aufstellung noch nicht da: Es ist Saison, die Testspieltore zählen nicht mehr.
+    expect(mod.playerStats(TEAM)).toEqual([]);
+    mod.storeLineup(TEAM, 'l', seite([{ playerId: 'p-neu', goals: 4 }]));
+    expect(mod.playerStats(TEAM).map(p => [p.name, p.goals, p.games])).toEqual([['Max Heute', 4, 1]]);
+    expect(mod.playerMatchLog(TEAM, 'p-neu').map(g => g.matchId)).toEqual(['l']);
+    expect(mod.playerGames(TEAM).map(g => g.matchId)).toEqual(['l']);
+    // Die Seite eines einzelnen Spiels nennt weiter dessen Torschützen, auch Ehemalige mit Namen.
+    expect(mod.matchPlayers(TEAM, 't')[0]).toMatchObject({ name: 'Max Heute', goals: 9 });
+    expect(mod.matchPlayers(TEAM, 'v')[0]).toMatchObject({ name: 'Max Früher', goals: 60 });
+    // Der Kader ist der dieser Saison.
+    expect(mod.rosterFor(TEAM).map(r => r.name)).toEqual(['Max Heute']);
   });
 
   it('holt fehlende Aufstellungen auch, wenn der Tageslauf heute schon lief', async () => {

@@ -22,7 +22,6 @@ delete process.env.TELEGRAM_ADMIN_CHAT_IDS;
 delete process.env.TEAM_IDS;
 delete process.env.PRIMARY_COLOR; delete process.env.SECONDARY_COLOR; delete process.env.ACCENT_COLOR;
 delete process.env.SITE_URL; delete process.env.SITE_ENABLED;
-delete process.env.SITE_OPERATOR; delete process.env.SITE_FEEDBACK_MAIL;
 
 const TEAM = '96254';
 
@@ -486,6 +485,24 @@ describe('Meldungen', () => {
     expect(text).toContain('handball.net/match/m1');
   });
 
+  it('nennt nach einem Testspiel kein „erstes Saisontor“ — es käme beim nächsten Pflichtspiel noch einmal', async () => {
+    abonniere();
+    legeKader();
+    legeSpiel({ match_id: 'm0', status: 'finished', score_home: 25, score_away: 20, starts_at: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString(), notified_result: true });
+    dbRef.insert(schemaRef.handball_match_player).values({ id: `${TEAM}:m0:p-lieck`, team_id: TEAM, match_id: 'm0', player_id: 'p-lieck', number: 25, is_goalkeeper: false, goals: 0, seven_meter_goals: 0, seven_meter_attempts: 0, two_minutes: 0, updated_at: new Date().toISOString() }).run();
+    const endstand = async (competition: string): Promise<string> => {
+      dbRef.delete(schemaRef.handball_bot_sent).run();
+      dbRef.delete(schemaRef.handball_team_match).where(eq(schemaRef.handball_team_match.match_id, 'm1')).run();
+      legeSpiel({ starts_at: new Date(Date.now() - 90 * 60 * 1000).toISOString(), status: 'finished', score_home: 30, score_away: 22, competition_name: competition });
+      aufstellungsQuelle([{ player: { id: 'p-lieck' }, number: 25, goals: 3 }]);
+      const { deps, gesendet } = sammler();
+      await bot.pushHandballBot(new Date(), deps);
+      return gesendet.find(g => g.text.includes('🏁') && g.text.includes('30:22'))!.text;
+    };
+    expect(await endstand('Testspiele Senioren m/w')).not.toContain('Erstes Saisontor');
+    expect(await endstand('Kreisoberliga mB')).toContain('Erstes Saisontor: Eskil Lieck');
+  });
+
   it('schickt den Endstand als Karte mit dem Text als Unterschrift, wenn ein Bild-Weg da ist', async () => {
     abonniere();
     legeSpiel({ starts_at: new Date(Date.now() - 90 * 60 * 1000).toISOString(), status: 'finished', score_home: 30, score_away: 22, halftime_home: 15, halftime_away: 11 });
@@ -814,6 +831,7 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
       { id: `${TEAM}:m0:p-lieck`, team_id: TEAM, match_id: 'm0', player_id: 'p-lieck', number: 25, is_goalkeeper: false, goals: 4, seven_meter_goals: 0, seven_meter_attempts: 0, two_minutes: 0, updated_at: now },
       { id: `${TEAM}:m0:p-raab`, team_id: TEAM, match_id: 'm0', player_id: 'p-raab', number: 21, is_goalkeeper: false, goals: 0, seven_meter_goals: 0, seven_meter_attempts: 0, two_minutes: 0, updated_at: now },
     ]).run();
+    legeSpiel({ match_id: 'm0', status: 'finished', score_home: 25, score_away: 20, starts_at: new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString() });
     legeSpiel({ status: 'finished', score_home: 30, score_away: 22, halftime_home: 15, halftime_away: 11 });
     // Tabelle: vorher Platz 2, jetzt Platz 1.
     dbRef.insert(schemaRef.handball_standings).values({

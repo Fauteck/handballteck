@@ -154,7 +154,6 @@ const kurztext = (max: number) => leerOk(t => {
   return ok(t);
 });
 
-const mailadresse = leerOk(t => (t.length <= 120 && /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(t) ? ok(t) : fehler('Keine gültige E-Mail-Adresse.')));
 
 export const EINSTELLUNGEN: readonly Einstellung[] = [
   {
@@ -187,8 +186,8 @@ export const EINSTELLUNGEN: readonly Einstellung[] = [
   { key: 'SITE_ENABLED', gruppe: 'microsite', art: 'schalter', label: 'Microsite anbieten', standard: 'true', wirkung: 'sofort', hinweis: 'Die öffentliche Mannschaftsseite unter /<Team-ID>/. Aus: sie antwortet 404. Diese Einstellungsseite bleibt erreichbar.', pruefe: schalter },
   { key: 'SITE_PUSH_MAX', gruppe: 'microsite', art: 'zahl', label: 'Obergrenze Browser-Anmeldungen', standard: '2000', wirkung: 'sofort', hinweis: 'Darüber antwortet die Anmeldung mit 503, bis Platz ist.', ...zahl(1, 1_000_000) },
   { key: 'SITE_URL', gruppe: 'microsite', art: 'text', label: 'Eigene Domain der Seite', standard: '', wirkung: 'sofort', hinweis: 'Liefert ein Proxy die Seiten unter einer eigenen Domain aus, steht hier deren Wurzel (https, ohne Pfad). Webcal-Link, Feed und Vorschau zeigen dann dorthin.', pruefe: httpsWurzel(true) },
-  { key: 'SITE_OPERATOR', gruppe: 'microsite', art: 'text', label: 'Betreiber (Footer)', standard: '', wirkung: 'sofort', hinweis: 'Wer die Seite betreibt; steht im Footer.', pruefe: kurztext(120) },
-  { key: 'SITE_FEEDBACK_MAIL', gruppe: 'microsite', art: 'text', label: 'Rückmelde-Adresse (Footer)', standard: '', wirkung: 'sofort', hinweis: 'E-Mail-Adresse für Rückmeldungen; steht im Footer.', pruefe: mailadresse },
+  { key: 'SITE_IMPRINT_URL', gruppe: 'microsite', art: 'text', label: 'Impressum (Footer)', standard: 'https://woelfevoreifel.clubdesk.com/impressum', wirkung: 'sofort', hinweis: 'Adresse des Impressums, auf das der Footer jeder Seite verweist (https).', pruefe: httpsWurzel(true) },
+  { key: 'SITE_PRIVACY_URL', gruppe: 'microsite', art: 'text', label: 'Datenschutzhinweis (Footer)', standard: 'https://woelfevoreifel.clubdesk.com/datenschutz', wirkung: 'sofort', hinweis: 'Adresse des Datenschutzhinweises, auf den der Footer jeder Seite verweist (https).', pruefe: httpsWurzel(true) },
   { key: 'SITE_PREVIEW_TOKEN', gruppe: 'microsite', art: 'geheim', label: 'Vorschau-Schlüssel', standard: '', wirkung: 'sofort', hinweis: 'Mit /<Team-ID>/?vorab=<Schlüssel> zeigt die Seite, was noch nicht öffentlich ist. Mindestens 32 Zeichen. Wird nie angezeigt, nur ersetzt.', pruefe: vorschauSchluessel },
   { key: 'CLUBDESK_URL', gruppe: 'microsite', art: 'text', label: 'Vereinsseite bei ClubDesk', standard: '', wirkung: 'abruf', hinweis: 'Wurzel der Vereinsseite (https, ohne Pfad). Geholt wird einmal am Tag (und gleich nach einer geänderten Freigabe) das Gruppenbild und die Porträts; welche Mannschaft welche Fotos öffentlich zeigt, steht bei den Mannschaften.', pruefe: httpsWurzel(false) },
   { key: 'CLUBDESK_TEAMS', gruppe: 'mannschaften', art: 'liste', label: 'ClubDesk-Teamseiten', lang: true, versteckt: true, standard: '', wirkung: 'abruf', hinweis: 'Je Team-ID die Teamseite unter /spielbetrieb/teams-und-tabellen/ (75796=woelfe_1) oder eine Gruppe auf einer Seite mit Gruppenkacheln wie /spielbetrieb/kinderhandball (96254=kinderhandball:1000129, die Zahl aus c=GD1000129). Gepflegt in der Mannschaftszeile.', pruefe: clubdeskTeams },

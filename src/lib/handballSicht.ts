@@ -11,7 +11,10 @@ import { db, sqlite } from '../db';
 import { handball_team_match, handball_standings } from '../db/schema';
 import { teamLabelAusConfig, konfigurationsStand, teamGroups } from '../config';
 import { sourceTimeToUtc, type HandballLiveState, type HandballMatchEventItem, type HandballStandingRow } from './handballNetClient';
+import { laufendeSaison, ohneTestspiele } from './handballSaison';
 import { ausTeamSicht, laeuftGerade, anzeigeName, torfolgeAusZeile, readTeamIds, NACHFASSEN_BIS_MS, gewerteteSpiele } from './handballTeam';
+
+export { istTestspiel, ohneTestspiele } from './handballSaison';
 
 // ---------------------------------------------------------------------------
 // Sicht für den Tab
@@ -242,21 +245,6 @@ function sicht(r: typeof handball_team_match.$inferSelect, rated = false): Handb
   };
 }
 
-/**
- * Ein Testspiel: Die Quelle führt es als eigenen Wettbewerb („Testspiele
- * Senioren m/w"). Es zählt nicht in Bilanz und Rekorde der Saison — die
- * Tabelle zählt es auch nicht, und beide Zahlen stehen untereinander.
- */
-export function istTestspiel(m: { competition_name: string }): boolean {
-  return /\b(Testspiel|Freundschaftsspiel)/i.test(m.competition_name);
-}
-
-/** Die Spiele ohne Testspiele — außer es gibt nur Testspiele (Vorbereitung): dann alle. */
-export function ohneTestspiele<T extends { competition_name: string }>(spiele: readonly T[]): T[] {
-  const pflicht = spiele.filter(m => !istTestspiel(m));
-  return pflicht.length > 0 ? pflicht : [...spiele];
-}
-
 /** Der Wettbewerb mit den meisten Spielen — Testspiele nur, wenn es nichts anderes gibt. */
 export function hauptWettbewerb(spiele: ReadonlyArray<{ competition_name: string }>): string | null {
   const zaehler = new Map<string, number>();
@@ -385,19 +373,6 @@ export function mitLabelsInSpielen(vorlage: HandballOverview): HandballOverview 
  * Der Tab liest ausschließlich die Datenbank — **kein** Aufruf nach draußen.
  * Gefüllt hat sie der Job; steht dort nichts, sagt der Tab das.
  */
-/**
- * Die Spiele einer Mannschaft in ihrer laufenden Saison, aufsteigend nach
- * Anwurf. PRF-3-003: Spiele vergangener Saisons bleiben in der Datenbank,
- * die Übersicht trug sie aber mit — sie wuchs mit jeder Saison, und alte
- * Tabellen, Labels und Bilanzen mischten sich in die neue. Laufend ist die
- * Saison des jüngsten Spiels.
- */
-function laufendeSaison<T extends { starts_at: string; season_id: number }>(spiele: T[]): T[] {
-  const sortiert = spiele.sort((a, b) => a.starts_at.localeCompare(b.starts_at));
-  const saison = sortiert.at(-1)?.season_id;
-  return sortiert.filter(r => r.season_id === saison);
-}
-
 /**
  * Die Saison einer Mannschaft, wie sie gerade läuft: die des jüngsten Spiels.
  * `matches` ist aufsteigend nach Anwurf sortiert — `[0]` wäre nach einem

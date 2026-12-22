@@ -62,6 +62,8 @@ export class HandballBlockedError extends Error {
 export class HandballEmptyError extends Error {
   constructor(message: string) { super(message); this.name = 'HandballEmptyError'; }
 }
+/** Die Spielliste einer Mannschaft ist leer — anders als ein geänderter Aufbau betrifft das nur sie. */
+export class HandballKeinSpielplanError extends HandballEmptyError {}
 
 // ---------------------------------------------------------------------------
 // Token
@@ -444,7 +446,7 @@ export async function fetchTeamMatches(teamId: string, seasonId: number): Promis
   const body = await hnFetch<{ data?: RawMatch[] }>(path, MatchesAntwort);
   const rows = body.data ?? [];
   if (rows.length === 0) {
-    throw new HandballEmptyError(`handball.net: keine Spiele für Team ${teamId} in Saison ${seasonId} — Team-ID prüfen`);
+    throw new HandballKeinSpielplanError(`handball.net: keine Spiele für Team ${teamId} in Saison ${seasonId} — Team-ID prüfen`);
   }
   return rows.map(mapMatch).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }

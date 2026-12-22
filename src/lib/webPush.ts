@@ -9,6 +9,7 @@
  * Anmeldungen der Microsite auf einen Schlag ungültig (der Push-Dienst
  * antwortet dann 403).
  */
+import { createECDH } from 'crypto';
 import * as webpush from 'web-push';
 import { getSetting, setSetting } from './settings';
 import { serviceLog } from './serviceLogger';
@@ -109,8 +110,18 @@ export function resetPushConfigCache(): void {
 
 export const PUSH_TIMEOUT_MS = 10_000;
 
-/** Netzwerkfehler, nach denen ein späterer Versuch gelingen kann. */
-const VORUEBERGEHEND = new Set(['ETIMEDOUT', 'ESOCKETTIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EAI_AGAIN', 'EPIPE', 'ENETUNREACH', 'EHOSTUNREACH']);
+/** Ob sich mit den Schlüsseln einer Anmeldung überhaupt verschlüsseln lässt (P-256-Punkt, Auth-Geheimnis ab 16 Bytes). */
+function schluesselBrauchbar(target: PushTarget): boolean {
+  if (Buffer.from(target.auth, 'base64url').length < 16) return false;
+  try {
+    const ecdh = createECDH('prime256v1');
+    ecdh.generateKeys();
+    ecdh.computeSecret(Buffer.from(target.p256dh, 'base64url'));
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** Wirft nicht — der Aufrufer arbeitet eine Liste ab und darf nicht am ersten toten Gerät hängenbleiben. */
 export async function sendPush(target: PushTarget, payload: PushPayload): Promise<PushResult> {
@@ -129,15 +140,15 @@ export async function sendPush(target: PushTarget, payload: PushPayload): Promis
     return { status: 'sent' };
   } catch (err) {
     const statusCode = (err as { statusCode?: number })?.statusCode;
-    if (statusCode === 404 || statusCode === 410 || statusCode === 403) {
-      return { status: 'gone', reason: `HTTP ${statusCode}` };
-    }
+    // Nur 404 und 410 sagen, dass es diese Anmeldung nicht mehr gibt. Ein 403 gilt der Signatur (VAPID-Paar,
+    // Uhrzeit des Servers) und träfe alle Anmeldungen auf einmal — das zählt als Fehlversuch.
+    if (statusCode === 404 || statusCode === 410) return { status: 'gone', reason: `HTTP ${statusCode}` };
     if (statusCode) return { status: 'retry', reason: `HTTP ${statusCode}` };
-    // SEC-3-004: Ohne HTTP-Status kam die Nachricht nie beim Dienst an. Ein Netzwerkfehler (Zeitüberschreitung,
-    // Abbruch, DNS gerade nicht erreichbar) kann sich erholen; eine Domain, die es nicht gibt, oder ein
-    // Schlüssel, mit dem sich nicht verschlüsseln lässt, nicht — die Zeile bliebe sonst zwölf Fehlversuche lang.
-    const code = (err as { code?: string })?.code;
-    if (code && VORUEBERGEHEND.has(code)) return { status: 'retry', reason: code };
-    return { status: 'gone', reason: code ?? (err instanceof Error ? err.message : String(err)) };
+    // OBS-1-101: Ohne HTTP-Status kam keine Antwort. Das sagt nichts über die Anmeldung: Die Zeitüberschreitung
+    // von web-push trägt nicht einmal einen `code` („Socket timeout“), und ENOTFOUND bei einem bekannten
+    // Push-Dienst ist ein DNS-Ausfall hier. Tot ist die Zeile nur, wenn ihr Schlüssel nichts taugt (SEC-3-004);
+    // alles andere zählt der Aufrufer bis zu seiner Obergrenze.
+    const reason = (err as { code?: string })?.code ?? (err instanceof Error ? err.message : String(err));
+    return { status: schluesselBrauchbar(target) ? 'retry' : 'gone', reason };
   }
 }

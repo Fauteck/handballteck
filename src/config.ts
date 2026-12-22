@@ -355,12 +355,19 @@ export function sitePhotos(): Map<string, TeamPhotoRelease> {
   return out;
 }
 
-export function siteOperator(): string | null {
-  return env('SITE_OPERATOR') ?? null;
+/** Eine https-Adresse aus der Konfiguration, sonst der Standard. */
+function httpsAdresse(name: string, standard: string): string {
+  const v = env(name);
+  return v && URL.canParse(v) && new URL(v).protocol === 'https:' ? v : standard;
 }
 
-export function siteFeedbackMail(): string | null {
-  return env('SITE_FEEDBACK_MAIL') ?? null;
+/** Impressum und Datenschutzhinweis, auf die der Footer verweist — die Seiten des Vereins. */
+export function siteImprintUrl(): string {
+  return httpsAdresse('SITE_IMPRINT_URL', 'https://woelfevoreifel.clubdesk.com/impressum');
+}
+
+export function sitePrivacyUrl(): string {
+  return httpsAdresse('SITE_PRIVACY_URL', 'https://woelfevoreifel.clubdesk.com/datenschutz');
 }
 
 // --- Einstellungsseite ----------------------------------------------------------

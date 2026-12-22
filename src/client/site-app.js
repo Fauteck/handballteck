@@ -1,4 +1,12 @@
 (function () {
+  // Die Abschnitte, die sich während eines Spiels ändern, so wie der Server sie geschickt hat — festgehalten,
+  // bevor dieses Skript etwas daran ändert. Der Live-Abruf ersetzt nur, was sich dagegen unterscheidet.
+  // Mannschaftsseite: Spiel, Letztes, Tabelle, Spielplan; Startseite: Läuft gerade, Heim- und Auswärtsspiele, Stand; Tafel.
+  var LIVE_ABSCHNITTE = ['naechstes', 'letztes', 'tabelle', 'spielplan', 'live', 'heute', 'heimspiele', 'auswaertsspiele', 'letztes-wochenende', 'stand', 'tafel'];
+  function alsText(el) { return el ? el.outerHTML : ''; }
+  var vomServer = { kopf: alsText(document.querySelector('.hero .stats')) };
+  LIVE_ABSCHNITTE.forEach(function (id) { vomServer[id] = alsText(document.getElementById(id)); });
+
   // Der Service Worker gehört zur Seite, nicht nur zum Push: Er hält die
   // zuletzt geladene Fassung für den Fall ohne Netz vor.
   // Nur die Mannschaftsseite trägt ein Manifest; Spiel- und Übersichtsseite liegen eine Ebene tiefer und haben keinen eigenen Worker.
@@ -9,8 +17,9 @@
   var farbeVorgabe = /[?&]farbe=(dunkel|hell)(&|$)/.exec(location.search);
   if (farbeVorgabe) mitnehmen.push('farbe=' + farbeVorgabe[1]);
   if (!/[?&]kompakt=1(&|$)/.test(location.search)) mitnehmen.shift();
-  if (mitnehmen.length > 0) {
-    Array.prototype.forEach.call(document.querySelectorAll('a[href]'), function (a) {
+  function verweiseErgaenzen(wurzel) {
+    if (mitnehmen.length === 0) return;
+    Array.prototype.forEach.call(wurzel.querySelectorAll('a[href]'), function (a) {
       var href = a.getAttribute('href') || '';
       if (/^(https?:|mailto:|webcal:|#)/.test(href) || a.hasAttribute('download') || a.hasAttribute('data-install')) return;
       var teile = href.split('#');
@@ -19,6 +28,7 @@
       a.setAttribute('href', teile[0] + (teile[0].indexOf('?') >= 0 ? '&' : '?') + fehlt.join('&') + (teile[1] ? '#' + teile[1] : ''));
     });
   }
+  verweiseErgaenzen(document);
 
   // UXA-1/UXA-2: Im Rahmen der Vereinsseite meldet die Seite ihre Höhe und jeden Seitenwechsel nach außen.
   // Das Skript der Vereinsseite (README → Einbetten) passt damit den Rahmen an und springt nach
@@ -108,6 +118,8 @@
   var sortWahl = {};
   function sortierungEinrichten() {
   Array.prototype.forEach.call(document.querySelectorAll('[data-sorttable]'), function (sortTabelle) {
+    if (sortTabelle.hasAttribute('data-sortbereit')) return;
+    sortTabelle.setAttribute('data-sortbereit', '');
     var abschnitt = sortTabelle.closest('section');
     var sortLeiste = abschnitt ? abschnitt.querySelector('[data-sortbar]') : null;
     var sortKey = {
@@ -151,18 +163,24 @@
   // sonst ein Fenster mit den Zielen und Link kopieren / Bild kopieren / Bild speichern.
   // Das Bild wird vorab geladen: Safari verlangt, dass share() sofort auf den Tipp folgt.
   var bilder = {};
-  function bildLaden(rel) {
+  // `neu`: Nach einem Live-Tausch zeigt dieselbe Adresse ein anderes Bild (Verlegung, nächster Gegner).
+  function bildLaden(rel, neu) {
     var href = new URL(rel, location.href).href;
-    if (!bilder[href]) bilder[href] = fetch(href, { credentials: 'omit' }).then(function (r) { return r.ok ? r.blob() : null; }).catch(function () { return null; });
+    if (neu || !bilder[href]) bilder[href] = fetch(href, { credentials: 'omit', cache: neu ? 'no-cache' : 'default' }).then(function (r) { return r.ok ? r.blob() : null; }).catch(function () { return null; });
     return bilder[href];
   }
-  var teilKnoepfe = document.querySelectorAll('[data-teilen]');
   var bildBereit = {};
-  Array.prototype.forEach.call(teilKnoepfe, function (k) {
-    k.hidden = false;
-    var rel = k.getAttribute('data-bild');
-    if (rel) bildLaden(rel).then(function (b) { bildBereit[rel] = b; });
-  });
+  function teilenEinrichten(wurzel, neu) {
+    Array.prototype.forEach.call(wurzel.querySelectorAll('[data-teilen]'), function (k) {
+      k.hidden = false;
+      var rel = k.getAttribute('data-bild');
+      if (!rel) return;
+      if (neu) delete bildBereit[rel];
+      var laden = bildLaden(rel, neu);
+      laden.then(function (b) { if (bildLaden(rel) === laden) bildBereit[rel] = b; });
+    });
+  }
+  teilenEinrichten(document);
   var teilDialog = null;
   function teilFenster(k) {
     var url = k.getAttribute('data-url') || location.href;
@@ -367,7 +385,9 @@
   function klappenAnwenden() {
     Array.prototype.forEach.call(document.querySelectorAll('[data-klappe]'), function (sec) {
       var h2 = sec.querySelector(':scope > h2');
-      if (h2 && !h2.querySelector('.klappe')) {
+      // Schon eingerichtet: Nach einem Live-Abruf sind nur die ersetzten Abschnitte neu.
+      if (h2 && h2.querySelector('.klappe')) return;
+      if (h2) {
         var b = document.createElement('button');
         b.type = 'button';
         b.className = 'klappe';
@@ -466,12 +486,13 @@
     img.addEventListener('error', fehler);
   });
 
-  // Live-Modus: Läuft ein Spiel, holt die Seite alle 30 Sekunden ihren eigenen
-  // Stand und tauscht Spielstand, Kopfzeile, Tabelle und Spielplan aus. Ist das
-  // Spiel vorbei oder der Tab im Hintergrund, ruht sie. Fällt dabei ein Tor,
-  // zeigt ein kurzer Hinweis den neuen Stand und das Gerät vibriert (wo es das
-  // kann) — ohne Ton, solange die Seite offen ist.
-  if (document.body.hasAttribute('data-live')) {
+  // Live-Modus: Läuft ein Spiel, holt die Seite alle 15 Sekunden ihren eigenen
+  // Stand und tauscht aus, was sich geändert hat. Ohne Spiel wartet sie auf das
+  // nächste Live-Fenster (data-live-ab) und schaltet dann von selbst um; im
+  // Hintergrund ruht sie. Fällt ein Tor, zeigt ein kurzer Hinweis den neuen
+  // Stand und das Gerät vibriert (wo es das kann) — ohne Ton, solange die Seite
+  // offen ist. Seiten ohne data-live-ab (Spielseite, Hallenmonitor) bleiben, wie sie sind.
+  if (document.body.hasAttribute('data-live-ab')) {
     var hinweis = document.createElement('div');
     hinweis.className = 'toast';
     hinweis.setAttribute('role', 'status');
@@ -567,13 +588,26 @@
       new IntersectionObserver(function (eintraege) {
         var vorher = imBild;
         imBild = eintraege[eintraege.length - 1].isIntersecting;
-        if (imBild && !vorher) liveHolen();
+        if (imBild && !vorher) nachsehen(ZURUECK_MS);
       }).observe(document.body);
     }
-    var liveAus = false;
-    var liveTakt = setInterval(function () { liveHolen(); }, 15000);
+    // Außerhalb des Live-Fensters fragt die Seite nur selten nach (eine Verlegung kann den Anwurf vorziehen),
+    // nach der Rückkehr in den Tab schon ab einer Minute.
+    var RUHE_MS = 600000, ZURUECK_MS = 60000;
+    var zuletztGeholt = Date.now();
+    var unterwegsSeit = 0;
+    var imLiveFenster = function () {
+      var ab = Date.parse(document.body.getAttribute('data-live-ab') || '');
+      return document.body.hasAttribute('data-live') || ab <= Date.now();
+    };
+    function nachsehen(hoechstalter) {
+      if (imLiveFenster() || Date.now() - zuletztGeholt >= hoechstalter) liveHolen();
+    }
+    setInterval(function () { nachsehen(RUHE_MS); }, 15000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) nachsehen(ZURUECK_MS); });
+    window.addEventListener('pageshow', function (ev) { if (ev.persisted) nachsehen(0); });
     // Die Spieluhr zählt zwischen zwei Abrufen weiter — höchstens bis data-uhr-max Sekunden nach dem letzten Ereignis.
-    var uhrTakt = setInterval(function () {
+    setInterval(function () {
       document.querySelectorAll('[data-uhr]').forEach(function (el) {
         var basis = Number(el.getAttribute('data-uhr')), seit = Number(el.getAttribute('data-uhr-seit')), max = Number(el.getAttribute('data-uhr-max'));
         if (!isFinite(basis) || !isFinite(seit)) return;
@@ -601,50 +635,131 @@
     if (!ansage) { ansage = document.createElement('p'); ansage.id = 'live-ansage'; ansage.className = 'sr-only'; ansage.setAttribute('aria-live', 'polite'); document.body.appendChild(ansage); }
     var ansageText = function () { var b = document.getElementById('naechstes'); return b ? b.getAttribute('data-ansage') || '' : ''; };
     var letzteAnsage = ansageText();
+    var letzteStaende = staende(document);
+
+    // UXA-2-103: Der Fokus soll einen Tausch überstehen. Der Knoten ist danach ein anderer; wiedergefunden
+    // wird er an dem, was ihn ausmacht, und bei mehreren gleichen an seiner Stelle unter ihnen.
+    var FOKUSZIELE = 'a[href], button, input, select, summary, [tabindex]';
+    function kennung(el) {
+      return [el.tagName, el.id, el.className, el.getAttribute('href'), el.getAttribute('data-sb'), el.getAttribute('data-stumm'), el.getAttribute('data-sort'), el.getAttribute('value')].join('|');
+    }
+    function gleiche(abschnitt, k) {
+      return Array.prototype.filter.call(abschnitt.querySelectorAll(FOKUSZIELE), function (el) { return kennung(el) === k; });
+    }
+    function fokusMerken() {
+      var el = document.activeElement;
+      var abschnitt = el && el.closest ? el.closest(LIVE_ABSCHNITTE.map(function (id) { return '#' + id; }).join(',')) : null;
+      if (!abschnitt) return null;
+      var k = kennung(el);
+      return { el: el, abschnitt: abschnitt.id, kennung: k, stelle: gleiche(abschnitt, k).indexOf(el) };
+    }
+    function fokusZurueck(f) {
+      if (!f || f.el.isConnected) return;
+      var abschnitt = document.getElementById(f.abschnitt);
+      if (!abschnitt) return;
+      var treffer = gleiche(abschnitt, f.kennung);
+      var ziel = treffer[f.stelle] || treffer[0];
+      if (!ziel) { ziel = abschnitt; ziel.setAttribute('tabindex', '-1'); }
+      ziel.focus({ preventScroll: true });
+    }
+
+    /** Ein Abschnitt, den es vorher nicht gab (erstes Ergebnis, erster Spieltag): hinter seinen Vorgänger, sonst an den Anfang. */
+    function einfuegen(neu, vorlage) {
+      for (var v = vorlage.previousElementSibling; v; v = v.previousElementSibling) {
+        var anker = v.id ? document.getElementById(v.id) : null;
+        if (anker) { anker.after(neu); return; }
+      }
+      (document.querySelector('#inhalt > .col.main') || document.getElementById('inhalt')).prepend(neu);
+    }
+
+    /** Ersetzt einen Abschnitt, wenn der Server etwas anderes schickt als beim letzten Mal; sagt, ob etwas getauscht wurde. */
+    function abschnittTauschen(id, doc) {
+      var vorlage = doc.getElementById(id);
+      var text = alsText(vorlage);
+      if (text === vomServer[id]) return false;
+      var alt = document.getElementById(id);
+      // Im Spielplan liest gerade jemand ein aufgeklapptes Spiel: später.
+      if (id === 'spielplan' && alt && alt.querySelector('details[open]')) return false;
+      vomServer[id] = text;
+      if (!vorlage) { if (alt) alt.remove(); return true; }
+      var neu = document.importNode(vorlage, true);
+      if (alt) alt.replaceWith(neu); else einfuegen(neu, vorlage);
+      verweiseErgaenzen(neu);
+      teilenEinrichten(neu, true);
+      return true;
+    }
+
+    /** Übernimmt den neuen Stand. Was man aufgeklappt, gewählt oder angesteuert hat, bleibt. */
+    function uebernehmen(doc) {
+      var fokus = fokusMerken();
+      var tickerOffen = !!document.querySelector('#naechstes details.ticker[open]');
+      var reiterWahl = document.querySelector('#naechstes input.reiter-wahl:checked');
+      var reiterId = reiterWahl ? reiterWahl.id : null;
+      var saisonOffen = !!document.querySelector('#saison[open]');
+      var aufgeklappt = Array.prototype.map.call(document.querySelectorAll('[data-klappe]:not(.zu)'), function (sec) { return sec.id; });
+
+      var getauscht = LIVE_ABSCHNITTE.filter(function (id) { return abschnittTauschen(id, doc); });
+      var kopfNeu = doc.querySelector('.hero .stats'), kopfAlt = document.querySelector('.hero .stats');
+      if (kopfNeu && kopfAlt && kopfNeu.outerHTML !== vomServer.kopf) {
+        vomServer.kopf = kopfNeu.outerHTML;
+        kopfAlt.replaceWith(document.importNode(kopfNeu, true));
+      }
+      // Die Sprungleiste nennt den ersten Abschnitt „Nächstes Spiel“ oder „Läuft gerade“.
+      Array.prototype.forEach.call(document.querySelectorAll('[data-sprung] a[href^="#"]'), function (a) {
+        var neu = doc.querySelector('[data-sprung] a[href="' + a.getAttribute('href') + '"]');
+        if (neu && neu.textContent !== a.textContent) a.textContent = neu.textContent;
+      });
+      if (!getauscht.length) return;
+
+      sortierungEinrichten();
+      klappenAnwenden();
+      getauscht.forEach(function (id) {
+        var sec = document.getElementById(id);
+        if (sec && sec.hasAttribute('data-klappe') && aufgeklappt.indexOf(id) >= 0) klappeSetzen(sec, false, false);
+      });
+      if (getauscht.indexOf('spielplan') >= 0) planAnwenden();
+      var ticker = document.querySelector('#naechstes details.ticker');
+      if (ticker && tickerOffen) ticker.open = true;
+      var reiterNeu = reiterId ? document.getElementById(reiterId) : null;
+      if (reiterNeu) reiterNeu.checked = true;
+      var saison = document.querySelector('details#saison');
+      if (saison && saisonOffen) saison.open = true;
+      filterAnwenden();
+      steuerungAnwenden();
+      countdown();
+      fokusZurueck(fokus);
+      var neueAnsage = ansageText();
+      if (neueAnsage && neueAnsage !== letzteAnsage) ansage.textContent = neueAnsage;
+      letzteAnsage = neueAnsage;
+    }
+
     function liveHolen() {
-      if (liveAus || document.hidden || !imBild) return;
+      if (document.hidden || !imBild) return;
+      // Hängt ein Abruf, darf ihn nach einer halben Minute der nächste ablösen.
+      if (unterwegsSeit && Date.now() - unterwegsSeit < 30000) return;
+      var start = unterwegsSeit = Date.now();
       // Bedingt nachfragen: Ohne neuen Stand antwortet der Server mit 304 statt der ganzen Seite (PRF-1-002).
       fetch(location.pathname + location.search, { cache: 'no-cache', credentials: 'omit' })
         .then(function (res) { return res.ok ? res.text() : null; })
         .then(function (html) {
-          if (!html) return;
+          if (!html || start !== unterwegsSeit) return;
           var doc = new DOMParser().parseFromString(html, 'text/html');
-          torHinweis(staende(document), staende(doc));
-          var tickerOffen = !!document.querySelector('#naechstes details.ticker[open]');
-          var reiterWahl = document.querySelector('#naechstes input.reiter-wahl:checked');
-          var reiterId = reiterWahl ? reiterWahl.id : null;
-          var saisonOffen = !!document.querySelector('#saison[open]');
-          // Mannschaftsseite: Spiel, Letztes, Tabelle; Startseite: Läuft gerade, Heim- und Auswärtsspiele, Stand.
-          ['naechstes', 'letztes', 'tabelle', 'live', 'heute', 'heimspiele', 'auswaertsspiele', 'letztes-wochenende', 'stand'].forEach(function (id) {
-            var neu = doc.getElementById(id);
-            var alt = document.getElementById(id);
-            if (neu && alt) alt.replaceWith(neu);
-            else if (alt && !neu && id === 'live') alt.remove();
-          });
-          if (document.querySelector('[data-sorttable]')) sortierungEinrichten();
-          klappenAnwenden();
-          var ticker = document.querySelector('#naechstes details.ticker');
-          if (ticker && tickerOffen) ticker.open = true;
-          var reiterNeu = reiterId ? document.getElementById(reiterId) : null;
-          if (reiterNeu) reiterNeu.checked = true;
-          filterAnwenden();
-          var neueAnsage = ansageText();
-          if (neueAnsage && neueAnsage !== letzteAnsage) ansage.textContent = neueAnsage;
-          letzteAnsage = neueAnsage;
-          var saison = document.querySelector('details#saison');
-          if (saison && saisonOffen) saison.open = true;
-          var kopfNeu = doc.querySelector('.hero .stats');
-          var kopfAlt = document.querySelector('.hero .stats');
-          if (kopfNeu && kopfAlt) kopfAlt.replaceWith(kopfNeu);
-          var planNeu = doc.getElementById('spielplan');
-          var planAlt = document.getElementById('spielplan');
-          if (planNeu && planAlt && !planAlt.querySelector('details[open]')) { planAlt.replaceWith(planNeu); planAnwenden(); klappenAnwenden(); }
-          countdown();
-          steuerungAnwenden();
+          // Eine Antwort ohne diese Angabe ist nicht diese Seite (Wartungsseite eines Proxys).
+          if (!doc.body.hasAttribute('data-live-ab')) return;
+          zuletztGeholt = start;
+          var neueStaende = staende(doc);
+          torHinweis(letzteStaende, neueStaende);
+          letzteStaende = neueStaende;
+          document.body.toggleAttribute('data-live', doc.body.hasAttribute('data-live'));
+          document.body.setAttribute('data-live-ab', doc.body.getAttribute('data-live-ab'));
+          // Ist ein Fenster offen (Steckbrief, Teilen, Benachrichtigungen), bleibt die Seite dahinter stehen,
+          // bis es zu ist: Der Tausch risse es weg oder nähme dem Fokus sein Ziel nach dem Schließen.
+          if (document.querySelector('dialog[open]')) zuletztGeholt = 0;
+          else uebernehmen(doc);
           titelSetzen();
-          if (!doc.body.hasAttribute('data-live')) { document.body.removeAttribute('data-live'); liveAus = true; clearInterval(liveTakt); clearInterval(uhrTakt); titelSetzen(); }
         })
-        .catch(function () {});
+        .catch(function () {})
+        .then(function () { if (start === unterwegsSeit) unterwegsSeit = 0; });
     }
   }
 
@@ -851,6 +966,41 @@
     }
   }
 
+  // UXA-2-106: Der Browser behält seine Anmeldung auch, wenn der Server sie nicht (mehr) hat. „Eingeschaltet“
+  // steht hier deshalb nur, wenn beide sie kennen.
+  function senden(pfad, methode, daten) {
+    return fetch(pfad, { method: methode, headers: { 'Content-Type': 'application/json' }, credentials: 'omit', body: JSON.stringify(daten) });
+  }
+  function eintragen(sub, w) {
+    return senden('./push', 'POST', { subscription: sub.toJSON(), lead: w.topics.indexOf('upcoming') >= 0 ? w.lead : 'aus', topics: w.topics }).then(function (res) {
+      if (res.ok) { merken(w); return; }
+      return res.json().catch(function () { return {}; }).then(function (antwort) {
+        var fehler = new Error(antwort.message || 'Das hat nicht geklappt — bitte noch einmal versuchen.');
+        fehler.vomServer = true;
+        // Bei diesen beiden hat der Server sicher keine Anmeldung für dieses Gerät.
+        fehler.nichtEingetragen = antwort.error === 'push_failed' || antwort.error === 'push_full';
+        throw fehler;
+      });
+    });
+  }
+  function verwerfen(sub) {
+    return sub.unsubscribe().catch(function () {}).then(function () { vergessen(); zeige(null); });
+  }
+  // Kennt der Server die Anmeldung dieses Geräts nicht, trägt die Seite sie mit der gemerkten Wahl neu ein;
+  // ohne gemerkte Wahl ist sie nie zustande gekommen. Ohne Antwort bleibt alles, wie es ist.
+  function abgleichen(sub) {
+    if (!sub) return Promise.resolve(null);
+    return senden('./push/status', 'POST', { endpoint: sub.endpoint })
+      .then(function (res) { return res.ok ? res.json() : null; })
+      .catch(function () { return null; })
+      .then(function (antwort) {
+        if (!antwort || antwort.known !== false) return sub;
+        // Scheitert das, steht hier „nicht eingeschaltet“; die Wahl bleibt gemerkt, der nächste Besuch versucht es wieder.
+        if (gemerkt()) return eintragen(sub, wahl()).then(function () { return sub; }, function () { return null; });
+        return verwerfen(sub).then(function () { return null; });
+      });
+  }
+
   var reg = null;
   var config = null;
   navigator.serviceWorker.register('./sw.js', { scope: './' })
@@ -864,8 +1014,7 @@
     .then(function (sub) {
       if (!config || !config.enabled) return;
       setzeWahl(gemerkt());
-      zeige(sub);
-      auffrischen();
+      return abgleichen(sub).then(function (gueltig) { zeige(gueltig); auffrischen(); });
     })
     .catch(function () { say('Benachrichtigungen lassen sich gerade nicht einrichten.'); });
 
@@ -877,18 +1026,22 @@
     Promise.resolve(Notification.permission === 'granted' ? 'granted' : Notification.requestPermission())
       .then(function (perm) {
         if (perm !== 'granted') { zeige(null); throw new Error('abgelehnt'); }
-        return reg.pushManager.getSubscription().then(function (sub) {
-          return sub || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(config.public_key) });
+        return reg.pushManager.getSubscription();
+      })
+      .then(function (vorhanden) {
+        return Promise.resolve(vorhanden || reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(config.public_key) })).then(function (sub) {
+          return eintragen(sub, wahl()).then(function () { zeige(sub); }, function (err) {
+            // Eine gerade erst angelegte Anmeldung ohne Eintrag auf dem Server wieder wegnehmen — sonst zeigte
+            // die Seite nach dem Neuladen „Eingeschaltet“, und es käme nie etwas an.
+            if (vorhanden && !err.nichtEingetragen) throw err;
+            return verwerfen(sub).then(function () { throw err; });
+          });
         });
       })
-      .then(function (sub) {
-        var w = wahl();
-        return fetch('./push', {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'omit',
-          body: JSON.stringify({ subscription: sub.toJSON(), lead: w.topics.indexOf('upcoming') >= 0 ? w.lead : 'aus', topics: w.topics })
-        }).then(function (res) { if (!res.ok) throw new Error('server'); merken(w); zeige(sub); });
+      .catch(function (err) {
+        if (err && err.message === 'abgelehnt') return;
+        say(err && err.vomServer ? err.message : 'Das hat nicht geklappt — bitte noch einmal versuchen.');
       })
-      .catch(function (err) { if (err && err.message !== 'abgelehnt') say('Das hat nicht geklappt — bitte noch einmal versuchen.'); })
       .then(function () { btnOn.disabled = false; });
   });
 
@@ -897,7 +1050,7 @@
     btnOff.disabled = true;
     reg.pushManager.getSubscription().then(function (sub) {
       if (!sub) return null;
-      return fetch('./push', { method: 'DELETE', headers: { 'Content-Type': 'application/json' }, credentials: 'omit', body: JSON.stringify({ endpoint: sub.endpoint }) })
+      return senden('./push', 'DELETE', { endpoint: sub.endpoint })
         .catch(function () {})
         .then(function () { return sub.unsubscribe(); });
     }).then(function () { vergessen(); zeige(null); say('Ausgeschaltet.'); }).catch(function () { say('Abmelden hat nicht geklappt.'); })

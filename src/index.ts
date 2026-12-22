@@ -9,7 +9,7 @@ import { runMigrations } from './db/migrate';
 import { buildServer } from './server';
 import { port, teamIds, publicUrl, adminPort, adminPassword, ADMIN_PASSWORD_MIN } from './config';
 import { beiAenderung, setzeSyncAktion } from './lib/settingsStore';
-import { syncHandballTeams, naechsterAbstandMs } from './lib/handballTeam';
+import { syncHandballTeams, naechsterAbstandMs, abrufsperrenAufheben } from './lib/handballTeam';
 import { handballOverview } from './lib/handballSicht';
 import { clubdeskHolen, clubdeskFaelligMachen } from './lib/clubdesk';
 import { registerHandballBotAtBoot, refreshHandballWebhookInfo } from './lib/handballBotBasis';
@@ -46,8 +46,8 @@ async function taktLauf(vonHand: boolean): Promise<void> {
   try {
     const result = await syncHandballTeams(vonHand);
     if (result.status === 'not_configured') { serviceLog.warn('[sync] Keine Mannschaft eingetragen (TEAM_IDS)'); return; }
-    // Ein Lauf, der nur für einen Teil der Mannschaften scheiterte, verteilt, was er hat.
-    if (result.status !== 'ok' && !result.teilweise) return;
+    // ARC-2-102: Verteilt wird auch nach einem gescheiterten Abruf. Bot und Push lesen die Datenbank —
+    // eine Ankündigung in einer Stunde hängt nicht daran, ob handball.net gerade antwortet.
     const bot = await pushHandballBot();
     const site = await pushHandballSite();
     try { await pflegeHandballBotBeschreibung(); } catch (err) {
@@ -62,7 +62,7 @@ async function taktLauf(vonHand: boolean): Promise<void> {
     } catch (err) {
       serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[clubdesk] Abruf gescheitert');
     }
-    serviceLog.info({ teams: result.teams, fetched: result.fetched + bot.fetches, bot: bot.recipients, site: site.recipients }, '[sync] Lauf beendet');
+    serviceLog.info({ abruf: result.status, teams: result.teams, fetched: result.fetched + bot.fetches, bot: bot.recipients, site: site.recipients }, '[sync] Lauf beendet');
   } catch (err) {
     serviceLog.error({ err: err instanceof Error ? err.message : String(err) }, '[sync] Lauf gescheitert');
   }
@@ -103,6 +103,8 @@ async function main(): Promise<void> {
     // Eine geänderte Foto-Freigabe soll nicht bis zum nächsten Tagesabruf der Vereinsseite warten.
     const fotos = keys.some(k => ['CLUBDESK_URL', 'CLUBDESK_TEAMS', 'SITE_PHOTOS'].includes(k));
     if (fotos) clubdeskFaelligMachen();
+    // Eine berichtigte Team-ID soll nicht auf das Ende der Pause warten, die die falsche ausgelöst hat.
+    if (keys.includes('TEAM_IDS')) abrufsperrenAufheben();
     if (fotos || keys.some(k => ['TEAM_IDS', 'CLUB_TEAM_IDS', 'CLUB_NAME'].includes(k))) void einTakt();
   });
   if (!adminPassword()) {

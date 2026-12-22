@@ -5,12 +5,34 @@
  *
  * Aus `handballTeam.ts` gelöst; dort bleiben Abruf und Speichern.
  */
-import { and, eq } from 'drizzle-orm';
+import { eq } from 'drizzle-orm';
 import { db } from '../db';
 import { handball_team_match, handball_roster, handball_match_player } from '../db/schema';
 import { type HandballStandingRow } from './handballNetClient';
 import type { HandballStandingsView } from './handballSicht';
 import { anzeigeName } from './handballNamen';
+import { laufendeSaison, ohneTestspiele } from './handballSaison';
+
+type Aufstellungszeile = typeof handball_match_player.$inferSelect;
+
+function aufstellungen(teamId: string): Aufstellungszeile[] {
+  return db.select().from(handball_match_player).where(eq(handball_match_player.team_id, teamId)).all();
+}
+
+/**
+ * ARC-2-103: Die Aufstellungszeilen, die zur Saison zählen — laufende Saison, ohne Testspiele, wie
+ * in Bilanz und Rekorden. Vorher summierte die Torjägerliste alles, was in der Datenbank steht:
+ * die Vorbereitung und nach dem Sommer auch die Vorsaison. Ob es schon Pflichtspiele gibt,
+ * entscheiden die beendeten Spiele, nicht die Aufstellungen — die kommen später.
+ */
+function saisonAufstellungen(teamId: string): Aufstellungszeile[] {
+  const zeilen = aufstellungen(teamId);
+  const mitAufstellung = new Set(zeilen.map(z => z.match_id));
+  const spiele = laufendeSaison(db.select().from(handball_team_match).where(eq(handball_team_match.team_id, teamId)).all())
+    .filter(m => m.status === 'finished' || mitAufstellung.has(m.match_id));
+  const zaehlt = new Set(ohneTestspiele(spiele).map(m => m.match_id));
+  return zeilen.filter(z => zaehlt.has(z.match_id));
+}
 
 export interface HandballPlayerStats {
   playerId: string;
@@ -30,8 +52,8 @@ export interface HandballPlayerStats {
  * nicht steht, heißt „Nr. N".
  */
 export function playerStats(teamId: string, opts: { excludeMatchId?: string } = {}): HandballPlayerStats[] {
-  const namen = new Map(rosterFor(teamId).map(r => [r.playerId, r.name]));
-  const zeilen = db.select().from(handball_match_player).where(eq(handball_match_player.team_id, teamId)).all()
+  const namen = playerNames(teamId);
+  const zeilen = saisonAufstellungen(teamId)
     .filter(z => !opts.excludeMatchId || z.match_id !== opts.excludeMatchId)
     .sort((a, b) => a.updated_at.localeCompare(b.updated_at));
   const out = new Map<string, HandballPlayerStats>();
@@ -72,7 +94,7 @@ export interface HandballRosterName {
 function aufstellungsMerkmale(teamId: string): Map<string, { number: number; goalkeeper: boolean; captain: boolean }> {
   const start = new Map(db.select({ id: handball_team_match.match_id, s: handball_team_match.starts_at }).from(handball_team_match)
     .where(eq(handball_team_match.team_id, teamId)).all().map(r => [r.id, r.s]));
-  const zeilen = db.select().from(handball_match_player).where(eq(handball_match_player.team_id, teamId)).all()
+  const zeilen = aufstellungen(teamId)
     .sort((a, b) => (start.get(a.match_id) ?? '').localeCompare(start.get(b.match_id) ?? ''));
   const out = new Map<string, { number: number; goalkeeper: boolean; captain: boolean }>();
   for (const z of zeilen) {
@@ -83,23 +105,44 @@ function aufstellungsMerkmale(teamId: string): Map<string, { number: number; goa
   return out;
 }
 
+type Kaderzeile = typeof handball_roster.$inferSelect;
+
+function kaderzeilen(teamId: string): Kaderzeile[] {
+  return db.select().from(handball_roster).where(eq(handball_roster.team_id, teamId)).all();
+}
+
+/** Die Quelle maskiert manche Namen auch im Kader („*" „*") — dann bleibt nichts übrig und es zählt die Nummer, nicht „* *". */
+function klarname(r: Kaderzeile): string {
+  return `${r.first_name} ${r.last_name}`.replace(/\*+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 /**
- * Der gespeicherte Kader einer Mannschaft — Spieler zuerst, nach Nummer,
+ * Name je Spieler-ID — auch für Ehemalige, die in Aufstellungen und Tickern früherer Spiele
+ * stehen. Den heutigen Kader liefert `rosterFor`.
+ */
+export function playerNames(teamId: string): Map<string, string> {
+  const merkmale = aufstellungsMerkmale(teamId);
+  return new Map(kaderzeilen(teamId).map(r => [r.player_id, klarname(r) || `Nr. ${r.number ?? merkmale.get(r.player_id)?.number ?? '?'}`]));
+}
+
+/**
+ * Der Kader einer Mannschaft in der jüngsten Saison, zu der einer gespeichert ist — Spieler
+ * zuerst, nach Nummer,
  * dann Stab. Wer im Kader ohne Nummer steht, aber gespielt hat, bekommt die
  * zuletzt getragene aus der Aufstellung (drei von neunzehn am 27.09.2026);
  * wer je im Tor stand, ist als Torwart markiert.
  */
 export function rosterFor(teamId: string): HandballRosterName[] {
   const merkmale = aufstellungsMerkmale(teamId);
-  return db.select().from(handball_roster).where(eq(handball_roster.team_id, teamId)).all()
+  const alle = kaderzeilen(teamId);
+  const saison = Math.max(...alle.map(r => r.season_id));
+  return alle.filter(r => r.season_id === saison)
     .map(r => {
       const m = merkmale.get(r.player_id);
       const number = r.number ?? m?.number ?? null;
-      // Die Quelle maskiert manche Namen auch im Kader („*" „*") — dann zählt die Nummer, nicht „* *".
-      const klarname = `${r.first_name} ${r.last_name}`.replace(/\*+/g, ' ').replace(/\s+/g, ' ').trim();
       return {
         playerId: r.player_id,
-        name: klarname || `Nr. ${number ?? '?'}`,
+        name: klarname(r) || `Nr. ${number ?? '?'}`,
         number,
         numberSource: r.number !== null ? 'roster' as const : m ? 'lineup' as const : null,
         goalkeeper: m?.goalkeeper ?? false,
@@ -112,9 +155,9 @@ export function rosterFor(teamId: string): HandballRosterName[] {
 
 /** Bester Torschütze je Spiel — für die Ergebnisliste. */
 export function matchTopScorers(teamId: string): Map<string, { name: string; goals: number }> {
-  const namen = new Map(rosterFor(teamId).map(r => [r.playerId, r.name]));
+  const namen = playerNames(teamId);
   const out = new Map<string, { name: string; goals: number }>();
-  for (const z of db.select().from(handball_match_player).where(eq(handball_match_player.team_id, teamId)).all()) {
+  for (const z of aufstellungen(teamId)) {
     if (z.goals <= 0) continue;
     const bisher = out.get(z.match_id);
     if (!bisher || z.goals > bisher.goals) out.set(z.match_id, { name: namen.get(z.player_id) ?? `Nr. ${z.number}`, goals: z.goals });
@@ -135,7 +178,7 @@ export interface HandballPlayerMatch {
 /** Der Verlauf eines Spielers über die Saison — Tore je Spiel, chronologisch. */
 export function playerMatchLog(teamId: string, playerId: string): HandballPlayerMatch[] {
   const spiele = new Map(db.select().from(handball_team_match).where(eq(handball_team_match.team_id, teamId)).all().map(r => [r.match_id, r]));
-  return db.select().from(handball_match_player).where(and(eq(handball_match_player.team_id, teamId), eq(handball_match_player.player_id, playerId))).all()
+  return saisonAufstellungen(teamId).filter(z => z.player_id === playerId)
     .map(z => {
       const m = spiele.get(z.match_id);
       const heim = m ? m.home_id === teamId : true;
@@ -155,13 +198,22 @@ export interface HandballPlayerGame {
 }
 
 /**
- * Jede gespeicherte Aufstellungszeile mit Namen — die Rohform für `/rekorde`
+ * Jede Aufstellungszeile der Saison mit Namen — die Rohform für `/rekorde`
  * („meiste Tore eines Spielers in einem Spiel"). Sortiert nach Toren, dann
  * nach Name, damit ein Gleichstand stabil bleibt.
  */
 export function playerGames(teamId: string): HandballPlayerGame[] {
-  const namen = new Map(rosterFor(teamId).map(r => [r.playerId, r.name]));
-  return db.select().from(handball_match_player).where(eq(handball_match_player.team_id, teamId)).all()
+  return mitNamen(teamId, saisonAufstellungen(teamId));
+}
+
+/** Dasselbe für ein einzelnes Spiel — auch ein Testspiel oder eines der Vorsaison hat Torschützen. */
+export function matchPlayers(teamId: string, matchId: string): HandballPlayerGame[] {
+  return mitNamen(teamId, aufstellungen(teamId).filter(z => z.match_id === matchId));
+}
+
+function mitNamen(teamId: string, zeilen: Aufstellungszeile[]): HandballPlayerGame[] {
+  const namen = playerNames(teamId);
+  return zeilen
     .map(z => ({
       playerId: z.player_id, name: namen.get(z.player_id) ?? `Nr. ${z.number}`, number: z.number,
       matchId: z.match_id, goals: z.goals, sevenMeterGoals: z.seven_meter_goals, twoMinutes: z.two_minutes,

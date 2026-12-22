@@ -37,16 +37,16 @@
  * am Stand der Übersicht (`updated_at`) und an einer kurzen Frist.
  */
 
-import { sitePhotos, siteOperator, siteFeedbackMail, clubName } from '../config';
-import { vereinsName, rosterFor, playerStats, playerMatchLog, readPalette, tendenzReferenz, opponentFormFor } from './handballTeam';
-import { seitenUebersicht, aktuellesSpiel, HANDBALL_GROUPS, NACHLAUF_FEST_MS, type HandballGroup, type HandballTeamView, type HandballMatchView } from './handballSicht';
+import { sitePhotos, siteImprintUrl, sitePrivacyUrl, clubName } from '../config';
+import { vereinsName, playerNames, playerStats, playerMatchLog, readPalette, tendenzReferenz, opponentFormFor } from './handballTeam';
+import { seitenUebersicht, aktuellesSpiel, ohneTestspiele, HANDBALL_GROUPS, NACHLAUF_FEST_MS, type HandballGroup, type HandballTeamView, type HandballMatchView } from './handballSicht';
 import { vervollstaendigePalette } from './handballTableImage';
 import { bildKader, bildVerlauf, bildSaison, textSaison, alsKlartext } from './handballBot';
 import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
 import type { HandballStandingRow } from './handballNetClient';
 import { inhaltsHash, SITE_SW_JS, SITE_APP_JS, SITE_THEME_JS } from './handballSiteAssets';
 import { hatGruppenbild, portraits } from './clubdesk';
-import { SITE_TITEL, logoPfad, h, DATUM_LANG, DATUM_KURZ, ZEIT, STAND, datumKurz, saisonLabel, gegnerVon, punkteText, standHeimGast, statusWort, routenLinks, eigeneZeile, gespielt, sprungleisteHtml, klappe, istLiveFenster, ICON, ico, teilenHtml, TAG_ISO, tageBis, inTagen } from './handballSiteBasis';
+import { SITE_TITEL, logoPfad, h, DATUM_LANG, DATUM_KURZ, ZEIT, STAND, datumKurz, saisonLabel, gegnerVon, punkteText, standHeimGast, statusWort, routenLinks, eigeneZeile, gespielt, sprungleisteHtml, klappe, liveAttribute, ICON, ico, teilenHtml, TAG_ISO, tageBis, inTagen } from './handballSiteBasis';
 import { siteCssText } from './handballSiteDateien';
 import { spielDetailsHtml, liveSpielHtml, vorabKaderHtml, fazitHtml } from './handballSiteLive';
 // Aus dieser Datei gelöst (2026-11-30); weiter von hier exportiert, damit Aufrufer bleiben, wie sie sind.
@@ -89,18 +89,10 @@ export interface SiteRenderOptions {
   vorschau?: string | null;
 }
 
-/**
- * Wer die Seite baut und wohin Rückmeldungen gehen — steht im Footer jeder
- * Mannschaftsseite, aus `SITE_OPERATOR` und `SITE_FEEDBACK_MAIL`. Eine
- * Eigenschaft der Instanz, nicht der Mannschaft; ohne beides fehlt der Satz.
- */
-export function betreiberZeile(): string {
-  const wer = siteOperator();
-  const mail = siteFeedbackMail();
-  if (!wer && !mail) return '';
-  const teile = [`Ein nicht-kommerzielles Projekt${wer ? ` von ${h(wer)}` : ''} — ohne Verbindung zum Verein oder zu handball.net.`];
-  if (mail) teile.push(`Fehler gesehen, Wunsch offen? Feedback an <a href="mailto:${h(mail)}">${h(mail)}</a>.`);
-  return `<div class="betreiber">${teile.join(' ')}</div>`;
+/** Impressum und Datenschutzhinweis des Vereins — der Schluss des Footers jeder Seite, auch eingebettet. */
+export function rechtlichesHtml(): string {
+  const verweis = (url: string, text: string) => `<a href="${h(url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+  return `<div class="rechtliches">${verweis(siteImprintUrl(), 'Impressum')} · ${verweis(sitePrivacyUrl(), 'Datenschutzhinweis')}</div>`;
 }
 
 function formStrip(team: HandballTeamView): string {
@@ -258,7 +250,7 @@ function naechstesSpielHtml(team: HandballTeamView, now: Date, baseUrl: string):
     <span class="muted small">${h(m.competition_name)}${m.round ? `, ${m.round}. Spieltag` : ''}</span>
   </div>
   <p class="livehinweis"><span class="punkt" aria-hidden="true"></span><span><b>Live ab Anwurf:</b> Ab ${h(ZEIT.format(start))} Uhr zeigt diese Seite hier den Spielstand und die Tore. Sie aktualisiert sich alle 15 Sekunden, meldet Tore mit Vibration und schaltet sich 20 Minuten vorher selbst um.</span></p>
-  ${m.vorab_aufstellung && m.vorab_aufstellung.length > 0 ? vorabKaderHtml(m.vorab_aufstellung, new Map(rosterFor(team.team_id).map(r => [r.playerId, r.name] as const))) : ''}
+  ${m.vorab_aufstellung && m.vorab_aufstellung.length > 0 ? vorabKaderHtml(m.vorab_aufstellung, playerNames(team.team_id)) : ''}
   ${gegnerSteckbriefHtml(team, m, now)}
   <div class="row mt-14">
     ${teilenHtml({ url: baseUrl, titel: `${m.home_name} gegen ${m.away_name}`, text: `${m.home_name} gegen ${m.away_name} · ${DATUM_LANG.format(start)}, ${ZEIT.format(start)} Uhr${halle ? ` · ${halle}` : ''}`, bild: './bild/spiel.png' }).replace('class="btn teilen"', 'class="btn ghost teilen"')}
@@ -494,11 +486,12 @@ const TOR_FARBEN = ['var(--lk)', 'var(--tf1)', 'var(--tf2)', 'var(--tf3)', 'var(
 /**
  * Die Tore der besten Torschützen über die Saison — je Spieler eine
  * Linie mit der Summe nach jedem gespielten Spiel (die Legende nennt die
- * Namen); null unter zwei Spielen oder ohne Tore.
+ * Namen); null unter zwei Spielen oder ohne Tore. Testspiele zählen wie in
+ * `playerStats` nicht mit, sonst stünden sie als Spiele ohne Tore da.
  */
 export function torverlaufHtml(team: HandballTeamView): string | null {
   const top = playerStats(team.team_id).filter(p => p.goals > 0).slice(0, 5);
-  const spiele = gespielt(team);
+  const spiele = ohneTestspiele(gespielt(team));
   if (top.length === 0 || spiele.length < 2) return null;
   const reihen = top.map(p => {
     const je = new Map(playerMatchLog(team.team_id, p.playerId).map(l => [l.matchId, l.goals]));
@@ -717,7 +710,7 @@ ${ogBild ? `<meta property="og:image" content="${h(ogBild)}">\n<meta property="o
 <script src="./theme.js?v=${inhaltsHash(SITE_THEME_JS)}"></script>
 <link rel="stylesheet" href="./site.css?v=${siteCssText().hash}">
 </head>
-<body${istLiveFenster(naechstes, now) ? ' data-live="1"' : ''}>
+<body${liveAttribute(team.matches, now)}>
 <a class="skip" href="#inhalt">Zum Inhalt</a>
 ${opts.vorschau ? '<div class="vorschau-band" role="note">Vorschau — nur über deinen Vorschau-Link erreichbar. Fotos von der Vereinsseite, Rechte noch nicht geklärt.</div>' : ''}
 <div class="offline" data-offline role="status" hidden>Du bist offline — gezeigt wird der zuletzt geladene Stand.</div>
@@ -747,7 +740,7 @@ ${abschnitte.spielplan}
 <footer class="wrap">
   <div>Daten von <a href="https://www.handball.net/team/${encodeURIComponent(team.team_id)}" target="_blank" rel="noopener noreferrer">handball.net</a>${wettbewerb ? ` · ${h(wettbewerb)}` : ''}${opts.stand ? ` · Stand ${h(STAND.format(new Date(opts.stand)))} Uhr` : ''}.
   Spielzeiten in deutscher Ortszeit.</div>
-  ${betreiberZeile()}
+  ${rechtlichesHtml()}
 </footer>
 ${verpassen.dialog}
 <script src="./app.js?v=${inhaltsHash(SITE_APP_JS)}" defer></script>

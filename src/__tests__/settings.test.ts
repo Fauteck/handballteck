@@ -37,8 +37,7 @@ describe('Register', () => {
     expect(p('SITE_PREVIEW_TOKEN', 'a'.repeat(32)).ok).toBe(true);
     expect(p('TELEGRAM_INVITE_CODE', 'mit leerzeichen').ok).toBe(false);
     expect(p('TELEGRAM_ADMIN_CHAT_IDS', '12, -100123, 12')).toEqual({ ok: true, wert: '12,-100123' });
-    expect(p('SITE_FEEDBACK_MAIL', 'kein-at').ok).toBe(false);
-    expect(p('SITE_OPERATOR', 'Zeile\nzwei').ok).toBe(false);
+    expect(p('CLUB_NAME', 'Zeile\nzwei').ok).toBe(false);
     expect(p('CLUBDESK_TEAMS', '75796=woelfe_1')).toEqual({ ok: true, wert: '75796=woelfe_1' });
     expect(p('CLUBDESK_TEAMS', 'x=y').ok).toBe(false);
     expect(p('SITE_PHOTOS', '75796=spieler+mannschaft; 96254=Mannschaft')).toEqual({ ok: true, wert: '75796=mannschaft+spieler,96254=mannschaft' });

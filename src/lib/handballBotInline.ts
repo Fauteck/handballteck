@@ -7,7 +7,7 @@
  */
 import crypto from 'node:crypto';
 import { getMe, escapeHtml, type TelegramInlineQuery, type InlineQueryResultPhoto, type AnswerInlineQueryOptions } from './telegramClient';
-import { playerStats, playerGames } from './handballTeam';
+import { playerStats, matchPlayers } from './handballTeam';
 import { type HandballTeamView } from './handballSicht';
 import { handballOverview } from './handballSicht';
 import { DATUM, ZEIT, botIdentity, gegnerVon } from './handballBotTexts';
@@ -91,7 +91,7 @@ export async function inlineBildSvg(team: HandballTeamView, art: InlineArt): Pro
     case 'spiel': return bildSpiel(team.next_match!);
     case 'endstand': {
       const m = team.last_match!;
-      const bester = playerGames(team.team_id).filter(g => g.matchId === m.match_id).sort((a, b) => b.goals - a.goals)[0];
+      const bester = matchPlayers(team.team_id, m.match_id).sort((a, b) => b.goals - a.goals)[0];
       return endstandBild(team, m, { playerOfMatch: bester && bester.goals > 0 ? `${bester.name} · ${bester.goals} Tor${bester.goals === 1 ? '' : 'e'}` : null });
     }
     case 'kader': return bildKader(team);

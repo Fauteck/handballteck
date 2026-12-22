@@ -8,7 +8,7 @@
 import { escapeHtml, type InlineKeyboard } from './telegramClient';
 import { siteEnabled, siteUrl, publicUrl } from '../config';
 import { type HandballLineup, type HandballLineupSide, type HandballMatch, type HandballMatchEvents } from './handballNetClient';
-import { rosterFor, matchTopScorers, playerMatchLog, tendenzReferenz, type HandballChangeView, type HandballPlayerStats, type HandballRosterName, type HandballPlayerGame } from './handballTeam';
+import { rosterFor, playerNames, matchTopScorers, playerMatchLog, tendenzReferenz, type HandballChangeView, type HandballPlayerStats, type HandballRosterName, type HandballPlayerGame } from './handballTeam';
 import { ohneTestspiele, type HandballMatchView, type HandballTeamView, type HandballStandingsView } from './handballSicht';
 import type { HandballVenue } from './handballBot';
 
@@ -278,7 +278,7 @@ export function eigeneSeite(lineup: HandballLineup, teamId: string): HandballLin
 export type NameLookup = (playerId: string) => string | null;
 
 export function namenAus(teamId: string): NameLookup {
-  const kader = new Map(rosterFor(teamId).map(r => [r.playerId, r.name]));
+  const kader = playerNames(teamId);
   return id => kader.get(id) ?? null;
 }
 

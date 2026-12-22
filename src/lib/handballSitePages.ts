@@ -5,8 +5,8 @@
  */
 
 import { vervollstaendigePalette } from './handballTableImage';
-import { readPalette, vereinsName, playerGames, changesFor, rosterFor } from './handballTeam';
-import { h, ico, siteCssText, betreiberZeile, type SiteTeamLink, type SiteRenderOptions, routenLinks, statusWort, DATUM_LANG, ZEIT, spielverlaufSvg, spielGeschichteHtml, heroHtml, teilenHtml, torfolgeText, STAND, TAG_ISO, standHeimGast, gegnerVon, VIBRATION_KNOPF, DATUM_KURZ, SITE_TITEL, punkteText, verpassenHtml, gruppenKaesten, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, istLiveFenster, sprungleisteHtml, logoPfad, inTagen, tickerEreignisse, ereignisKlartext } from './handballSite';
+import { readPalette, vereinsName, matchPlayers, changesFor, playerNames } from './handballTeam';
+import { h, ico, siteCssText, rechtlichesHtml, type SiteTeamLink, type SiteRenderOptions, routenLinks, statusWort, DATUM_LANG, ZEIT, spielverlaufSvg, spielGeschichteHtml, heroHtml, teilenHtml, torfolgeText, STAND, TAG_ISO, standHeimGast, gegnerVon, VIBRATION_KNOPF, DATUM_KURZ, SITE_TITEL, punkteText, verpassenHtml, gruppenKaesten, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, liveAttribute, sprungleisteHtml, logoPfad, inTagen, tickerEreignisse, ereignisKlartext } from './handballSite';
 import { inhaltsHash, SITE_THEME_JS, SITE_APP_JS } from './handballSiteAssets';
 import { type HandballTeamView, HANDBALL_GROUPS } from './handballSicht';
 import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
@@ -23,7 +23,7 @@ import { clubName } from '../config';
  * unter der Mannschaft). Kein Manifest und kein eigener Service Worker — der
  * gehört der Mannschaftsseite.
  */
-function unterseiteHtml(o: { refresh?: number; dialog?: string; breit?: boolean; ogLogo?: boolean; app?: { titel: string; manifest: string }; live?: boolean; titel: string; beschreibung: string; url: string; ogBild: string | null; dateien: string; kopf: string; inhalt: string; fuss: string }): string {
+function unterseiteHtml(o: { refresh?: number; dialog?: string; breit?: boolean; ogLogo?: boolean; app?: { titel: string; manifest: string }; live?: string; titel: string; beschreibung: string; url: string; ogBild: string | null; dateien: string; kopf: string; inhalt: string; fuss: string }): string {
   const palette = vervollstaendigePalette(readPalette());
   return `<!doctype html>
 <html lang="de">
@@ -47,7 +47,7 @@ ${o.app ? `<meta name="apple-mobile-web-app-capable" content="yes">\n<meta name=
 <script src="${o.dateien}theme.js?v=${inhaltsHash(SITE_THEME_JS)}"></script>
 <link rel="stylesheet" href="${o.dateien}site.css?v=${siteCssText().hash}">
 </head>
-<body${o.live ? ' data-live="1"' : ''}>
+<body${o.live ?? ''}>
 <a class="skip" href="#inhalt">Zum Inhalt</a>
 <div class="offline" data-offline role="status" hidden>Du bist offline — gezeigt wird der zuletzt geladene Stand.</div>
 ${o.kopf}
@@ -56,7 +56,7 @@ ${o.inhalt}
 </main>
 <footer class="wrap">
   ${o.fuss}
-  ${betreiberZeile()}
+  ${rechtlichesHtml()}
 </footer>
 ${o.dialog ?? ''}
 <script src="${o.dateien}app.js?v=${inhaltsHash(SITE_APP_JS)}" defer></script>
@@ -99,7 +99,7 @@ export function renderSpielHtml(team: HandballTeamView, matchId: string, opts: S
   const beschreibung = `${DATUM_LANG.format(start)}, ${ZEIT.format(start)} Uhr · ${wettbewerb}${ausgang ? ` · ${ausgang}` : ''}`;
   const logo = logoPfad(team.team_id, '../');
   const verlauf = fertig ? spielverlaufSvg(m) : null;
-  const schuetzen = fertig ? playerGames(team.team_id).filter(g => g.matchId === m.match_id && g.goals > 0) : [];
+  const schuetzen = fertig ? matchPlayers(team.team_id, m.match_id).filter(g => g.goals > 0) : [];
   const bild = fertig ? `../bild/endstand.png?match=${encodeURIComponent(m.match_id)}` : null;
   const kopf = heroHtml(team, logo, now, teamsEineEbeneTiefer(opts.teams ?? []), '', '../../');
   const inhalt = `<p><a class="zurueck" href="../">← Zur Mannschaftsseite</a></p>
@@ -179,7 +179,7 @@ export function renderStartHtml(teams: HandballTeamView[], opts: { teams: SiteTe
     // Das letzte Ereignis der Partie — wer mehrere Spiele verfolgt, sieht ohne Klick, was zuletzt passiert ist.
     const ereignisse = m.live ? tickerEreignisse(m, m.live.items) : [];
     const letztes = ereignisse[ereignisse.length - 1];
-    const letztesText = letztes ? ereignisKlartext(m, letztes, new Map(rosterFor(t.team_id).map(r => [r.playerId, r.name] as const))) : '';
+    const letztesText = letztes ? ereignisKlartext(m, letztes, playerNames(t.team_id)) : '';
     return `<li>
       <span class="d">${h(ZEIT.format(new Date(m.starts_at)))} Uhr</span>
       <span class="g"><a class="titel" href="${h(link(t, '#naechstes'))}">${h(t.label)}</a><div class="ha">${m.is_home ? 'gegen' : 'bei'} ${h(gegnerVon(m))}${m.venue_name ? ` · ${h(m.venue_name)}` : ''}</div>${letztesText ? `<div class="letztes-ereignis">${h(letztesText)}</div>` : ''}<button type="button" class="stumm" data-stumm="${h(t.team_id)}" aria-pressed="false" hidden><span data-an>${ico('bell')} Tore melden</span><span data-aus hidden>${ico('bellOff')} Tore stumm</span></button></span>
@@ -198,7 +198,7 @@ export function renderStartHtml(teams: HandballTeamView[], opts: { teams: SiteTe
   <h2>Live <span class="badge">Gerade kein Spiel</span></h2>
   <p class="livehinweis"><span class="punkt" aria-hidden="true"></span><span>${naechster
     ? `<b>Nächster Anwurf:</b> ${h(DATUM_KURZ.format(new Date(naechster.m.starts_at)))}, ${h(ZEIT.format(new Date(naechster.m.starts_at)))} Uhr, ${h(naechster.t.label)} ${naechster.m.is_home ? 'gegen' : 'bei'} ${h(gegnerVon(naechster.m))}. `
-    : 'Zurzeit ist kein Spiel angesetzt. '}Sobald ein Spiel läuft, steht der Spielstand hier ganz oben. Die Seite aktualisiert sich dann alle 30 Sekunden und meldet Tore mit Vibration.</span></p>
+    : 'Zurzeit ist kein Spiel angesetzt. '}Sobald ein Spiel läuft, steht der Spielstand hier ganz oben. Die Seite aktualisiert sich dann alle 15 Sekunden und meldet Tore mit Vibration.</span></p>
 </section>` : '';
 
   const beschreibung = heimspiele.length > 0
@@ -349,7 +349,7 @@ export function renderStartHtml(teams: HandballTeamView[], opts: { teams: SiteTe
       ['letztes-wochenende', 'Ergebnisse', letzteHtml],
       ['stand', 'Tabellenplätze', standHtml],
     ]), inhalt: `${liveHtml || liveLeerHtml}\n${tafelHtml}\n${heuteHtml}\n${weHtml}\n${ausHtml}\n${letzteHtml}\n${standHtml}`, fuss, breit: true, dialog: verpassen.dialog,
-    app: { titel: 'Wölfe live', manifest: './manifest.webmanifest' }, live: live.length > 0 || teams.some(t => istLiveFenster(t.next_match, now)),
+    app: { titel: 'Wölfe live', manifest: './manifest.webmanifest' }, live: liveAttribute(alle.map(x => x.m), now),
   });
 }
 
@@ -457,6 +457,6 @@ export function renderTafelHtml(teams: readonly HandballTeamView[], opts: { base
     titel: `${titel} · ${clubName()}`, beschreibung, url: `${opts.baseUrl}tafel/`, ogBild: `${opts.baseUrl}${encodeURIComponent(erste.team_id)}/logo.png`, ogLogo: true,
     dateien: `../${encodeURIComponent(erste.team_id)}/`, kopf, inhalt, fuss, breit: true,
     refresh: opts.monitor ? MONITOR_REFRESH_S : undefined,
-    live: !opts.monitor && spiele.some(x => x.m.is_live || istLiveFenster(x.m, now)),
+    live: opts.monitor ? undefined : liveAttribute(spiele.map(x => x.m), now),
   });
 }

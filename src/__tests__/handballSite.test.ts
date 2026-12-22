@@ -23,7 +23,6 @@ delete process.env.TELEGRAM_ADMIN_CHAT_IDS;
 delete process.env.TEAM_IDS;
 delete process.env.PRIMARY_COLOR; delete process.env.SECONDARY_COLOR; delete process.env.ACCENT_COLOR;
 delete process.env.SITE_URL; delete process.env.SITE_ENABLED;
-delete process.env.SITE_OPERATOR; delete process.env.SITE_FEEDBACK_MAIL;
 
 const sendPush = vi.fn();
 vi.mock('../lib/webPush', () => ({
@@ -61,8 +60,6 @@ describe('Handball-Microsite', () => {
     const { siteRoutes } = await import('../routes/site');
     sitePush = await import('../lib/handballSitePush');
     runMigrations();
-    process.env.SITE_OPERATOR = 'Niklas Fauteck';
-    process.env.SITE_FEEDBACK_MAIL = 'info@fauteck.eu';
 
     const now = new Date().toISOString();
     const spiel = (id: string, startsAt: string, status: string, home: number | null, away: number | null, heim = true) => ({
@@ -168,9 +165,9 @@ describe('Handball-Microsite', () => {
     expect(html.indexOf('class="verpassen"')).toBeLessThan(html.indexOf('<main'));
     expect(html).not.toContain('data-share');
     expect(html).not.toContain('t.me/');
-    // Footer: wer die Seite baut und wohin Rückmeldungen gehen.
-    expect(html).toContain('nicht-kommerzielles Projekt von Niklas Fauteck');
-    expect(html).toContain('<a href="mailto:info@fauteck.eu">info@fauteck.eu</a>');
+    // Footer: Quelle und Stand, danach nur Impressum und Datenschutzhinweis.
+    expect(html).toMatch(/>Datenschutzhinweis<\/a><\/div>\s*<\/footer>/);
+    expect(html).not.toContain('nicht-kommerzielles Projekt');
     // Spielernamen stehen immer da: die Saisonkarte ja; Torjäger und Kader erst, wenn es Tore und einen Kader gibt.
     expect(html).toContain('saison.png');
     expect(html).not.toContain('torjaeger.png');
@@ -365,10 +362,10 @@ describe('Handball-Microsite', () => {
     }).where(eq(schema.handball_team_match.id, id)).run();
     try {
       const res = await get(`/${TEAM}/`);
-      expect(res.body).toContain('<body data-live="1">');
+      expect(res.body).toContain('<body data-live="1" data-live-ab="');
       // Die Startseite zeigt das laufende Spiel ganz oben und lädt sich selbst nach (data-live).
       const start = await get('/');
-      expect(start.body).toContain('<body data-live="1">');
+      expect(start.body).toContain('<body data-live="1" data-live-ab="');
       expect(start.body.indexOf('id="live"')).toBeLessThan(start.body.indexOf('id="heimspiele"'));
       expect(start.headers['cache-control']).toBe('public, max-age=15');
       // Ein Tipp auf die ganze Zeile führt zum Live-Ticker der Partie; „Tore melden“ bleibt eigener Knopf.
@@ -528,7 +525,7 @@ describe('Handball-Microsite', () => {
     expect(html).toContain('<a class="skip" href="#inhalt">');
     expect(html).toContain('<meta name="color-scheme" content="light dark">');
     expect(html).toContain('role="status" aria-live="polite"');
-    expect(html).not.toContain('data-live');
+    expect(html).not.toContain('data-live=');
   });
 
   it('hält die Seite offline vor und liefert ein installierbares Manifest', async () => {
@@ -558,18 +555,37 @@ describe('Handball-Microsite', () => {
     expect(app.body).toContain("a.hasAttribute('data-install')");
   });
 
+  it('verweist auf jeder Seite auf Impressum und Datenschutzhinweis des Vereins (COM-2-101)', async () => {
+    const seiten = ['/', `/${TEAM}/`, `/${TEAM}/spiel/m1`, '/tafel/'];
+    for (const url of seiten) {
+      const { body } = await get(url);
+      const footer = body.slice(body.indexOf('<footer'));
+      expect(footer, url).toContain('<a href="https://woelfevoreifel.clubdesk.com/impressum" target="_blank" rel="noopener noreferrer">Impressum</a>');
+      expect(footer, url).toContain('<a href="https://woelfevoreifel.clubdesk.com/datenschutz" target="_blank" rel="noopener noreferrer">Datenschutzhinweis</a>');
+    }
+    process.env.SITE_IMPRINT_URL = 'https://verein.example/impressum?a=1&b=2';
+    process.env.SITE_PRIVACY_URL = 'javascript:alert(1)';
+    try {
+      const { body } = await get(`/${TEAM}/`);
+      expect(body).toContain('href="https://verein.example/impressum?a=1&amp;b=2"');
+      expect(body).not.toContain('javascript:');
+    } finally {
+      delete process.env.SITE_IMPRINT_URL; delete process.env.SITE_PRIVACY_URL;
+    }
+  });
+
   it('zeigt den Live-Modus nur bei laufendem Spiel — und lässt die Seite dann nur kurz liegen', async () => {
     const id = `${TEAM}:m3`;
     db.update(schema.handball_team_match).set({ status: 'live', score_home: 3, score_away: 2 }).where(eq(schema.handball_team_match.id, id)).run();
     try {
       const res = await get(`/${TEAM}/`);
-      expect(res.body).toContain('<body data-live="1">');
+      expect(res.body).toContain('<body data-live="1" data-live-ab="');
       expect(res.headers['cache-control']).toBe('public, max-age=15');
     } finally {
       db.update(schema.handball_team_match).set({ status: 'scheduled', score_home: null, score_away: null }).where(eq(schema.handball_team_match.id, id)).run();
     }
     const ruhig = await get(`/${TEAM}/`);
-    expect(ruhig.body).not.toContain('data-live');
+    expect(ruhig.body).toMatch(/<body data-live-ab="\d{4}-[^"]+Z">/);
     expect(ruhig.headers['cache-control']).toBe('public, max-age=60');
   });
 
@@ -608,7 +624,15 @@ describe('Handball-Microsite', () => {
       expect(statistiken).toContain('<h2>Statistiken</h2>');
       expect(statistiken.indexOf('Tore im Saisonverlauf')).toBeLessThan(statistiken.indexOf('./bild/torjaeger.png'));
       expect(html).not.toContain('id="mannschaft"');
+
+      // Ein Testspiel zählt nicht und darf die Kurven nicht um ein Spiel ohne Tore strecken.
+      const kurve = (seite: string) => seite.slice(seite.indexOf('aria-label="Tore der besten Torschützen'), seite.indexOf('</svg>', seite.indexOf('aria-label="Tore der besten Torschützen')));
+      const m1 = db.select().from(schema.handball_team_match).where(eq(schema.handball_team_match.id, `${TEAM}:m1`)).get()!;
+      db.insert(schema.handball_team_match).values({ ...m1, id: `${TEAM}:test`, match_id: 'test', competition_name: 'Testspiele Senioren m/w', starts_at: new Date(Date.now() - 20 * 24 * 3600 * 1000).toISOString() }).run();
+      db.insert(schema.handball_match_player).values(zeile('test', 'p1', 7, 9) as never).run();
+      expect(kurve((await get(`/${TEAM}/`)).body)).toBe(kurve(html));
     } finally {
+      db.delete(schema.handball_team_match).where(eq(schema.handball_team_match.id, `${TEAM}:test`)).run();
       db.delete(schema.handball_match_player).run();
     }
   });
@@ -1240,8 +1264,8 @@ describe('Handball-Microsite', () => {
 
     it('lässt die Live-Abfrage ruhen, solange der Rahmen weggescrollt ist (PRF-4)', async () => {
       const js = (await get(`/${TEAM}/app.js`)).body;
-      expect(js).toContain('if (liveAus || document.hidden || !imBild) return;');
-      expect(js).toContain('if (imBild && !vorher) liveHolen();');
+      expect(js).toContain('if (document.hidden || !imBild) return;');
+      expect(js).toContain('if (imBild && !vorher) nachsehen(ZURUECK_MS);');
     });
 
     it('übernimmt das Farbschema der Vereinsseite aus ?farbe= und reicht es an Verweise weiter (UXA-2)', async () => {
@@ -1343,13 +1367,13 @@ describe('Handball-Microsite', () => {
       expect(team).toContain('data-andere hidden');
       expect(team).not.toContain('nur eine Anmeldung je Gerät');
       expect(team).toContain('<b>Live ab Anwurf:</b>');
-      expect(team).not.toContain('<body data-live');
+      expect(team).toMatch(/<body data-live-ab="\d{4}-[^"]+Z">/);
       const start = (await get('/')).body;
       expect(start).toContain('data-scope="club"');
       expect(start).toContain('alle Heimspiele aller Mannschaften');
       expect(start).toContain('<section class="card live-leer" id="live">');
       expect(start).toContain('<b>Nächster Anwurf:</b>');
-      expect(start).not.toContain('<body data-live');
+      expect(start).toMatch(/<body data-live-ab="\d{4}-[^"]+Z">/);
       const js = (await get(`/${TEAM}/app.js`)).body;
       expect(js).toContain("var PREFIX = 'handball-site-push:'");
     });
@@ -1359,10 +1383,10 @@ describe('Handball-Microsite', () => {
       db.update(schema.handball_team_match).set({ starts_at: new Date(Date.now() + 10 * 60 * 1000).toISOString() }).where(eq(schema.handball_team_match.id, id)).run();
       try {
         const team = await get(`/${TEAM}/`);
-        expect(team.body).toContain('<body data-live="1">');
+        expect(team.body).toContain('<body data-live="1" data-live-ab="');
         expect(team.headers['cache-control']).toContain('max-age=15');
         const start = await get('/');
-        expect(start.body).toContain('<body data-live="1">');
+        expect(start.body).toContain('<body data-live="1" data-live-ab="');
         expect(start.headers['cache-control']).toContain('max-age=15');
       } finally {
         db.update(schema.handball_team_match).set({ starts_at: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString() }).where(eq(schema.handball_team_match.id, id)).run();
@@ -1523,6 +1547,17 @@ describe('Handball-Microsite', () => {
       } finally {
         delete process.env.SITE_PUSH_MAX;
       }
+    });
+
+    it('sagt dem Browser, ob es seine Anmeldung noch gibt (UXA-2-106)', async () => {
+      const status = (url: string, endpoint?: string) => fastify.inject({ method: 'POST', url, payload: { endpoint } });
+      expect((await status(`/${TEAM}/push/status`, sub.endpoint)).json()).toEqual({ known: true });
+      const unbekannt = await status(`/${TEAM}/push/status`, 'https://fcm.googleapis.com/fcm/send/unbekannt');
+      expect(unbekannt.json()).toEqual({ known: false });
+      expect(unbekannt.headers['cache-control']).toBe('no-store');
+      expect((await status('/push/status', sub.endpoint)).json()).toEqual({ known: true });
+      expect((await status(`/${TEAM}/push/status`)).statusCode).toBe(400);
+      expect((await status('/99999/push/status', sub.endpoint)).statusCode).toBe(404);
     });
 
     it('trägt wieder aus', async () => {

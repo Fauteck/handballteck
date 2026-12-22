@@ -30,7 +30,7 @@ import { and, eq } from 'drizzle-orm';
 import { db } from '../db';
 import { handball_team_match, handball_standings, handball_roster, handball_match_player, handball_match_change, handball_team_logo, handball_opponent_form } from '../db/schema';
 import { teamIds as configTeamIds, palette as configPalette, syncLiveIntervalMs, syncIntervalMs } from '../config';
-import { HANDBALL_KIND, HANDBALL_LABEL, fetchActiveSeason, fetchTeamMatches, fetchStandingsWithHistory, fetchRoster, fetchLineups, fetchMatchEventList, fetchMatchLive, klassifiziereHandballFehler, HandballEmptyError, type HandballMatch, type HandballStandingRow, type HandballLineupSide, type HandballMatchEventItem, type HandballLineup, type HandballLiveSpieler } from './handballNetClient';
+import { HANDBALL_KIND, HANDBALL_LABEL, fetchActiveSeason, fetchTeamMatches, fetchStandingsWithHistory, fetchRoster, fetchLineups, fetchMatchEventList, fetchMatchLive, klassifiziereHandballFehler, HandballEmptyError, HandballKeinSpielplanError, type HandballMatch, type HandballStandingRow, type HandballLineupSide, type HandballMatchEventItem, type HandballLineup, type HandballLiveSpieler } from './handballNetClient';
 import type { HandballPalette } from './handballTableImage';
 import { meldeBetreiber, entwarnung } from './alerts';
 import { KeyedBackoff, DEFAULT_LOG_THRESHOLD, AUTH_BACKOFF_MS, transientBackoffMs } from './pollerBackoff';
@@ -135,11 +135,61 @@ export function __resetHandballBackoffForTests(): void {
   backoff.reset();
   lastError = null;
   letzterFehlerStatus = 'transient_error';
+  leereMannschaften.clear();
   logoGescheitert.clear();
 }
 
+/**
+ * ARC-2-102: Mannschaften, zu denen die Quelle gerade kein einziges Spiel nennt (Saisonwechsel,
+ * falsche Team-ID), und ab wann der Takt sie wieder fragt. Sie hat nie eine Zeile von heute und
+ * wäre sonst in jedem Takt fällig; als Fehler des ganzen Laufs hielt sie alle anderen auf.
+ * Die Pause gilt der leeren Saison: Ein Nachholspiel der alten wird weiter nachgefasst.
+ */
+const leereMannschaften = new Map<string, { saisonId: number; bis: number }>();
+/** Kannten wir ihren Spielplan schon, ist die leere Antwort eher eine Störung — dann früher nachfragen. */
+const LEER_PAUSE_MS = 6 * 60 * 60 * 1000;
+const LEER_PAUSE_MIT_PLAN_MS = 30 * 60 * 1000;
+
+function ruht(teamId: string, jetzt: number, saisonId?: number): boolean {
+  const pause = leereMannschaften.get(teamId);
+  return !!pause && pause.bis > jetzt && (saisonId === undefined || saisonId === pause.saisonId);
+}
+
+const LEER_MELDUNG = `${HANDBALL_KIND}:leer`;
+
+/** Merkt die leeren Mannschaften eines Laufs; der Betreiber hört einmal von jeder, in einer Meldung je Lauf. */
+function merkeLeere(leere: ReadonlyMap<string, number>, mitPlan: ReadonlySet<string>, jetzt: number): void {
+  const neue: string[] = [];
+  for (const [teamId, saisonId] of leere) {
+    if (!leereMannschaften.has(teamId)) neue.push(teamId);
+    leereMannschaften.set(teamId, { saisonId, bis: jetzt + (mitPlan.has(teamId) ? LEER_PAUSE_MIT_PLAN_MS : LEER_PAUSE_MS) });
+  }
+  if (neue.length === 0) return;
+  serviceLog.warn({ teams: neue }, '[handball] Kein Spielplan — der Abruf läuft weiter');
+  void meldeBetreiber(LEER_MELDUNG, HANDBALL_LABEL, `${leerText(neue)} Der Abruf läuft sonst weiter.`);
+}
+
+/** Die alte Saison zu lesen heißt nicht, dass die neue einen Spielplan hat. */
+function merkeSpielplan(teamId: string, saisonId: number): void {
+  const pause = leereMannschaften.get(teamId);
+  if (!pause || saisonId < pause.saisonId) return;
+  leereMannschaften.delete(teamId);
+  entwarnung(LEER_MELDUNG);
+}
+
+function leerText(teamIds: readonly string[]): string {
+  return `handball.net nennt keine Spiele für Team ${teamIds.join(', ')} — neue Saison noch ohne Spielplan oder Team-ID falsch.`;
+}
+
+/** Nach einer Änderung an den Mannschaften: Die Sperren gelten der alten Liste, der nächste Lauf fragt sofort. */
+export function abrufsperrenAufheben(): void {
+  backoff.clearBackoff(BACKOFF_KEY);
+  leereMannschaften.clear();
+}
+
 export function getHandballHealth(): { lastError: string | null } {
-  return { lastError };
+  const leer = readTeamIds().filter(t => leereMannschaften.has(t));
+  return { lastError: lastError ?? (leer.length > 0 ? leerText(leer) : null) };
 }
 
 function berlinDay(now = new Date()): string {
@@ -672,12 +722,8 @@ export interface HandballSyncResult {
   status: 'ok' | 'not_configured' | 'auth_error' | 'transient_error';
   teams: number;
   fetched: number;
+  /** Bei einem Fehler die Ursache; bei `ok` die Mannschaften ohne Spielplan. */
   detail?: string;
-  /**
-   * Der Lauf endete mit einem Fehler, hat aber für mindestens eine Mannschaft frische
-   * Daten gespeichert — Bot und Seite verteilen dann, was da ist.
-   */
-  teilweise?: boolean;
 }
 
 /**
@@ -714,24 +760,44 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
   // Je Mannschaft: Eine später in TEAM_IDS ergänzte Mannschaft wartet sonst
   // bis zum nächsten Tag, weil die erste heute schon Zeilen hat.
   const heuteGeholt = new Set(alleZeilen.filter(r => berlinDay(new Date(r.updated_at)) === heute).map(r => r.team_id));
-  const faellig = force ? teams : teams.filter(t => !heuteGeholt.has(t));
-  // Eine leere Antwort betrifft nur ihre Mannschaft (falsche Team-ID) — die
-  // übrigen werden trotzdem geholt, der Fehler meldet sich danach.
+  const faellig = force ? teams : teams.filter(t => !heuteGeholt.has(t) && !ruht(t, jetzt));
+  const mitPlan = new Set(alleZeilen.map(r => r.team_id));
   let teamFehler: unknown = null;
+  let aufbauFehler: unknown = null;
+  let leerFehler: unknown = null;
+  /** Mannschaft → Saison, für die dieser Lauf eine leere Spielliste bekam. */
+  const leerImLauf = new Map<string, number>();
+  /** Hat in diesem Lauf irgendeine Mannschaft Spiele geliefert? */
+  let spieleErhalten = false;
   let voruebergehend = 0;
-  let gelungen = 0;
   /**
    * Der Fehler einer Mannschaft hält die übrigen nicht auf — außer die Quelle weist ab
-   * (das trifft alle) oder es häuft sich. Gemeldet wird er nach dem Lauf.
+   * (das trifft alle) oder es häuft sich. Gemeldet wird er nach dem Lauf. Eine leere Antwort
+   * ist kein Fehler des Laufs, sondern ein Zustand der Mannschaft (`merkeLeere`) — erst wenn
+   * keine einzige Mannschaft Spiele hat, ist es ein Ausfall der Quelle. Ein geänderter Aufbau
+   * ist dagegen immer ein Zugangsfehler und nennt seine Ursache.
    */
-  const merkeTeamFehler = (teamId: string, err: unknown): void => {
-    const leer = err instanceof HandballEmptyError;
-    if (!leer) {
-      if (klassifiziereHandballFehler(err) === 'auth_error') throw err;
-      if (++voruebergehend >= TEAM_FEHLER_JE_LAUF) throw err;
-      serviceLog.warn({ team: teamId, err: err instanceof Error ? err.message : String(err) }, '[handball] Abruf einer Mannschaft gescheitert — die übrigen laufen weiter');
+  const merkeTeamFehler = (teamId: string, saisonId: number, err: unknown): void => {
+    if (err instanceof HandballKeinSpielplanError) {
+      leerFehler ??= err;
+      leerImLauf.set(teamId, saisonId);
+      return;
     }
+    if (err instanceof HandballEmptyError) { aufbauFehler ??= err; return; }
+    if (klassifiziereHandballFehler(err) === 'auth_error') throw err;
+    if (++voruebergehend >= TEAM_FEHLER_JE_LAUF) throw err;
+    serviceLog.warn({ team: teamId, err: err instanceof Error ? err.message : String(err) }, '[handball] Abruf einer Mannschaft gescheitert — die übrigen laufen weiter');
     teamFehler ??= err;
+  };
+  /** Alle leer: Ausfall. Sonst je Mannschaft merken und melden. */
+  const leereAuswerten = (): void => {
+    if (leerImLauf.size === 0) return;
+    if (!spieleErhalten && !aufbauFehler && !teamFehler && teams.every(t => leerImLauf.has(t) || leereMannschaften.has(t))) {
+      // Der Ausfall hat seine eigene Pause und Meldung; danach fragt der Lauf wieder alle.
+      leereMannschaften.clear();
+      throw leerFehler;
+    }
+    merkeLeere(leerImLauf, mitPlan, jetzt);
   };
 
   try {
@@ -745,13 +811,14 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
         try {
           fetched++;
           const spiele = await fetchTeamMatches(teamId, saison.id);
+          spieleErhalten = true;
           for (const m of spiele) upsertMatch(teamId, m);
-          gelungen++;
+          merkeSpielplan(teamId, saison.id);
           fetched += await tabellenHolen(teamId, tabellenSchon);
           fetched += await kaderHolen(teamId, saison.id);
           fetched += await gegnerSpielplanHolen(teamId, saison.id, gegnerSchon);
         } catch (err) {
-          merkeTeamFehler(teamId, err);
+          merkeTeamFehler(teamId, saison.id, err);
         }
       }
     }
@@ -777,7 +844,7 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
     // erste Zeile die alte Saison, und das Nachfassen holte deren Spielplan.
     const nachzufassen = new Map<string, number>();
     for (const r of db.select().from(handball_team_match).all()) {
-      if (!teams.includes(r.team_id)) continue;
+      if (!teams.includes(r.team_id) || leerImLauf.get(r.team_id) === r.season_id || ruht(r.team_id, jetzt, r.season_id)) continue;
       if (r.status !== 'scheduled' && r.status !== 'live' && r.status !== 'other') continue;
       const seit = jetzt - Date.parse(r.starts_at);
       if (seit < nachfassenAb() || seit >= NACHFASSEN_BIS_MS) continue;
@@ -791,17 +858,20 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
           .where(and(eq(handball_team_match.team_id, teamId), eq(handball_team_match.status, 'finished'))).all().length;
         fetched++;
         const spiele = await fetchTeamMatches(teamId, saisonId);
+        spieleErhalten = true;
         for (const m of spiele) upsertMatch(teamId, m);
-        gelungen++;
+        merkeSpielplan(teamId, saisonId);
         const nachher = db.select().from(handball_team_match)
           .where(and(eq(handball_team_match.team_id, teamId), eq(handball_team_match.status, 'finished'))).all().length;
         // Ein neu beendetes Spiel ändert die Tabelle — einmal nachholen, nicht je Tick.
         if (nachher > vorher) fetched += await tabellenHolen(teamId, nachSchon);
         fetched += await liveStandHolen(teamId);
       } catch (err) {
-        merkeTeamFehler(teamId, err);
+        merkeTeamFehler(teamId, saisonId, err);
       }
     }
+    leereAuswerten();
+    if (aufbauFehler) throw aufbauFehler;
     if (teamFehler) throw teamFehler;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
@@ -819,13 +889,14 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
     if (isAuth || consecutiveFailures >= DEFAULT_LOG_THRESHOLD) {
       void meldeBetreiber(HANDBALL_KIND, HANDBALL_LABEL, `${isAuth ? 'Zugangsfehler' : `Vorübergehender Fehler (#${consecutiveFailures})`}: ${message}`);
     }
-    return { status, teams: teams.length, fetched, detail: message, ...(gelungen > 0 ? { teilweise: true } : {}) };
+    return { status, teams: teams.length, fetched, detail: message };
   }
 
   backoff.recordSuccess(BACKOFF_KEY);
   lastError = null;
   entwarnung(HANDBALL_KIND);
-  return { status: 'ok', teams: teams.length, fetched };
+  const leer = teams.filter(t => leereMannschaften.has(t));
+  return { status: 'ok', teams: teams.length, fetched, ...(leer.length > 0 ? { detail: leerText(leer) } : {}) };
 }
 
 /** Die Sicht der verfolgten Mannschaft auf ein Spiel. */
