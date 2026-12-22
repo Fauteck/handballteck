@@ -320,7 +320,7 @@ function tabelleHtml(team: HandballTeamView, now: Date, saison = ''): string {
   const spieltag = s.rows[0]?.round ?? 0;
   const unvollstaendig = s.rows.some(r => r.played < spitze);
   const hinweise = [
-    referenz ? `▲▼ gegenüber dem Stand nach dem ${spieltag - 1}. Spieltag` : null,
+    referenz ? `▲▼ gegenüber dem Stand nach dem ${referenz[0]!.round}. Spieltag` : null,
     unvollstaendig ? 'Sp grau: weniger Spiele als die Spitze' : null,
   ].filter(Boolean);
   const eigene = s.rows.find(r => r.teamId === team.team_id);

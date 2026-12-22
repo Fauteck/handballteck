@@ -35,6 +35,7 @@ import type { HandballPalette } from './handballTableImage';
 import { meldeBetreiber, entwarnung } from './alerts';
 import { KeyedBackoff, DEFAULT_LOG_THRESHOLD, AUTH_BACKOFF_MS, transientBackoffMs } from './pollerBackoff';
 import { serviceLog } from './serviceLogger';
+import { TeilAbruf } from './teilAbruf';
 import type { HandballTeamView, HandballMatchView } from './handballSicht';
 import { anzeigeName } from './handballNamen';
 import { bewerteZeitzone } from './handballZeitzone';
@@ -137,6 +138,8 @@ export function __resetHandballBackoffForTests(): void {
   letzterFehlerStatus = 'transient_error';
   leereMannschaften.clear();
   logoGescheitert.clear();
+  teile.leeren();
+  ohneTabelle.clear();
 }
 
 /**
@@ -189,7 +192,8 @@ export function abrufsperrenAufheben(): void {
 
 export function getHandballHealth(): { lastError: string | null } {
   const leer = readTeamIds().filter(t => leereMannschaften.has(t));
-  return { lastError: lastError ?? (leer.length > 0 ? leerText(leer) : null) };
+  if (lastError || leer.length > 0) return { lastError: lastError ?? leerText(leer) };
+  return { lastError: ohneTabelle.size > 0 ? `Tabelle nicht aktuell: ${[...ohneTabelle.values()].join(', ')} — der Abruf versucht es weiter.` : null };
 }
 
 function berlinDay(now = new Date()): string {
@@ -242,6 +246,7 @@ function upsertMatch(teamId: string, m: HandballMatch): void {
     report_url: m.reportUrl,
     home_logo_url: m.homeLogoUrl,
     away_logo_url: m.awayLogoUrl,
+    missing_since: null,
     updated_at: now,
   };
   if (!existing) {
@@ -274,6 +279,55 @@ function upsertMatch(teamId: string, m: HandballMatch): void {
       old_starts_at: existing.starts_at, new_starts_at: m.startsAt, detected_at: now,
     }).run();
   }
+}
+
+/** So lange muss ein Spiel mindestens fehlen, bevor es als abgesetzt gilt — also über zwei Tagesläufe. */
+const FEHLT_AB_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * ARC-3-105: Spiele, die der Spielplan der Quelle nicht mehr nennt, etwa weil sie unter anderer
+ * Nummer neu angesetzt sind. Der Abruf legt Spiele nur an und ändert sie; ein verschwundenes
+ * blieb sonst „Nächstes Spiel“ und wurde angekündigt. Beim ersten Fehlen nur gemerkt, danach als
+ * abgesetzt markiert und einmal gemeldet; steht es wieder im Plan, gilt wieder dessen Status.
+ *
+ * Schutz vor halben Antworten: Fehlt mehr als ein Viertel des Plans, passiert nichts.
+ */
+function fehlendeAbsetzen(teamId: string, saisonId: number, spiele: readonly HandballMatch[]): void {
+  const imPlan = new Set(spiele.map(m => m.id));
+  const zeilen = db.select().from(handball_team_match)
+    .where(and(eq(handball_team_match.team_id, teamId), eq(handball_team_match.season_id, saisonId))).all();
+  // Was hier schon abgesetzt wurde, zählt nicht mehr zum Plan — sonst schöpfte es das Viertel aus.
+  const plan = zeilen.filter(r => imPlan.has(r.match_id) || !(r.status === 'cancelled' && r.missing_since));
+  const fehlen = plan.filter(r => !imPlan.has(r.match_id));
+  if (fehlen.length > Math.max(1, Math.floor(plan.length / 4))) {
+    serviceLog.warn({ team: teamId, fehlen: fehlen.length, plan: plan.length }, '[handball] Im Spielplan fehlt mehr als ein Viertel der bekannten Spiele — keins abgesetzt');
+    return;
+  }
+  const jetzt = Date.now();
+  const now = new Date(jetzt).toISOString();
+  for (const r of fehlen) {
+    if (r.status !== 'scheduled' && r.status !== 'postponed') continue;
+    if (!r.missing_since) {
+      db.update(handball_team_match).set({ missing_since: now }).where(eq(handball_team_match.id, r.id)).run();
+      continue;
+    }
+    if (jetzt - Date.parse(r.missing_since) < FEHLT_AB_MS) continue;
+    db.update(handball_team_match).set({ status: 'cancelled', status_name: 'Nicht mehr im Spielplan', updated_at: now }).where(eq(handball_team_match.id, r.id)).run();
+    serviceLog.info({ team: teamId, spiel: r.match_id }, '[handball] Spiel steht nicht mehr im Spielplan der Quelle — als abgesetzt markiert');
+    if (Date.parse(r.starts_at) > jetzt) {
+      db.insert(handball_match_change).values({
+        team_id: teamId, match_id: r.match_id, kind: 'cancelled',
+        old_starts_at: r.starts_at, new_starts_at: r.starts_at, detected_at: now,
+      }).run();
+    }
+  }
+}
+
+/** Den geholten Spielplan einer Mannschaft übernehmen. */
+function uebernehmeSpielplan(teamId: string, saisonId: number, spiele: readonly HandballMatch[]): void {
+  for (const m of spiele) upsertMatch(teamId, m);
+  fehlendeAbsetzen(teamId, saisonId, spiele);
+  merkeSpielplan(teamId, saisonId);
 }
 
 export type HandballChangeKind = 'rescheduled' | 'postponed' | 'cancelled';
@@ -579,6 +633,8 @@ async function gegnerSpielplanHolen(teamId: string, seasonId: number, schon: Set
     .where(eq(handball_team_match.team_id, teamId)).all()
     .filter(r => r.status === 'scheduled' && Date.parse(r.starts_at) + NACHFASSEN_BIS_MS > jetzt)
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0];
+  const teil = `gegner:${teamId}`;
+  teile.erledigt(teil);
   if (!naechstes) return 0;
   const gegner = naechstes.home_id === teamId ? naechstes.away_id : naechstes.home_id;
   // Testspiele gegen Mannschaften außerhalb von handball.net tragen die ID 0 — die Quelle antwortet darauf mit 422.
@@ -594,6 +650,7 @@ async function gegnerSpielplanHolen(teamId: string, seasonId: number, schon: Set
       .onConflictDoUpdate({ target: handball_opponent_form.team_id, set: { season_id: seasonId, payload: JSON.stringify(spiele), fetched_at: now } })
       .run();
   } catch (err) {
+    teilGescheitert(teil, err);
     serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Spielplan des Gegners ${gegner} nicht abrufbar`);
   }
   return 1;
@@ -652,6 +709,59 @@ function phasenVon(teamId: string): Array<{ phaseId: number; seasonId: number; n
   return [...out.values()];
 }
 
+/** Was vom heutigen Lauf noch fehlt: `tabelle:<Staffel>`, `kader:<Team>`, `gegner:<Team>`. */
+const teile = new TeilAbruf(berlinDay);
+
+/** Hat die Quelle dazu nichts, wartet der Teil auf den nächsten Tag; sonst versucht es ein späterer Takt. */
+function teilGescheitert(teil: string, err: unknown): void {
+  if (err instanceof HandballEmptyError) teile.aufgeben(teil, Date.now());
+  else teile.nochmal(teil, Date.now());
+}
+
+/** Staffeln, deren Tabelle zuletzt nicht zu holen war, mit Namen — sichtbar im Betriebsstand, bis es gelingt. */
+const ohneTabelle = new Map<number, string>();
+
+/** So lange nach dem Anwurf wartet die Tabelle darauf, dass die Quelle ein beendetes Spiel einrechnet. */
+const TABELLE_WARTET_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Fehlt in der gespeicherten Tabelle noch ein gerade beendetes Spiel einer eigenen Mannschaft? Ein
+ * älteres Spiel zählt nicht: Eine Wertung außer Konkurrenz rechnet die Quelle nie ein.
+ */
+function tabelleHinkt(phaseId: number, jetzt: number): boolean {
+  const tabelle = db.select().from(handball_standings).where(eq(handball_standings.phase_id, phaseId)).get();
+  if (!tabelle) return false;
+  const eigene = readTeamIds();
+  let zeilen: HandballStandingRow[];
+  try { zeilen = JSON.parse(tabelle.payload) as HandballStandingRow[]; } catch { return false; }
+  const beendet = db.select().from(handball_team_match)
+    .where(and(eq(handball_team_match.phase_id, phaseId), eq(handball_team_match.status, 'finished'))).all();
+  return zeilen.some(z => {
+    if (!eigene.includes(z.teamId)) return false;
+    const spiele = beendet.filter(r => r.team_id === z.teamId);
+    return spiele.length > z.played && spiele.some(r => jetzt - Date.parse(r.starts_at) < TABELLE_WARTET_MS);
+  });
+}
+
+/** Eine Staffel holen und merken, ob sie noch einmal dran ist. Wirft, wenn die Quelle nicht antwortet. */
+async function tabelleHolen(phase: { phaseId: number; seasonId: number; name: string }): Promise<number> {
+  const teil = `tabelle:${phase.phaseId}`;
+  try {
+    const { current, history } = await fetchStandingsWithHistory(phase.phaseId, phase.seasonId);
+    upsertStandings(phase.phaseId, phase.seasonId, phase.name, current, history);
+  } catch (err) {
+    teilGescheitert(teil, err);
+    // Ein Pokal ohne Tabelle ist keine leere Tabelle, sondern keine.
+    if (err instanceof HandballEmptyError) return 0;
+    ohneTabelle.set(phase.phaseId, phase.name);
+    throw err;
+  }
+  ohneTabelle.delete(phase.phaseId);
+  if (tabelleHinkt(phase.phaseId, Date.now())) teile.nochmal(teil, Date.now());
+  else teile.erledigt(teil);
+  return 1;
+}
+
 /**
  * `schon`: die Staffeln, die dieser Lauf bereits geholt hat. Spielen zwei
  * Mannschaften des Vereins in derselben Staffel, ist die Tabelle dieselbe —
@@ -661,17 +771,36 @@ async function tabellenHolen(teamId: string, schon: Set<number> = new Set()): Pr
   let fetched = 0;
   for (const phase of phasenVon(teamId)) {
     if (schon.has(phase.phaseId)) continue;
+    fetched += await tabelleHolen(phase);
     schon.add(phase.phaseId);
-    try {
-      const { current, history } = await fetchStandingsWithHistory(phase.phaseId, phase.seasonId);
-      fetched++;
-      upsertStandings(phase.phaseId, phase.seasonId, phase.name, current, history);
-    } catch (err) {
-      // Ein Pokal ohne Tabelle ist keine leere Tabelle, sondern keine.
-      if (err instanceof Error && err.name === 'HandballEmptyError') continue;
-      throw err;
+  }
+  return fetched;
+}
+
+/**
+ * Die offenen Teile des Tageslaufs einer Mannschaft, die heute schon dran war (OBS-3-106). Ein
+ * Ausfall hält den Lauf hier nicht auf: Der Live-Stand der übrigen ist wichtiger als eine Tabelle.
+ * Eine Abweisung schon — die trifft alles.
+ */
+async function offeneTeileHolen(teamId: string, jetzt: number, schon: Set<number>): Promise<number> {
+  let fetched = 0;
+  const heute = berlinDay(new Date(jetzt));
+  for (const phase of phasenVon(teamId)) {
+    if (schon.has(phase.phaseId)) continue;
+    const teil = `tabelle:${phase.phaseId}`;
+    const stand = db.select({ at: handball_standings.fetched_at }).from(handball_standings).where(eq(handball_standings.phase_id, phase.phaseId)).get();
+    const veraltet = !!stand && !teile.bekannt(teil, jetzt) && berlinDay(new Date(stand.at)) !== heute;
+    if (!veraltet && !teile.faellig(teil, jetzt)) continue;
+    schon.add(phase.phaseId);
+    fetched++;
+    try { await tabelleHolen(phase); } catch (err) {
+      if (klassifiziereHandballFehler(err) === 'auth_error') throw err;
+      serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Tabelle der Staffel ${phase.phaseId} nicht abrufbar — später noch einmal`);
     }
   }
+  const saisonId = Math.max(0, ...phasenVon(teamId).map(p => p.seasonId));
+  if (teile.faellig(`kader:${teamId}`, jetzt)) fetched += await kaderHolen(teamId, saisonId);
+  if (teile.faellig(`gegner:${teamId}`, jetzt)) fetched += await gegnerSpielplanHolen(teamId, saisonId);
   return fetched;
 }
 
@@ -697,8 +826,10 @@ async function kaderHolen(teamId: string, seasonId: number): Promise<number> {
         })
         .run();
     }
+    teile.erledigt(`kader:${teamId}`);
     return 1;
   } catch (err) {
+    teilGescheitert(`kader:${teamId}`, err);
     serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Kader für Team ${teamId} nicht abrufbar`);
     return 1;
   }
@@ -762,6 +893,8 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
   const heuteGeholt = new Set(alleZeilen.filter(r => berlinDay(new Date(r.updated_at)) === heute).map(r => r.team_id));
   const faellig = force ? teams : teams.filter(t => !heuteGeholt.has(t) && !ruht(t, jetzt));
   const mitPlan = new Set(alleZeilen.map(r => r.team_id));
+  /** Mannschaften, die heute ihren Spielplan haben und in diesem Lauf nicht gescheitert sind. */
+  const vollstaendig = new Set(force ? [] : heuteGeholt);
   let teamFehler: unknown = null;
   let aufbauFehler: unknown = null;
   let leerFehler: unknown = null;
@@ -812,11 +945,14 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
           fetched++;
           const spiele = await fetchTeamMatches(teamId, saison.id);
           spieleErhalten = true;
-          for (const m of spiele) upsertMatch(teamId, m);
-          merkeSpielplan(teamId, saison.id);
+          uebernehmeSpielplan(teamId, saison.id, spiele);
+          // Scheitert die Tabelle, endet der Lauf dieser Mannschaft hier — Kader und Gegner holt dann ein späterer Takt.
+          teile.vormerken(`kader:${teamId}`, jetzt);
+          teile.vormerken(`gegner:${teamId}`, jetzt);
           fetched += await tabellenHolen(teamId, tabellenSchon);
           fetched += await kaderHolen(teamId, saison.id);
           fetched += await gegnerSpielplanHolen(teamId, saison.id, gegnerSchon);
+          vollstaendig.add(teamId);
         } catch (err) {
           merkeTeamFehler(teamId, saison.id, err);
         }
@@ -851,7 +987,6 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
       nachzufassen.set(r.team_id, Math.max(nachzufassen.get(r.team_id) ?? 0, r.season_id));
     }
 
-    const nachSchon = new Set<number>();
     for (const [teamId, saisonId] of nachzufassen) {
       try {
         const vorher = db.select().from(handball_team_match)
@@ -859,16 +994,23 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
         fetched++;
         const spiele = await fetchTeamMatches(teamId, saisonId);
         spieleErhalten = true;
-        for (const m of spiele) upsertMatch(teamId, m);
-        merkeSpielplan(teamId, saisonId);
+        uebernehmeSpielplan(teamId, saisonId, spiele);
+        vollstaendig.add(teamId);
         const nachher = db.select().from(handball_team_match)
           .where(and(eq(handball_team_match.team_id, teamId), eq(handball_team_match.status, 'finished'))).all().length;
-        // Ein neu beendetes Spiel ändert die Tabelle — einmal nachholen, nicht je Tick.
-        if (nachher > vorher) fetched += await tabellenHolen(teamId, nachSchon);
+        // Ein neu beendetes Spiel ändert die Tabelle — nachholen, bis es darin steht, nicht je Tick.
+        if (nachher > vorher) for (const phase of phasenVon(teamId).filter(p => p.seasonId === saisonId)) teile.vormerken(`tabelle:${phase.phaseId}`, jetzt);
         fetched += await liveStandHolen(teamId);
       } catch (err) {
         merkeTeamFehler(teamId, saisonId, err);
       }
+    }
+
+    // --- Teil 3: was vom Tageslauf oder nach einem Endstand noch fehlt ----------
+    const nachgeholt = new Set<number>();
+    for (const teamId of teams) {
+      if (!vollstaendig.has(teamId)) continue;
+      fetched += await offeneTeileHolen(teamId, Date.now(), nachgeholt);
     }
     leereAuswerten();
     if (aufbauFehler) throw aufbauFehler;

@@ -192,6 +192,19 @@ export function normalisiereTabelle(rows: HandballStandingRow[]): HandballStandi
 }
 
 /**
+ * Der Spieltag der Tabelle aus ihrem Verlauf (ARC-3-104). Wo jeder einmal spielfrei hat, liegt die
+ * Zahl der gespielten Spiele unter der Nummer des Spieltags. Gilt nur, wenn der Verlauf zu dieser
+ * Tabelle passt: Höchstens ein paar vorgezogene Spiele dürfen ihm fehlen.
+ */
+export function spieltagAusVerlauf(rows: HandballStandingRow[], history: readonly HandballStandingRow[]): HandballStandingRow[] {
+  if (rows.length === 0 || history.length === 0) return rows;
+  const letzter = Math.max(...history.map(r => r.round));
+  const spiele = (zeilen: readonly HandballStandingRow[]) => zeilen.reduce((n, r) => n + r.played, 0);
+  const fehlt = spiele(rows) - spiele(history.filter(r => r.round === letzter));
+  return fehlt >= 0 && fehlt * 2 < rows.length ? rows.map(r => ({ ...r, round: letzter })) : rows;
+}
+
+/**
  * Der Halbzeitstand aus einer gespeicherten Torfolge: der Stand des letzten
  * Ereignisses im ersten Block — nur, wenn es auch Ereignisse eines späteren
  * Blocks gibt (sonst ist nicht belegt, dass die Halbzeit vorbei war).
@@ -461,7 +474,7 @@ function baueUebersicht(): HandballOverview {
           try { history = JSON.parse(t.history_payload) as HandballStandingRow[]; } catch { history = []; }
         }
         const benannt = (zeilen: HandballStandingRow[]) => zeilen.map(z => ({ ...z, teamName: anzeigeName(z.teamId, z.teamName) }));
-        return { phase_id: t.phase_id, competition_name: t.competition_name, fetched_at: t.fetched_at, rows: benannt(rows), previous_rows: previous ? benannt(previous) : null, history_rows: benannt(history) };
+        return { phase_id: t.phase_id, competition_name: t.competition_name, fetched_at: t.fetched_at, rows: benannt(spieltagAusVerlauf(rows, history)), previous_rows: previous ? benannt(previous) : null, history_rows: benannt(history) };
       });
     const gewertet = gewerteteSpiele(teamId, meine, standings, jetzt);
     const zuletzt = meine.filter(r => r.status === 'finished' || gewertet.has(r.match_id));

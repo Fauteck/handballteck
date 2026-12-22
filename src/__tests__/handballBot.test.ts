@@ -981,6 +981,30 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
     expect(gesendet[1].text).toContain('19. Minute, 1. Halbzeit');
   });
 
+  it('/live fragt die Quelle je Spiel höchstens alle 30 Sekunden, und ein Chat bekommt 20 Antworten je Minute (SEC-3-102)', async () => {
+    abonniere();
+    const { deps, gesendet } = sammler();
+    legeSpiel({ starts_at: new Date(Date.now() - 20 * 60 * 1000).toISOString() });
+    const f = quelle({ '/events': { data: [{ minute: '19:30', block: ' 1. Halbzeit', event_type: { name: 'Tor' }, score: { local: 9, visitor: 8 } }] } });
+    const abrufe = () => f.mock.calls.filter((c: unknown[]) => String(c[0]).includes('/events')).length;
+    for (let i = 0; i < 30; i++) await bot.handleHandballUpdate(update('/live'), deps);
+    expect(abrufe()).toBe(1);
+    expect(gesendet).toHaveLength(21);
+    expect(gesendet[19].text).toContain('9:8');
+    expect(gesendet[20].text).toContain('viele Befehle');
+    // Eine Minute später antwortet er wieder, mit frischem Stand; Abmelden ging auch dazwischen.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 61_000);
+      await bot.handleHandballUpdate(update('/live'), deps);
+      expect(gesendet).toHaveLength(22);
+      expect(abrufe()).toBe(2);
+      for (let i = 0; i < 25; i++) await bot.handleHandballUpdate(update('/live'), deps);
+      await bot.handleHandballUpdate(update('/stop'), deps);
+      expect(gesendet.at(-1)!.text).toContain('keine Meldungen mehr');
+    } finally { vi.useRealTimers(); }
+  });
+
   it('Knöpfe lösen Befehle aus — Callback wird quittiert', async () => {
     abonniere();
     legeTabelle();

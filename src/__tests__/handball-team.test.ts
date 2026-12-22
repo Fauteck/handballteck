@@ -7,7 +7,7 @@
  * eine leere Antwort als Ausfall an den Betreiber gemeldet wird.
  */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
 import { unlinkSync } from 'fs';
 
 const DB_FILE = `/tmp/handball-test-${process.pid}.db`;
@@ -507,6 +507,124 @@ describe('Tageslauf', () => {
   });
 });
 
+describe('Unvollständiger Tageslauf (OBS-3-106)', () => {
+  /** Wie `quelle`, aber Tabelle und Kader sind schaltbar; zählt die Abrufe je Teil. */
+  function schaltbar(stand: { tabelle: number; kader: number; spiele: unknown[]; tabellenBody?: unknown }) {
+    const zahl = { tabelle: 0, kader: 0, spiele: 0 };
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      const u = String(url);
+      if (!u.includes('/api/new/')) return Promise.resolve(antwort(SEITE));
+      if (u.includes('/seasons')) return Promise.resolve(antwort({ data: [{ id: 2627, name: 'S', is_active: true }] }));
+      if (u.includes('/matches?')) { zahl.spiele++; return Promise.resolve(antwort({ data: stand.spiele })); }
+      if (u.includes('/standings?')) { zahl.tabelle++; return Promise.resolve(antwort(stand.tabellenBody ?? TABELLE, stand.tabelle)); }
+      if (u.includes('/roster?')) { zahl.kader++; return Promise.resolve(antwort({ data: [{ dorsal: '25', rol: { id: 0 }, user: { id: 'p1', first_name: 'A', last_name: 'B' } }] }, stand.kader)); }
+      return Promise.resolve(antwort({ data: [] }));
+    }) as unknown as typeof fetch;
+    return zahl;
+  }
+  // Mittags, damit kein Sprung über Mitternacht einen neuen Tageslauf auslöst.
+  const mittag = new Date(); mittag.setUTCHours(10, 0, 0, 0);
+  const uhr = (min: number) => { vi.setSystemTime(mittag.getTime() + min * 60_000); };
+  const tabellen = () => dbRef.select().from(schemaRef.handball_standings).all().length;
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); uhr(0); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('holt Tabelle, Kader und Gegner nach, wenn nur die Tabelle scheitert', async () => {
+    trageTeamEin();
+    const stand = { tabelle: 503, kader: 200, spiele: [spiel({ date: quellzeit(mittag.getTime() + 8 * 3600_000) })] };
+    const zahl = schaltbar(stand);
+    expect((await mod.syncHandballTeams()).status).toBe('transient_error');
+    expect(zahl.kader).toBe(0);
+    stand.tabelle = 200;
+    uhr(20);
+    expect((await mod.syncHandballTeams()).status).toBe('ok');
+    expect(tabellen()).toBe(1);
+    expect(zahl.kader).toBe(1);
+    expect(mod.opponentFormFor('96300')).toBeTruthy();
+    const bisher = { ...zahl };
+    uhr(40);
+    await mod.syncHandballTeams();
+    expect(zahl).toEqual(bisher);
+  });
+
+  it('versucht es höchstens sechsmal und nennt die fehlende Tabelle im Betriebsstand', async () => {
+    trageTeamEin();
+    const zahl = schaltbar({ tabelle: 503, kader: 200, spiele: [spiel({ date: quellzeit(mittag.getTime() + 30 * 3600_000) })] });
+    await mod.syncHandballTeams();
+    for (let min = 10; min < 600; min += 10) { uhr(min); expect((await mod.syncHandballTeams()).status).toBe('ok'); }
+    expect(zahl.tabelle).toBe(6);
+    expect(mod.getHandballHealth().lastError).toContain('Tabelle nicht aktuell');
+  });
+
+  it('holt die Tabelle nach dem Endstand, bis das Spiel darin steht', async () => {
+    trageTeamEin();
+    legeSpiel({ id: `${TEAM}:577138`, match_id: '577138', starts_at: new Date(mittag.getTime() - 60 * 60_000).toISOString(), updated_at: mittag.toISOString() });
+    const zeile = (played: number) => ({ data: [{ position: 1, team: { id: 96254, name: 'X' }, played, won: played, drawn: 0, lost: 0, goals_for: 1, goals_against: 0, goals_diff: 1, points: 2 * played }] });
+    const stand = { tabelle: 200, kader: 200, tabellenBody: zeile(0) as unknown, spiele: [spiel({ date: quellzeit(mittag.getTime() - 60 * 60_000), status: { id: 1, name: 'Finalizado', is_live: false, is_finished: true }, result: { local: 31, visitor: 25 } })] };
+    const zahl = schaltbar(stand);
+    await mod.syncHandballTeams();
+    expect(zahl.tabelle).toBe(1);
+    uhr(2); await mod.syncHandballTeams();
+    expect(zahl.tabelle).toBe(1);
+    stand.tabellenBody = zeile(1);
+    uhr(6); await mod.syncHandballTeams();
+    expect(zahl.tabelle).toBe(2);
+    uhr(60); await mod.syncHandballTeams();
+    expect(zahl.tabelle).toBe(2);
+    expect(mod.handballOverview().teams[0].standings[0].rows[0].played).toBe(1);
+  });
+
+  it('erkennt eine Tabelle von gestern auch nach einem Neustart', async () => {
+    trageTeamEin();
+    legeSpiel({ updated_at: mittag.toISOString(), starts_at: new Date(mittag.getTime() + 30 * 3600_000).toISOString() });
+    dbRef.insert(schemaRef.handball_standings).values({ phase_id: 12800, season_id: 2627, competition_name: 'K', payload: '[]', fetched_at: new Date(mittag.getTime() - 24 * 3600_000).toISOString() }).run();
+    const zahl = schaltbar({ tabelle: 200, kader: 200, spiele: [spiel()] });
+    await mod.syncHandballTeams();
+    await mod.syncHandballTeams();
+    expect(zahl).toEqual({ tabelle: 1, kader: 0, spiele: 0 });
+  });
+});
+
+describe('Spiele, die nicht mehr im Spielplan stehen (ARC-3-105)', () => {
+  const STUNDE = 3600_000;
+  const start = Date.now();
+  const plan = (nummern: number[]) => nummern.map(n => spiel({ id: n, round: n, date: quellzeit(start + (n * 7 + 3) * 24 * STUNDE) }));
+  const zeile = (n: number) => dbRef.select().from(schemaRef.handball_team_match).all().find(r => r.match_id === String(n))!;
+  const lauf = async (nummern: number[], stunden: number) => {
+    vi.setSystemTime(start + stunden * STUNDE);
+    quelle(plan(nummern));
+    await mod.syncHandballTeams(true);
+  };
+  beforeEach(() => { trageTeamEin(); vi.useFakeTimers({ toFake: ['Date'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('setzt ein verschwundenes Spiel beim zweiten Fehlen ab, meldet es einmal und nimmt es zurück, wenn es wieder auftaucht', async () => {
+    await lauf([1, 2, 3, 4], 0);
+    await lauf([2, 3, 4], 24);
+    expect(zeile(1).status).toBe('scheduled');
+    await lauf([2, 3, 4], 25);
+    expect(zeile(1).status).toBe('scheduled');
+    await lauf([2, 3, 4], 48);
+    expect(zeile(1).status).toBe('cancelled');
+    expect(mod.handballOverview().teams[0].next_match?.match_id).toBe('2');
+    await lauf([2, 3, 4], 72);
+    expect(mod.changesFor(TEAM).map(c => [c.match_id, c.kind])).toEqual([['1', 'cancelled']]);
+    await lauf([1, 2, 3, 4], 73);
+    expect(zeile(1)).toMatchObject({ status: 'scheduled', missing_since: null });
+  });
+
+  it('ändert bei einer halben Antwort nichts und vergisst ein einmaliges Fehlen', async () => {
+    await lauf([1, 2, 3, 4, 5, 6, 7, 8], 0);
+    for (const h of [24, 48, 72]) await lauf([5, 6, 7, 8], h);
+    expect(zeile(1)).toMatchObject({ status: 'scheduled', missing_since: null });
+    await lauf([2, 3, 4, 5, 6, 7, 8], 80);
+    await lauf([1, 2, 3, 4, 5, 6, 7, 8], 90);
+    await lauf([2, 3, 4, 5, 6, 7, 8], 100);
+    expect(zeile(1).status).toBe('scheduled');
+    expect(mod.changesFor(TEAM)).toEqual([]);
+  });
+});
+
 describe('Indizes', () => {
   it('liest Verlegungen je Mannschaft und löscht alte Bot-Merker über einen Index (PRF-4-002, PRF-4-001)', async () => {
     const { sqlite } = await import('../db');
@@ -732,6 +850,17 @@ describe('Tendenz-Referenz', () => {
     expect(mod.tendenzReferenz(sicht([zeile(3, 1, 'A')], []))).toBeNull();
     // Verlauf da, aber ohne den vorigen Spieltag (Lücke): ebenfalls null statt eines falschen Vergleichs.
     expect(mod.tendenzReferenz(sicht([zeile(3, 1, 'A')], [zeile(1, 1, 'A')]))).toBeNull();
+  });
+
+  it('nimmt den vorigen gespielten Spieltag, auch wenn einer ausfiel, und liest den Spieltag aus dem Verlauf (ARC-3-104)', () => {
+    const history = [zeile(9, 1, 'A'), zeile(9, 2, 'B'), zeile(11, 1, 'B'), zeile(11, 2, 'A')];
+    expect(mod.tendenzReferenz(sicht([zeile(11, 1, 'B'), zeile(11, 2, 'A')], history))?.map(r => r.round)).toEqual([9, 9]);
+    // Mit spielfreien Wochen: 8 Spiele am 11. Spieltag.
+    const nach11 = [{ ...zeile(11, 1, 'B'), played: 8 }, { ...zeile(11, 2, 'A'), played: 8 }];
+    const rows = [{ ...zeile(8, 1, 'B'), played: 8 }, { ...zeile(8, 2, 'A'), played: 8 }];
+    expect(mod.spieltagAusVerlauf(rows, nach11).map(r => r.round)).toEqual([11, 11]);
+    // Ein Verlauf, dem ganze Spieltage fehlen, gehört nicht zu dieser Tabelle.
+    expect(mod.spieltagAusVerlauf(rows.map(r => ({ ...r, played: 10 })), nach11)).toMatchObject([{ round: 8 }, { round: 8 }]);
   });
 });
 

@@ -211,6 +211,8 @@ export function __resetHandballBotForTests(): void {
   gesehen.clear();
   botIdentity.username = null;
   __resetHandballBotBasisForTests();
+  liveAuskunft.clear();
+  befehlsZaehler.clear();
 }
 
 /**
@@ -225,12 +227,50 @@ function darfBetreiben(chatId: string, vonId: string | null): boolean {
   return !chatId.startsWith('-') || (vonId !== null && istAdmin(vonId));
 }
 
+/** Wie lange eine auf Nachfrage geholte Torfolge für alle gilt. */
+const LIVE_AUSKUNFT_MS = 30_000;
+const liveAuskunft = new Map<string, { at: number; abruf: ReturnType<typeof fetchMatchEvents> }>();
+
+/**
+ * SEC-3-102: Die Torfolge für `/live`, je Spiel höchstens einmal in 30 Sekunden abgerufen, auch
+ * eine gescheiterte. Vorher löste jeder Befehl jedes Chats einen eigenen Abruf aus.
+ */
+function torfolgeAufNachfrage(matchId: string): ReturnType<typeof fetchMatchEvents> {
+  const jetzt = Date.now();
+  for (const [id, e] of liveAuskunft) if (jetzt - e.at >= LIVE_AUSKUNFT_MS || jetzt < e.at) liveAuskunft.delete(id);
+  const da = liveAuskunft.get(matchId);
+  if (da) return da.abruf;
+  const abruf = fetchMatchEvents(matchId);
+  liveAuskunft.set(matchId, { at: jetzt, abruf });
+  return abruf;
+}
+
+/** Befehle und Knopfdrücke je Chat und Minute; danach ein Hinweis, dann Schweigen bis zur nächsten Minute. */
+const BEFEHLE_JE_MINUTE = 20;
+const befehlsZaehler = new Map<string, { seit: number; anzahl: number }>();
+
+function befehlErlaubt(chatId: string): 'ja' | 'hinweis' | 'nein' {
+  const jetzt = Date.now();
+  if (befehlsZaehler.size > 500) for (const [id, z] of befehlsZaehler) if (jetzt - z.seit >= 60_000) befehlsZaehler.delete(id);
+  const z = befehlsZaehler.get(chatId);
+  if (!z || jetzt - z.seit >= 60_000 || jetzt < z.seit) { befehlsZaehler.set(chatId, { seit: jetzt, anzahl: 1 }); return 'ja'; }
+  z.anzahl++;
+  return z.anzahl <= BEFEHLE_JE_MINUTE ? 'ja' : z.anzahl === BEFEHLE_JE_MINUTE + 1 ? 'hinweis' : 'nein';
+}
+
 async function antwortAufBefehl(text: string, chatId: string, name: string | null, deps: HandballBotDeps, vonId: string | null = null): Promise<void> {
   // Das Argument ist der Text nach dem ersten Wort, **mit** Zeilenumbrüchen —
   // ein mehrzeiliger `/rundruf` kam bis zum 27.09.2026 als ein Absatz an.
   const zerlegt = /^(\S+)\s*([\s\S]*)$/.exec(text.trim());
   const befehl = (zerlegt?.[1] ?? '').toLowerCase().replace(/@.*$/, '');
   const argument = (zerlegt?.[2] ?? '').trim();
+
+  // Abmelden geht immer.
+  const erlaubt = befehl === '/stop' ? 'ja' : befehlErlaubt(chatId);
+  if (erlaubt !== 'ja') {
+    if (erlaubt === 'hinweis') await deps.send(chatId, 'Das waren viele Befehle auf einmal. In einer Minute antworte ich wieder.');
+    return;
+  }
 
   if (befehl === '/start') {
     const code = inviteCode();
@@ -416,7 +456,7 @@ async function antwortAufBefehl(text: string, chatId: string, name: string | nul
         if (!laufend) continue;
         gefunden = true;
         try {
-          const events = await fetchMatchEvents(laufend.match_id);
+          const events = await torfolgeAufNachfrage(laufend.match_id);
           merkeAnwurfSchaetzung(team.team_id, laufend.match_id, events);
           await deps.send(chatId, textLive(team, laufend, events), halbzeitTastatur());
         } catch (err) {

@@ -102,6 +102,8 @@ export const handball_team_match = sqliteTable('handball_team_match', {
    * Abpfiff zählt `events_payload`.
    */
   live_payload: text('live_payload'),
+  /** Seit wann ein ungespieltes Spiel im Spielplan der Quelle fehlt (Migration 0008); NULL = es steht drin. */
+  missing_since: text('missing_since'),
   notified_upcoming: integer('notified_upcoming', { mode: 'boolean' }).notNull().default(false),
   notified_result: integer('notified_result', { mode: 'boolean' }).notNull().default(false),
   updated_at: text('updated_at').notNull(),
