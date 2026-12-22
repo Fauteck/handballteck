@@ -303,6 +303,36 @@ describe('Tageslauf', () => {
     expect(mod.getHandballHealth().lastError).toContain('11111');
   });
 
+  it.each([['eine von zweien', `11111,${TEAM}`], ['alle Mannschaften', '11111']])('nennt den Stand nicht veraltet, solange die neue Saison noch keinen Spielplan hat (UXA-3-209): %s', async (_name, ids) => {
+    const { standHinweisHtml } = await import('../lib/handballSiteBasis');
+    trageTeamEin(ids);
+    const alt = new Date(Date.now() - 48 * 3600_000).toISOString();
+    legeSpiel({ id: '11111:alt', team_id: '11111', match_id: 'alt', season_id: 2526, home_id: '11111', status: 'finished', score_home: 20, score_away: 18, starts_at: alt, updated_at: alt });
+    const hinweis = (now = new Date()) => standHinweisHtml(mod.handballOverview().teams.filter(t => t.team_id === '11111'), now);
+    // Vor der ersten Antwort ist offen, ob ein Abruf ausgefallen ist. Der Text behauptet keine neuen Termine.
+    expect(hinweis()).toContain('Letzter Stand:');
+    expect(hinweis()).toContain('Ob es schon neue Termine gibt, steht auf');
+    const sonst = quelle().getMockImplementation()!;
+    global.fetch = vi.fn().mockImplementation((url: string) => (String(url).includes('/matches?') && String(url).includes('team_id=11111') ? Promise.resolve(antwort({ data: [] })) : sonst(url))) as unknown as typeof fetch;
+    await mod.syncHandballTeams();
+    expect(hinweis()).toBe('');
+    // Antwortet die Quelle danach 36 Stunden lang nicht mehr, ist die Auskunft selbst veraltet.
+    expect(hinweis(new Date(Date.now() + 37 * 3600_000))).toContain('Letzter Stand:');
+    // Ein noch angesetztes Spiel kann verlegt worden sein: Dann bleibt der Hinweis.
+    legeSpiel({ id: '11111:nachholspiel', team_id: '11111', match_id: 'nachholspiel', season_id: 2526, home_id: '11111', starts_at: new Date(Date.now() + 72 * 3600_000).toISOString(), updated_at: alt });
+    expect(hinweis()).toContain('Eine Verlegung seitdem kann hier fehlen');
+  });
+
+  it('nennt den Stand weiter veraltet, wenn die laufende Saison plötzlich leer kommt (UXA-3-209)', async () => {
+    const { standHinweisHtml } = await import('../lib/handballSiteBasis');
+    trageTeamEin();
+    const alt = new Date(Date.now() - 48 * 3600_000).toISOString();
+    legeSpiel({ status: 'finished', score_home: 20, score_away: 18, starts_at: alt, updated_at: alt });
+    quelle([]);
+    await mod.syncHandballTeams();
+    expect(standHinweisHtml(mod.handballOverview().teams, new Date())).toContain('Letzter Stand:');
+  });
+
   it('nennt bei geändertem Aufbau die Ursache statt „kein Spielplan“', async () => {
     trageTeamEin(`11111,${TEAM}`);
     const sonst = quelle([spiel()]).getMockImplementation()!;

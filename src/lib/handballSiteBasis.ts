@@ -9,6 +9,7 @@
  */
 import { siteEnabled, siteUrl, publicUrl as configPublicUrl } from '../config';
 import { logoVersion } from './handballLogos';
+import { neueSaisonNochLeer } from './handballTeam';
 import { type HandballTeamView, type HandballMatchView } from './handballSicht';
 import type { HandballStandingRow } from './handballNetClient';
 
@@ -274,9 +275,12 @@ export function liveAttribute(spiele: ReadonlyArray<HandballMatchView | null | u
  */
 const VERALTET_AB_MS = 36 * 60 * 60 * 1000;
 
-/** Ob eine Mannschaft auf einem veralteten Stand steht. Ohne Spiele gibt es nichts, was veralten kann. */
+/**
+ * Ob eine Mannschaft auf einem veralteten Stand steht. Ohne Spiele gibt es nichts, was veralten kann;
+ * hat die Quelle für die neue Saison noch keinen Spielplan, ist auch nichts ausgefallen.
+ */
 export function istVeraltet(team: HandballTeamView, now: Date): boolean {
-  return team.stand !== null && now.getTime() - Date.parse(team.stand) > VERALTET_AB_MS;
+  return team.stand !== null && now.getTime() - Date.parse(team.stand) > VERALTET_AB_MS && !neueSaisonNochLeer(team, now, VERALTET_AB_MS);
 }
 
 /**
@@ -295,7 +299,7 @@ export function standHinweisHtml(teams: readonly HandballTeamView[], now: Date):
       : ` für ${namen.length > 4 ? `${namen.slice(0, 3).join(', ')} und ${namen.length - 3} weitere` : namen.length > 1 ? `${namen.slice(0, -1).join(', ')} und ${namen.at(-1)}` : namen[0]}`;
   const quelle = alt.length === 1 ? `https://www.handball.net/team/${encodeURIComponent(alt[0]!.team_id)}` : 'https://www.handball.net';
   const verweis = `<a href="${h(quelle)}" target="_blank" rel="noopener noreferrer">handball.net</a>`;
-  const folge = alt.some(t => t.next_match) ? `Eine Verlegung seitdem kann hier fehlen. Bitte vor der Fahrt auf ${verweis} nachsehen.` : `Neue Termine können hier noch fehlen, sie stehen auf ${verweis}.`;
+  const folge = alt.some(t => t.next_match) ? `Eine Verlegung seitdem kann hier fehlen. Bitte vor der Fahrt auf ${verweis} nachsehen.` : `Ob es schon neue Termine gibt, steht auf ${verweis}.`;
   return `<p class="stand-hinweis" role="note"><b>Letzter Stand${h(wer)}: ${h(STAND.format(new Date(aeltester)))} Uhr.</b> ${folge}</p>`;
 }
 

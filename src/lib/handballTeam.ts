@@ -129,6 +129,7 @@ export function __resetHandballBackoffForTests(): void {
   lastError = null;
   letzterFehlerStatus = 'transient_error';
   leereMannschaften.clear();
+  leereSaison.clear();
   logoGescheitert.clear();
   teile.leeren();
   ohneTabelle.clear();
@@ -148,6 +149,23 @@ const LEER_PAUSE_MIT_PLAN_MS = 30 * 60 * 1000;
 function ruht(teamId: string, jetzt: number, saisonId?: number): boolean {
   const pause = leereMannschaften.get(teamId);
   return !!pause && pause.bis > jetzt && (saisonId === undefined || saisonId === pause.saisonId);
+}
+
+/**
+ * UXA-3-209: Wann die Quelle zuletzt ausdrücklich eine leere Spielliste nannte, und für welche Saison.
+ * Anders als `leereMannschaften` überlebt das den Fall, dass alle Mannschaften leer sind (der gilt
+ * als Ausfall) — so sieht es im Sommer aus, bis die neuen Spielpläne kommen.
+ */
+const leereSaison = new Map<string, { saisonId: number; at: number }>();
+
+/**
+ * Ob der Spielplan dieser Mannschaft nur deshalb alt ist, weil die neue Saison noch keinen hat: Die
+ * Quelle hat binnen `fristMs` geantwortet, für eine spätere Saison als die gespeicherte, und es steht
+ * kein Spiel mehr an. Eine leere Antwort zur laufenden Saison ist eher eine Störung und zählt nicht.
+ */
+export function neueSaisonNochLeer(team: Pick<HandballTeamView, 'team_id' | 'matches' | 'next_match'>, now: Date, fristMs: number): boolean {
+  const leer = leereSaison.get(team.team_id);
+  return !!leer && !team.next_match && now.getTime() - leer.at <= fristMs && team.matches.every(m => m.season_id < leer.saisonId);
 }
 
 const LEER_MELDUNG = `${HANDBALL_KIND}:leer`;
@@ -986,6 +1004,8 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
   const merkeTeamFehler = (teamId: string, saisonId: number, err: unknown): void => {
     if (err instanceof HandballKeinSpielplanError) {
       leerFehler ??= err;
+      // Das Nachfassen fragt auch die alte Saison — die neuere Auskunft bleibt.
+      if (saisonId >= (leereSaison.get(teamId)?.saisonId ?? 0)) leereSaison.set(teamId, { saisonId, at: jetzt });
       leerImLauf.set(teamId, saisonId);
       return;
     }
