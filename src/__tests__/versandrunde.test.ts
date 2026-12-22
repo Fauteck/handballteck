@@ -113,6 +113,53 @@ describe('Telegram antwortet nicht', () => {
     expect(weg).toEqual(['1 Animation', '1 Text', '2 Foto', '3 Foto']);
   });
 
+  it('reicht auch den versuchten Chats nach, was sicher nicht ankam', async () => {
+    abonniere('1', '2', '3');
+    legeSpiel();
+    legeSpiel({ match_id: 'm2', status: 'scheduled', score_home: null, score_away: null, starts_at: new Date(Date.now() + 30 * MINUTE).toISOString() });
+    let weg = true;
+    const an: string[] = [];
+    const send = async (chatId: string, text: string) => {
+      if (weg) { const e = netzfehler(); e.nichtZugestellt = true; throw e; }
+      an.push(`${chatId} ${text.includes('30:22</b> · Sieg') ? 'Endstand' : 'Ankündigung'}`);
+    };
+    for (let i = 0; i < 3; i++) await push.pushHandballBot(new Date(), { send });
+    weg = false;
+    for (let i = 0; i < 2; i++) await push.pushHandballBot(new Date(), { send });
+    expect(an.sort()).toEqual(['1 Ankündigung', '1 Endstand', '2 Ankündigung', '2 Endstand', '3 Ankündigung', '3 Endstand']);
+  });
+
+  it('endet auch, wenn nur jeder zweite Chat hängt — aber nicht, weil es viele sind', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    abonniere(...Array.from({ length: 60 }, (_, i) => String(i + 10)));
+    legeSpiel();
+    let n = 0, haengt = true;
+    const send = async () => {
+      if (!haengt) { vi.setSystemTime(Date.now() + 1000); return; }
+      if (n++ % 2 === 0) { vi.setSystemTime(Date.now() + 32_500); throw netzfehler(); }
+    };
+    const anfang = Date.now();
+    const zaeh = await push.pushHandballBot(new Date(), { send });
+    expect(zaeh.abgebrochen).toBe(true);
+    expect(Date.now() - anfang).toBeLessThan(60_000);
+    haengt = false;
+    const rest = await push.pushHandballBot(new Date(), { send });
+    expect(rest.abgebrochen).toBeUndefined();
+    expect(rest.recipients).toBeGreaterThan(50);
+  });
+
+  it('erkennt eine nie aufgebaute Verbindung und eine Antwort, die nach den Kopfzeilen stockt', async () => {
+    vi.useFakeTimers();
+    global.fetch = vi.fn(async () => { throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } }); }) as unknown as typeof fetch;
+    const nie = telegram.callTelegram('t', 'sendMessage', {}).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await nie).toMatchObject({ status: null, nichtZugestellt: true });
+    global.fetch = vi.fn(async (_u: string, init: RequestInit) => ({ ok: true, status: 200, json: () => new Promise((_ok, nein) => { init.signal!.addEventListener('abort', () => nein(new Error('aborted'))); }) })) as unknown as typeof fetch;
+    const stockt = telegram.callTelegram('t', 'sendMessage', {}).catch((e: unknown) => e);
+    await vi.advanceTimersByTimeAsync(40_000);
+    expect(await stockt).toMatchObject({ status: null, nichtZugestellt: false });
+  });
+
   it('hört bei einer Ablehnung nicht auf — die ist eine Antwort', async () => {
     abonniere('1', '2', '3', '4');
     legeSpiel();
@@ -153,11 +200,14 @@ describe('Bot und Seite nebeneinander', () => {
     expect((await versand.meldungenVersenden(async () => ({ messages: 1, recipients: 3, fetches: 0 }), kaputt)).bot.recipients).toBe(3);
   });
 
-  it('fragt die Seite noch einmal, wenn erst der Bot den Halbzeitstand gefunden hat', async () => {
-    const site = vi.fn(async () => ({ messages: 0, recipients: 1 }));
-    const r = await versand.meldungenVersenden(async () => ({ messages: 1, recipients: 1, fetches: 1, halbzeitNeu: true }), site);
-    expect(site).toHaveBeenCalledTimes(2);
-    expect(r.site.recipients).toBe(2);
+  it('holt den Halbzeitstand vor beiden, und ein Fehler dabei hält keinen auf', async () => {
+    const folge: string[] = [];
+    await versand.meldungenVersenden(
+      async () => { folge.push('bot'); return { messages: 0, recipients: 0, fetches: 0 }; },
+      async () => { folge.push('seite'); return { messages: 0, recipients: 0 }; },
+      async () => { folge.push('halbzeit'); throw new Error('Quelle weg'); },
+    );
+    expect(folge).toEqual(['halbzeit', 'bot', 'seite']);
   });
 });
 
@@ -165,6 +215,9 @@ describe('Halbzeitstand aus dem Live-Takt (ARC-3-101)', () => {
   const antwort = (body: unknown) => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: 200, headers: { 'Content-Type': typeof body === 'string' ? 'text/html' : 'application/json' } });
 
   it('erreicht den Browser ohne Telegram, und der Bot holt die Torfolge kein zweites Mal', async () => {
+    // Feste Uhr: In der Nacht der Zeitumstellung wäre die Ortszeit doppeldeutig.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(Date.parse('2027-02-06T15:00:00Z'));
     const start = Date.now() - 40 * MINUTE;
     const zeit = new Date(start);
     const ortszeit = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'medium' }).format(zeit).replace(' ', 'T');

@@ -278,6 +278,21 @@ describe('ClubDesk lesen', () => {
       expect(await lauf(1)).toBe('ok');
       expect(await lauf(1)).toBe('ok');
       expect(personen()).toEqual(['75796:person:2001']);
+
+      // Andere Seite zugeordnet, die noch niemanden nennt: Die Porträts der alten gehen.
+      process.env.CLUBDESK_TEAMS = '75796=woelfe_2';
+      netz.seiten.set(`${pfad}/woelfe_2`, '<h2>Leer</h2>');
+      expect(await lauf(20)).toBe('ok');
+      expect(personen()).toEqual([]);
+
+      // Die letzte Zuordnung gelöscht: Es bleibt nichts liegen.
+      process.env.CLUBDESK_TEAMS = '75796=woelfe_1';
+      netz.seiten.set(`${pfad}/woelfe_1`, TEAMSEITE);
+      expect(await lauf(20)).toBe('ok');
+      expect(personen()).toHaveLength(3);
+      delete process.env.CLUBDESK_TEAMS;
+      expect(await lauf(0)).toBe('aus');
+      expect(db.select({ id: clubdesk_photo.id }).from(clubdesk_photo).all()).toEqual([]);
     } finally {
       global.fetch = echt;
       db.delete(clubdesk_photo).run();

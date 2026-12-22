@@ -32,7 +32,7 @@
  */
 
 import sharp from 'sharp';
-import { and, eq, notInArray } from 'drizzle-orm';
+import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import { db } from '../db';
 import { clubdesk_photo } from '../db/schema';
 import { clubdeskUrl, clubdeskTeams, sitePhotos } from '../config';
@@ -326,10 +326,20 @@ export interface ClubdeskAbruf {
 export async function clubdeskHolen(teamLabels: Map<string, string>, force = false, now = Date.now()): Promise<ClubdeskAbruf> {
   const basis = clubdeskUrl();
   const zuordnung = clubdeskTeams();
-  if (!basis || zuordnung.size === 0) return { status: 'aus', geladen: 0 };
+  if (!basis) return { status: 'aus', geladen: 0 };
+  if (zuordnung.size === 0) {
+    // Auch mit der letzten Zuordnung gehen die Bilder.
+    db.delete(clubdesk_photo).run();
+    return { status: 'aus', geladen: 0 };
+  }
   if (!force && now < naechsterAb) return { status: 'nicht_faellig', geladen: 0 };
-  naechsterAb = now + ABRUF_ABSTAND_MS;
-  const bald = () => { naechsterAb = now + Math.min(ABRUF_ABSTAND_MS, ERNEUT_MS * 2 ** fehlschlaege++); };
+  const regulaer = now + ABRUF_ABSTAND_MS;
+  naechsterAb = regulaer;
+  const bald = () => {
+    const pause = Math.min(ABRUF_ABSTAND_MS, ERNEUT_MS * 2 ** fehlschlaege++);
+    // Hat jemand während des Laufs die Einstellungen geändert, bleibt der nächste Takt fällig.
+    if (naechsterAb === regulaer) naechsterAb = now + pause;
+  };
   let unvollstaendig = false;
   const host = new URL(basis).hostname;
   const nurHost = (u: URL) => u.hostname === host;
@@ -392,10 +402,17 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
         db.delete(clubdesk_photo).where(and(eq(clubdesk_photo.team_id, teamId), eq(clubdesk_photo.kind, 'person'))).run();
         continue;
       }
+      // Porträts von einer anderen Seite gehören nach einer geänderten Zuordnung nicht mehr hierher.
+      const person = and(eq(clubdesk_photo.team_id, teamId), eq(clubdesk_photo.kind, 'person'));
+      const fremde = db.select({ id: clubdesk_photo.id, k: clubdesk_photo.source_key }).from(clubdesk_photo).where(person).all()
+        .filter(z => z.k.includes('|') && !z.k.startsWith(`${slug}|`)).map(z => z.id);
+      if (fremde.length > 0) {
+        db.delete(clubdesk_photo).where(inArray(clubdesk_photo.id, fremde)).run();
+        seiteWiederVoll(teamId);
+      }
       if (!personenPfad) continue;
       try {
         const personen = personenLesen(await safeFetchHtml(`${basis}${personenPfad}`, { allowHost: nurHost }));
-        const person = and(eq(clubdesk_photo.team_id, teamId), eq(clubdesk_photo.kind, 'person'));
         if (personen.length === 0 && db.select({ id: clubdesk_photo.id }).from(clubdesk_photo).where(person).get()) {
           unvollstaendig = true;
           merkeLeereSeite(teamId, teamLabels.get(teamId) ?? `Team ${teamId}`);
@@ -409,10 +426,12 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
           if (!p.imageId || !p.signature) continue;
           const id = `${teamId}:person:${p.contactId}`;
           behalten.push(id);
-          const schluessel = `${p.imageId}:${p.signature}`;
-          if (gespeicherterSchluessel(id) === schluessel) {
+          // Mit der Seite davor; Zeilen von vor Dezember 2026 kennen nur das Bild.
+          const bildSchluessel = `${p.imageId}:${p.signature}`;
+          const schluessel = `${slug}|${bildSchluessel}`;
+          if ([schluessel, bildSchluessel].includes(gespeicherterSchluessel(id) ?? '')) {
             // Bild unverändert — Name, Abschnitt und Reihenfolge trotzdem nachziehen.
-            db.update(clubdesk_photo).set({ name: p.name, section: p.section, position: p.position, sort }).where(eq(clubdesk_photo.id, id)).run();
+            db.update(clubdesk_photo).set({ name: p.name, section: p.section, position: p.position, sort, source_key: schluessel }).where(eq(clubdesk_photo.id, id)).run();
             continue;
           }
           try {

@@ -112,13 +112,16 @@ describe('Bild-Zwischenspeicher', () => {
   });
 
   it('weiß, ob ein Bild da ist, entsteht oder fehlt', async () => {
-    expect(cache.bildStand('w', 'png', 2)).toBe('neu');
-    const lauf = cache.bildMitKurzweg('w', () => '<svg>w</svg>');
-    expect(cache.bildStand('w', 'png', 2)).toBe('entsteht');
+    const svg = () => '<svg>w</svg>';
+    expect(await cache.bildStand('w', svg, 'png', 2)).toBe('neu');
+    const lauf = cache.bildMitKurzweg('w', svg);
+    expect(await cache.bildStand('w', svg, 'png', 2)).toBe('entsteht');
     expect(cache.offeneBilder()).toBe(1);
     await lauf;
-    expect(cache.bildStand('w', 'png', 2)).toBe('da');
-    expect(cache.bildStand('w', 'webp', 2)).toBe('neu');
+    expect(await cache.bildStand('w', svg, 'png', 2)).toBe('da');
+    expect(await cache.bildStand('w', svg, 'webp', 2)).toBe('neu');
+    // Neuer Stand der Mannschaft, gleiches Bild: Es liegt schon da.
+    expect(await cache.bildStand('w2', svg, 'png', 2)).toBe('da');
     expect(cache.offeneBilder()).toBe(0);
   });
 

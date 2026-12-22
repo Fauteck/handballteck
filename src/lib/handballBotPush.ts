@@ -7,8 +7,8 @@
  */
 
 import { type HandballBotDeps, DEFAULT_DEPS } from './handballBotSenden';
-import { VersandAbgebrochen, Versandrunde, istNetzfehler } from './handballBotRunde';
-import { nachsenden, protokollAufraeumen, rundsenden, fuerTeam, ALLE, protokolliere, zustellungGescheitert, NUR_ALLES, KONFETTI_EFFECT_ID, rundsendenBild, anAlle, mitEffekt, merke as merkeInDb, merkerLaden } from './handballBotZustellung';
+import { VersandAbgebrochen, Versandrunde, nieAngekommen } from './handballBotRunde';
+import { nachsenden, protokollAufraeumen, rundsenden, fuerTeam, ALLE, protokolliere, zustellungGescheitert, NUR_ALLES, KONFETTI_EFFECT_ID, rundsendenBild, anAlle, mitEffekt, merke as merkeInDb, vergiss as vergissInDb, merkerLaden } from './handballBotZustellung';
 import { ankuendigungFaelligAb } from './handballBot';
 import { halbzeitTastatur } from './handballBotAntworten';
 import { isHandballBotEnabled, listSubscribers, CHANGE_MAX_AGE_MS, verfolgt, GRUSS_ABSTAND_ZUR_ANKUENDIGUNG_MS, LINEUP_FROM_MS, LINEUP_UNTIL_MS, HALFTIME_FROM_MS, HALFTIME_UNTIL_MS, RATED_MAX_AGE_MS, RESULT_MAX_AGE_MS } from './handballBotBasis';
@@ -30,11 +30,9 @@ export interface HandballBotPushResult {
   fetches: number;
   /** Telegram hat nicht geantwortet: Der Rest der Runde wartet auf den nächsten Takt. */
   abgebrochen?: boolean;
-  /** Diese Runde hat einen Halbzeitstand gespeichert, den der Push der Seite noch nicht kennen kann. */
-  halbzeitNeu?: boolean;
 }
 
-/** So alt darf der Stand des Live-Takts sein, damit der Bot die Torfolge nicht selbst holt. */
+/** So alt darf der Stand des Live-Takts sein, damit `halbzeitHolen` die Torfolge nicht selbst holt. */
 const LIVE_FRISCH_MS = 5 * 60 * 1000;
 
 /** Brach die letzte Runde ab, fragt die nächste erst, ob Telegram wieder antwortet — sonst kostete jeder Takt weitere Chats ihre Meldung. */
@@ -54,6 +52,7 @@ export async function pushHandballBot(now = new Date(), deps: HandballBotDeps = 
   const gemerkt = merkerLaden();
   const schonGeschickt = (id: string) => gemerkt.has(id);
   const merke = (id: string) => { gemerkt.add(id); merkeInDb(id); };
+  const vergiss = (id: string) => { gemerkt.delete(id); vergissInDb(id); };
   const sicht = handballOverview();
   if (!sicht.configured) return out;
   if (letzteAbgebrochen && deps.erreichbar && !(await deps.erreichbar())) return { ...out, abgebrochen: true };
@@ -62,7 +61,7 @@ export async function pushHandballBot(now = new Date(), deps: HandballBotDeps = 
   const runde = new Versandrunde();
   try {
     out.recipients += await nachsenden(runde);
-    await faelligeVerschicken(out, sicht, abonnenten, { schonGeschickt, merke }, now, { ...deps, runde }, runde);
+    await faelligeVerschicken(out, sicht, abonnenten, { schonGeschickt, merke, vergiss }, now, { ...deps, runde }, runde);
   } catch (err) {
     if (!(err instanceof VersandAbgebrochen)) throw err;
     letzteAbgebrochen = out.abgebrochen = true;
@@ -71,10 +70,33 @@ export async function pushHandballBot(now = new Date(), deps: HandballBotDeps = 
   return out;
 }
 
-interface Merker { schonGeschickt: (id: string) => boolean; merke: (id: string) => void }
+/**
+ * ARC-3-101: Den Halbzeitstand schreibt der Live-Takt ans Spiel. Ist er aus oder scheitert er gerade,
+ * holt ihn dieser Abruf — vor Bot und Push der Seite, damit keiner auf den anderen wartet.
+ */
+export async function halbzeitHolen(now = new Date()): Promise<void> {
+  const jetzt = now.getTime();
+  const sicht = handballOverview();
+  if (!sicht.configured) return;
+  for (const team of sicht.teams) for (const m of team.matches) {
+    const seit = jetzt - Date.parse(m.starts_at);
+    if ((m.status !== 'scheduled' && m.status !== 'live') || seit < HALFTIME_FROM_MS || seit > HALFTIME_UNTIL_MS) continue;
+    if (m.halftime_home !== null || (m.live && jetzt - Date.parse(m.live.fetched_at) < LIVE_FRISCH_MS)) continue;
+    try {
+      const events = await fetchMatchEvents(m.match_id);
+      // Nebenbei für den Zeitzonen-Selbsttest: Wo lag der Anwurf, gemessen an der Spieluhr?
+      merkeAnwurfSchaetzung(team.team_id, m.match_id, events, now);
+      if (events.halftime) setzeHalbzeit(team.team_id, m.match_id, events.halftime.home, events.halftime.away);
+    } catch (err) {
+      serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[handball] Torfolge für den Halbzeitstand nicht abrufbar');
+    }
+  }
+}
+
+interface Merker { schonGeschickt: (id: string) => boolean; merke: (id: string) => void; vergiss: (id: string) => void }
 
 /** Alle Mannschaften durchgehen und verschicken, was fällig ist. Wirft `VersandAbgebrochen`, wenn Telegram nicht antwortet. */
-async function faelligeVerschicken(out: HandballBotPushResult, sicht: HandballOverview, abonnenten: ReturnType<typeof listSubscribers>, { schonGeschickt, merke }: Merker, now: Date, deps: HandballBotDeps, runde: Versandrunde): Promise<void> {
+async function faelligeVerschicken(out: HandballBotPushResult, sicht: HandballOverview, abonnenten: ReturnType<typeof listSubscribers>, { schonGeschickt, merke, vergiss }: Merker, now: Date, deps: HandballBotDeps, runde: Versandrunde): Promise<void> {
   const jetzt = now.getTime();
 
   for (const team of sicht.teams) {
@@ -125,6 +147,7 @@ async function faelligeVerschicken(out: HandballBotPushResult, sicht: HandballOv
             text = textAnkuendigung(team, m, now, gegnerSpiele);
           }
           merke(key);
+          runde.start();
           try {
             await deps.send(abo.chatId, text, ankuendigungTastatur(team.team_id, m));
             n++;
@@ -134,8 +157,10 @@ async function faelligeVerschicken(out: HandballBotPushResult, sicht: HandballOv
             protokolliere(abo.chatId, 'ankuendigung', false, err);
             zustellungGescheitert(abo.chatId, err);
             runde.gescheitert(err);
-            runde.pruefen();
+            // Sicher nicht angekommen: im nächsten Takt noch einmal.
+            if (nieAngekommen(err)) vergiss(key);
           }
+          runde.pruefen();
         }
         if (n > 0) { out.messages++; out.recipients += n; }
       }
@@ -154,6 +179,7 @@ async function faelligeVerschicken(out: HandballBotPushResult, sicht: HandballOv
           const ankuendigungAb = ankuendigungFaelligAb(m.starts_at, abo.lead);
           if (ankuendigungAb !== null && ankuendigungAb - jetzt < GRUSS_ABSTAND_ZUR_ANKUENDIGUNG_MS) continue;
           merke(key);
+          runde.start();
           try {
             await deps.send(abo.chatId, text, spielTastatur(team.team_id, m));
             n++;
@@ -163,8 +189,10 @@ async function faelligeVerschicken(out: HandballBotPushResult, sicht: HandballOv
             protokolliere(abo.chatId, 'ankuendigung', false, err);
             zustellungGescheitert(abo.chatId, err);
             runde.gescheitert(err);
-            runde.pruefen();
+            // Sicher nicht angekommen: im nächsten Takt noch einmal.
+            if (nieAngekommen(err)) vergiss(key);
           }
+          runde.pruefen();
         }
         if (n > 0) { out.messages++; out.recipients += n; }
       }
@@ -194,32 +222,12 @@ async function faelligeVerschicken(out: HandballBotPushResult, sicht: HandballOv
       // --- Halbzeit ---
       const imHalbzeitFenster = jetzt - start >= HALFTIME_FROM_MS && jetzt - start <= HALFTIME_UNTIL_MS;
       if ((m.status === 'scheduled' || m.status === 'live') && imHalbzeitFenster && !schonGeschickt(schluessel('halftime'))) {
-        try {
-          // ARC-3-101: Der Live-Takt hat den Halbzeitstand schon ans Spiel geschrieben. Nur wenn er aus ist
-          // oder gerade scheitert, holt der Bot die Torfolge selbst.
-          let halbzeit = m.halftime_home !== null && m.halftime_away !== null ? { home: m.halftime_home, away: m.halftime_away } : null;
-          if (!halbzeit && !(m.live && jetzt - Date.parse(m.live.fetched_at) < LIVE_FRISCH_MS)) {
-            const events = await fetchMatchEvents(m.match_id);
-            out.fetches++;
-            // Nebenbei für den Zeitzonen-Selbsttest: Wo lag der Anwurf, gemessen an der Spieluhr?
-            merkeAnwurfSchaetzung(team.team_id, m.match_id, events, now);
-            halbzeit = events.halftime;
-            if (halbzeit) {
-              setzeHalbzeit(team.team_id, m.match_id, halbzeit.home, halbzeit.away);
-              out.halbzeitNeu = true;
-            }
-          }
-          if (halbzeit) {
-            merke(schluessel('halftime'));
-            const n = await rundsenden(textHalbzeit(team, m, halbzeit), deps, halbzeitTastatur(), fuerTeam(team.team_id, NUR_ALLES), 'halbzeit');
-            out.messages++; out.recipients += n;
-          }
-        } catch (err) {
-          if (err instanceof VersandAbgebrochen) throw err;
-          serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Torfolge nicht abrufbar');
+        // Der Stand steht am Spiel: vom Live-Takt oder aus `halbzeitHolen`.
+        if (m.halftime_home !== null && m.halftime_away !== null) {
+          merke(schluessel('halftime'));
+          const n = await rundsenden(textHalbzeit(team, m, { home: m.halftime_home, away: m.halftime_away }), deps, halbzeitTastatur(), fuerTeam(team.team_id, NUR_ALLES), 'halbzeit');
+          out.messages++; out.recipients += n;
         }
-      } else if (jetzt - start > HALFTIME_UNTIL_MS && !schonGeschickt(schluessel('halftime'))) {
-        merke(schluessel('halftime'));
       }
 
       // --- Endstand ---
@@ -277,10 +285,10 @@ async function faelligeVerschicken(out: HandballBotPushResult, sicht: HandballOv
         // Ein Sieg bekommt eine Reaktion auf die eigene Nachricht — Beiwerk, das lebendig wirkt.
         if (m.won === true && deps.react) {
           for (const z of zustellung.sent) {
-            try { await deps.react(z.chatId, z.messageId, '🏆'); } catch (err) {
-              // Sonst kennt Telegram das Emoji nicht, oder der Chat erlaubt keine Reaktionen.
-              if (istNetzfehler(err)) break;
-            }
+            if (runde.abgebrochen) break;
+            runde.start();
+            // Scheitert sie, kennt Telegram das Emoji nicht, oder der Chat erlaubt keine Reaktionen.
+            try { await deps.react(z.chatId, z.messageId, '🏆'); runde.gelungen(); } catch (err) { runde.gescheitert(err); }
           }
         }
         merke(schluessel('result-sent'));

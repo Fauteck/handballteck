@@ -6,17 +6,22 @@
  * Aus `handballBot.ts` gelöst; gebraucht von den Befehlen (`/rundruf`) und den Runden
  * in `handballBotPush.ts`.
  */
-import { lt, notLike } from 'drizzle-orm';
+import { eq, lt, notLike } from 'drizzle-orm';
 import { db } from '../db';
 import { handball_bot_sent, handball_bot_delivery } from '../db/schema';
 import { TelegramApiError, type InlineKeyboard } from './telegramClient';
 import { serviceLog } from './serviceLogger';
 import { listSubscribers, unsubscribe, type HandballSubscriber, verfolgt, type Zustellung } from './handballBotBasis';
 import { CAPTION_MAX_CHARS, SendExtras, HandballBotDeps, CHAT_WEG } from './handballBotSenden';
-import { istNetzfehler, type Versandrunde } from './handballBotRunde';
+import { istNetzfehler, nieAngekommen, type Versandrunde } from './handballBotRunde';
 
 export function merke(id: string): void {
   db.insert(handball_bot_sent).values({ id, sent_at: new Date().toISOString() }).onConflictDoNothing().run();
+}
+
+/** Der Merker war verfrüht: Die Nachricht kam sicher nicht an. */
+export function vergiss(id: string): void {
+  db.delete(handball_bot_sent).where(eq(handball_bot_sent.id, id)).run();
 }
 
 /**
@@ -184,14 +189,20 @@ const offen: Nachsendung[] = [];
 const nachsendefrist = (art: Meldungsart): number => (art === 'aufstellung' || art === 'halbzeit' ? 30 : 6 * 60) * 60 * 1000;
 
 /**
- * Mit `runde` endet das Verteilen nach zwei Netzwerkfehlern in Folge mit `VersandAbgebrochen`;
- * wer noch nicht an der Reihe war, steht dann für `nachsenden` bereit. Wer schon versucht wurde,
- * nicht: Nach einer Zeitüberschreitung kann die Nachricht trotzdem angekommen sein.
+ * Mit `runde` kann das Verteilen mit `VersandAbgebrochen` enden (`handballBotRunde.ts`); wer noch
+ * nicht an der Reihe war, steht dann für `nachsenden` bereit, ebenso, wen die Nachricht sicher nicht
+ * erreicht hat (keine Verbindung, 429). Wer nur keine Antwort bekam, nicht: Nach einer Zeitüberschreitung kann die Nachricht trotzdem angekommen sein.
  */
 export async function anAlle(sende: Sender, wer: Empfaenger, art: Meldungsart, runde?: Versandrunde, bis = Date.now() + nachsendefrist(art)): Promise<Zustellung> {
   const out: Zustellung = { count: 0, sent: [] };
   const abos = listSubscribers().filter(wer);
+  const nieErreicht: string[] = [];
+  const aufheben = (weitere: string[] = []) => {
+    const rest = new Set([...nieErreicht, ...weitere]);
+    if (rest.size > 0) offen.push({ sende, wer: a => rest.has(a.chatId) && wer(a), art, bis });
+  };
   for (const [i, abo] of abos.entries()) {
+    runde?.start();
     try {
       const id = await sende(abo.chatId, runde);
       out.count++;
@@ -202,19 +213,22 @@ export async function anAlle(sende: Sender, wer: Empfaenger, art: Meldungsart, r
       protokolliere(abo.chatId, art, false, err);
       zustellungGescheitert(abo.chatId, err);
       runde?.gescheitert(err);
+      if (nieAngekommen(err)) nieErreicht.push(abo.chatId);
     }
     if (!runde?.abgebrochen) continue;
-    const rest = new Set(abos.slice(i + 1).map(a => a.chatId));
-    if (rest.size > 0) offen.push({ sende, wer: a => rest.has(a.chatId) && wer(a), art, bis });
+    aufheben(abos.slice(i + 1).map(a => a.chatId));
     runde.pruefen();
   }
+  if (runde) aufheben();
   return out;
 }
 
 /** Zuerst in jeder Runde: der Rest der Chats aus der abgebrochenen davor. */
 export async function nachsenden(runde: Versandrunde, jetzt = Date.now()): Promise<number> {
   let n = 0;
-  for (let o = offen.shift(); o; o = offen.shift()) {
+  // Nur, was jetzt da liegt: Was wieder scheitert, legt `anAlle` für den nächsten Takt neu ab.
+  for (let uebrig = offen.length; uebrig > 0; uebrig--) {
+    const o = offen.shift()!;
     if (o.bis > jetzt) n += (await anAlle(o.sende, o.wer, o.art, runde, o.bis)).count;
   }
   return n;

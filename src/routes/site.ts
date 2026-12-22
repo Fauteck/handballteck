@@ -433,7 +433,7 @@ export async function siteRoutes(fastify: FastifyInstance) {
     if (!istBildArt(art) || !breite) return nichtDa(reply);
     const match = typeof request.query.match === 'string' && /^[\w-]{1,64}$/.test(request.query.match) ? request.query.match : null;
     const spiel = art === 'endstand' || art === 'spiel' ? match : null;
-    if (siteImageFehlt(t.team, art, spiel, endung === 'webp' ? 'webp' : 'png', breite)) {
+    if (await siteImageFehlt(t.team, art, spiel, endung === 'webp' ? 'webp' : 'png', breite)) {
       const warten = await bildWartezeit(request);
       if (warten) {
         return reply.code(warten.code).header('Retry-After', String(warten.sekunden)).header('Cache-Control', 'no-store')

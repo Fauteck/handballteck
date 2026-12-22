@@ -87,8 +87,8 @@ function siteImage(team: HandballTeamView, art: SiteImageArt, matchId: string | 
 }
 
 /** Ob dieses Bild erst gerechnet werden müsste — PNG immer in 1600 px. */
-export function siteImageFehlt(team: HandballTeamView, art: SiteImageArt, matchId: string | null, format: 'png' | 'webp', breite: BildBreite): boolean {
-  return bildStand(kurzweg(team, art, matchId), format, (format === 'png' ? 1600 : breite) / 800) === 'neu';
+export async function siteImageFehlt(team: HandballTeamView, art: SiteImageArt, matchId: string | null, format: 'png' | 'webp', breite: BildBreite): Promise<boolean> {
+  return await bildStand(kurzweg(team, art, matchId), () => bildSvg(team, art, matchId), format, (format === 'png' ? 1600 : breite) / 800) === 'neu';
 }
 
 /**

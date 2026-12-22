@@ -304,7 +304,7 @@ src/
                       handballBot (commands, update handler) with handballBotSenden (Telegram senders),
                       handballBotZustellung (delivery, log, sent-markers), handballBotInline, handballBotAntworten,
                       handballBotBasis (config, subscribers), handballBotPush (rounds), handballBotRunde (when a round
-                      stops because Telegram does not answer), versand (bot and browser push side by side),
+                      stops because Telegram does not answer or is too slow), versand (bot and browser push side by side),
                       handballBotTexts (pure texts + keyboards), handballBotImages (SVG),
                       handballTableImage (SVG renderer),
                       handballSite (team page) with handballSiteBasis (helpers), handballSiteLive (ticker, summary),

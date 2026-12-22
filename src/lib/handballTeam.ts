@@ -212,6 +212,11 @@ export function readPalette(): Partial<HandballPalette> {
   return configPalette();
 }
 
+/** Was der Kalender von einem Spiel zeigt: Termin, Halle, Namen und ob es verschoben oder abgesetzt ist. */
+function kalenderStand(r: { starts_at: string; status: string; venue_name: string | null; venue_address: string | null; home_name: string; away_name: string }): string {
+  return JSON.stringify([r.starts_at, r.status === 'postponed' || r.status === 'cancelled' ? r.status : '', r.venue_name, r.venue_address, r.home_name, r.away_name]);
+}
+
 function upsertMatch(teamId: string, m: HandballMatch): void {
   const now = new Date().toISOString();
   const id = `${teamId}:${m.id}`;
@@ -262,7 +267,7 @@ function upsertMatch(teamId: string, m: HandballMatch): void {
     ? (jetztBeendet ? { finished_seen_at: now } : {})
     : { unfinished_seen_at: now };
   db.update(handball_team_match)
-    .set({ ...(verlegt ? { ...felder, notified_upcoming: false } : felder), ...beobachtet })
+    .set({ ...(verlegt ? { ...felder, notified_upcoming: false } : felder), ...beobachtet, ics_sequence: existing.ics_sequence + (kalenderStand(existing) === kalenderStand(felder) ? 0 : 1) })
     .where(eq(handball_team_match.id, id))
     .run();
   if (jetztBeendet && !existing.tz_check) bewerteZeitzone(teamId, id);

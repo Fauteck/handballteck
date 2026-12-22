@@ -1297,7 +1297,7 @@ describe('Handball-Microsite', () => {
     expect(vorher.size).toBeGreaterThan(1);
     // Die alte Zählung lief in Minuten bis 99999 und wäre am 15.01.2027 wieder bei 0 gestartet.
     for (const n of vorher.values()) expect(n).toBeGreaterThanOrEqual(100_000);
-    const zeile = db.insert(schema.handball_match_change).values({ team_id: TEAM, match_id: 'm3', kind: 'moved', old_starts_at: new Date().toISOString(), new_starts_at: new Date().toISOString(), detected_at: new Date().toISOString() } as never).returning().get();
+    db.update(schema.handball_team_match).set({ ics_sequence: 1 }).where(eq(schema.handball_team_match.id, `${TEAM}:m3`)).run();
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       vi.setSystemTime(Date.parse('2027-01-15T08:01:00Z'));
@@ -1306,7 +1306,7 @@ describe('Handball-Microsite', () => {
       expect([...danach].filter(([id]) => id !== 'm3')).toEqual([...vorher].filter(([id]) => id !== 'm3'));
     } finally {
       vi.useRealTimers();
-      db.delete(schema.handball_match_change).where(eq(schema.handball_match_change.id, zeile.id)).run();
+      db.update(schema.handball_team_match).set({ ics_sequence: 0 }).where(eq(schema.handball_team_match.id, `${TEAM}:m3`)).run();
     }
   });
 

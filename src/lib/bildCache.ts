@@ -111,12 +111,22 @@ async function rastern(format: Format, scale: number, svg: string): Promise<Buff
   }
 }
 
-/** Ob ein Bild unter diesem Kurzweg sofort da ist, gerade entsteht oder erst gebaut werden müsste. */
-export function bildStand(kurzweg: string, format: Format, scale: number): 'da' | 'entsteht' | 'neu' {
+/**
+ * Ob ein Bild sofort da ist, gerade entsteht oder erst gerastert werden müsste. Ein neuer Stand der
+ * Mannschaft ändert jeden Kurzweg, aber selten das Bild — dann entscheidet der Inhalt.
+ */
+export async function bildStand(kurzweg: string, svgBauen: () => Promise<string | null> | string | null, format: Format, scale: number): Promise<'da' | 'entsteht' | 'neu'> {
   const weg = `${format}:${scale}:${kurzweg}`;
   const ziel = kurzwege.get(weg);
   if (ziel && lesen(ziel)) return 'da';
-  return unterwegs.has(`weg:${weg}`) ? 'entsteht' : 'neu';
+  if (unterwegs.has(`weg:${weg}`)) return 'entsteht';
+  const svg = await svgBauen();
+  if (!svg) return 'neu';
+  const key = inhaltsSchluessel(format, scale, svg);
+  if (!lesen(key)) return unterwegs.has(key) ? 'entsteht' : 'neu';
+  if (kurzwege.size >= MAX_KURZWEGE) kurzwege.clear();
+  kurzwege.set(weg, key);
+  return 'da';
 }
 
 /** Wie viele Bilder gerade entstehen oder darauf warten. */

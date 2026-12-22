@@ -9,7 +9,7 @@ import { escapeHtml, type InlineKeyboard } from './telegramClient';
 import { siteEnabled, siteUrl, publicUrl } from '../config';
 import { type HandballLineup, type HandballLineupSide, type HandballMatch, type HandballMatchEvents } from './handballNetClient';
 import { rosterFor, playerNames, matchTopScorers, playerMatchLog, tendenzReferenz, type HandballPlayerStats, type HandballRosterName, type HandballPlayerGame } from './handballStatistik';
-import { changesFor, type HandballChangeView } from './handballTeam';
+import { type HandballChangeView } from './handballTeam';
 import { type HandballMatchView, type HandballTeamView, type HandballStandingsView } from './handballSicht';
 import { ohneTestspiele } from './handballSaison';
 import type { HandballVenue } from './handballBotSenden';
@@ -510,12 +510,10 @@ const SEQUENCE_AB = 100_000;
  * Der Spielplan als Kalenderdatei (RFC 5545), zum Import ins Telefon. Eine
  * neue Datei bei jedem `/kalender`; wer sie nach einer Verlegung erneut
  * holt, bekommt dieselben UIDs mit höherer SEQUENCE, und der Kalender
- * ersetzt den Termin statt ihn zu verdoppeln. SEQUENCE zählt die gemeldeten
- * Änderungen des Spiels (COM-3-103); ohne Änderung bleibt die Datei gleich.
+ * ersetzt den Termin statt ihn zu verdoppeln. SEQUENCE zählt, wie oft
+ * sich Termin, Halle, Namen oder Absage des Spiels geändert haben (COM-3-103); ohne Änderung bleibt die Datei gleich.
  */
 export function icsKalender(team: HandballTeamView): string {
-  const aenderungen = new Map<string, number>();
-  for (const c of changesFor(team.team_id)) aenderungen.set(c.match_id, (aenderungen.get(c.match_id) ?? 0) + 1);
   const stamp = (iso: string) => iso.replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
   // Zeilenumbrüche werden `\n`, auch ein einzelnes \r: Es beendete sonst die Zeile. Andere
   // Steuerzeichen verbietet RFC 5545 im Text (SEC-4-105).
@@ -536,7 +534,7 @@ export function icsKalender(team: HandballTeamView): string {
       `SUMMARY:${esc(titel)}`,
       ...(ort ? [`LOCATION:${esc(ort)}`] : []),
       `DESCRIPTION:${esc(`${wo(m)}\n${m.url}`)}`,
-      `SEQUENCE:${SEQUENCE_AB + (aenderungen.get(m.match_id) ?? 0)}`,
+      `SEQUENCE:${SEQUENCE_AB + m.ics_sequence}`,
       'END:VEVENT',
     );
   }

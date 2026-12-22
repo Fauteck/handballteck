@@ -642,19 +642,26 @@
     // Kommt während eines Spiels nichts mehr an, sagt die Seite, von wann ihr Stand ist.
     var VERALTET_MS = 40000;
     var letzterErfolg = Date.now();
+    // Vor dem ersten gelungenen Abruf ist das Alter unbekannt: Die Seite kann aus dem Offline-Speicher kommen.
+    var standBekannt = false;
     var gescheitert = false;
     var standZeile = null;
     function standHinweis() {
       if (!gescheitert || !imLiveFenster()) {
-        if (standZeile) { standZeile.remove(); standZeile = null; ansage.textContent = ''; }
+        if (standZeile) {
+          // Nur die eigene Ansage löschen: Ein Tor aus demselben Abruf soll zu hören sein.
+          if (ansage.textContent === standZeile.textContent) ansage.textContent = '';
+          standZeile.remove();
+          standZeile = null;
+        }
         return;
       }
       if (standZeile || document.hidden || Date.now() - letzterErfolg < VERALTET_MS) return;
-      var abschnitt = document.querySelector('#naechstes, #live, #tafel');
+      var abschnitt = document.querySelector('#naechstes, #spiel, #live, #tafel');
       if (!abschnitt) return;
       standZeile = document.createElement('p');
       standZeile.className = 'offline stand-alt';
-      standZeile.textContent = 'Aktualisierung stockt — Stand von ' + new Date(letzterErfolg).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }) + ' Uhr.';
+      standZeile.textContent = !standBekannt ? 'Aktualisierung stockt — der Stand kann veraltet sein.' : 'Aktualisierung stockt — Stand von ' + new Date(letzterErfolg).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }) + ' Uhr.';
       abschnitt.prepend(standZeile);
       ansage.textContent = standZeile.textContent;
     }
@@ -806,7 +813,7 @@
           var doc = new DOMParser().parseFromString(html, 'text/html');
           // Eine Antwort ohne diese Angabe ist nicht diese Seite (Wartungsseite eines Proxys).
           if (!doc.body.hasAttribute('data-live-ab')) throw new Error('andere Seite');
-          zuletztGeholt = letzterErfolg = start;
+          zuletztGeholt = start;
           gescheitert = false;
           lockern();
           var neueStaende = staende(doc);
@@ -817,7 +824,7 @@
           // Ist ein Fenster offen (Steckbrief, Teilen, Benachrichtigungen), bleibt die Seite dahinter stehen,
           // bis es zu ist: Der Tausch risse es weg oder nähme dem Fokus sein Ziel nach dem Schließen.
           if (document.querySelector('dialog[open]')) zuletztGeholt = 0;
-          else uebernehmen(doc);
+          else { uebernehmen(doc); letzterErfolg = start; standBekannt = true; }
           titelOriginal = doc.title;
           titelSetzen();
         })

@@ -96,6 +96,8 @@ export interface HandballMatchView {
    */
   rated: boolean;
   /** Halbzeitstand, sobald der Bot ihn aus der Torfolge gesehen hat. */
+  /** Zählt Änderungen an dem, was im Kalender steht. */
+  ics_sequence: number;
   halftime_home: number | null;
   halftime_away: number | null;
   venue_name: string | null;
@@ -245,6 +247,7 @@ function sicht(r: typeof handball_team_match.$inferSelect, rated = false): Handb
     score_away: r.score_away,
     won,
     rated,
+    ics_sequence: r.ics_sequence,
     halftime_home: r.halftime_home ?? halbzeit?.home ?? null,
     halftime_away: r.halftime_away ?? halbzeit?.away ?? null,
     venue_name: r.venue_name,

@@ -198,6 +198,21 @@ describe('Tageslauf', () => {
     expect(apiAufrufe(f)).toBe(0);
   });
 
+  it('zählt ics_sequence hoch, wenn sich Halle oder Status ändern — sonst nicht (COM-3-103)', async () => {
+    trageTeamEin();
+    const date = quellzeit(Date.now() + 72 * 3600_000);
+    const nummer = async (over: Record<string, unknown>) => {
+      quelle([spiel({ date, ...over })]);
+      await mod.syncHandballTeams(true);
+      return dbRef.select().from(schemaRef.handball_team_match).all()[0].ics_sequence;
+    };
+    expect(await nummer({})).toBe(0);
+    expect(await nummer({})).toBe(0);
+    const halle = { field: { name: 'ANDERE HALLE', installation: { address: 'WEG 2' } } };
+    expect(await nummer(halle)).toBe(1);
+    expect(await nummer({ ...halle, result: { local: 1, visitor: 0 } })).toBe(1);
+  });
+
   it('holt eine später eingetragene Mannschaft noch am selben Tag', async () => {
     trageTeamEin();
     quelle();

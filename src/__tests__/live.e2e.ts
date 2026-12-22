@@ -130,6 +130,7 @@ describe('Live-Abruf', () => {
     laeuft(7, 5);
     await page.clock.install();
     await page.goto(basis + PFAD);
+    await abruf(PFAD);
     let gebremst = true, abrufe = 0;
     await page.route(u => u.pathname === PFAD, route => { abrufe++; return gebremst ? route.fulfill({ status: 429, headers: { 'Retry-After': '20' }, body: '{}' }) : route.continue(); });
     await abruf(PFAD);
@@ -165,6 +166,8 @@ describe('Live-Abruf', () => {
     await page.route(u => u.pathname === PFAD, route => route.abort());
     for (let i = 0; i < 4; i++) { await page.clock.runFor(15_000); await page.evaluate(() => null); }
     await page.waitForSelector('#naechstes .stand-alt');
+    // Noch kein Abruf gelungen: Die Seite könnte aus dem Offline-Speicher stammen, also keine Uhrzeit.
+    expect(await page.textContent('.stand-alt')).toContain('kann veraltet sein');
   });
 
   it('behält den Fokus, auch wenn der Abschnitt darunter getauscht wird', async () => {

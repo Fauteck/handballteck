@@ -5,7 +5,7 @@
  * auf den Bot: Antwortete Telegram nicht, kam er Minuten zu spät, und ein Fehler im Bot-Lauf
  * ließ ihn ganz ausfallen.
  */
-import { pushHandballBot, type HandballBotPushResult } from './handballBotPush';
+import { halbzeitHolen, pushHandballBot, type HandballBotPushResult } from './handballBotPush';
 import { pushHandballSite, type SitePushResult } from './handballSitePush';
 import { serviceLog } from './serviceLogger';
 
@@ -23,11 +23,12 @@ async function abgesichert<T>(wer: string, lauf: () => Promise<T>, sonst: T): Pr
 export async function meldungenVersenden(
   botLauf: () => Promise<HandballBotPushResult> = () => pushHandballBot(),
   seitenLauf: () => Promise<SitePushResult> = () => pushHandballSite(),
+  halbzeit: () => Promise<void> = () => halbzeitHolen(),
 ): Promise<{ bot: HandballBotPushResult; site: SitePushResult }> {
-  const seite = () => abgesichert('Push der Seite', seitenLauf, NICHTS);
-  const [bot, site] = await Promise.all([abgesichert('Versand des Bots', botLauf, { ...NICHTS, fetches: 0 }), seite()]);
-  if (!bot.halbzeitNeu) return { bot, site };
-  // Ohne Live-Takt holt der Bot den Halbzeitstand; der gleichzeitige Push kannte ihn noch nicht.
-  const nachtrag = await seite();
-  return { bot, site: { messages: site.messages + nachtrag.messages, recipients: site.recipients + nachtrag.recipients } };
+  await abgesichert('Halbzeitstand', halbzeit, undefined);
+  const [bot, site] = await Promise.all([
+    abgesichert('Versand des Bots', botLauf, { ...NICHTS, fetches: 0 }),
+    abgesichert('Push der Seite', seitenLauf, NICHTS),
+  ]);
+  return { bot, site };
 }
