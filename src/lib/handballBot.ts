@@ -24,8 +24,8 @@
  *   `fetchRoster`). Die Liste erscheint rund zwei Minuten vor dem Anwurf,
  *   deshalb wird ab fünf Minuten davor bis eine halbe Stunde danach je Takt
  *   einmal nachgesehen.
- * - **Endstand** nach dem Abpfiff — mit Torschützen und dem Link zur
- *   Spielseite.
+ * - **Endstand** nach dem Abpfiff — mit Torschützen und den Knöpfen zur
+ *   eigenen Spielseite und zu handball.net.
  * - Seit dem 27.09.2026 dazu: **Halbzeitstand** (aus der Torfolge, ein Blick
  *   ab Anwurf plus 27 Minuten), **Verlegungen und Absagen**
  *   (was der Abruf an einem gespeicherten Spiel geändert vorfindet), ein
@@ -64,6 +64,7 @@
 import { and, eq, gte } from 'drizzle-orm';
 import { db } from '../db';
 import { handball_bot_feedback, handball_site_subscription } from '../db/schema';
+import { clubName } from '../config';
 import { escapeHtml, type TelegramUpdate } from './telegramClient';
 import { fetchMatchEvents, sourceTimeToUtc } from './handballNetClient';
 import { backlogFor, getHandballHealth } from './handballTeam';
@@ -77,6 +78,18 @@ import { HandballBotDeps, DEFAULT_DEPS, zeigeAktivitaet } from './handballBotSen
 import { ALLE, rundsenden } from './handballBotZustellung';
 import { antwortInline, inlineStandErfragen } from './handballBotInline';
 import { spielerSenden, halleSenden, halbzeitTastatur, tabellenSenden, kaderAlleSenden, torjaegerAlleSenden, saisonAlleSenden, saisonkartenSenden, spieleSenden } from './handballBotAntworten';
+
+/**
+ * Die Antwort auf `/start`: wovon der Bot meldet und der nächste Schritt, mehr nicht (UXA-4-218).
+ * Die Befehle stehen in `/hilfe`.
+ */
+function textBegruessung(teams: HandballTeamView[], neu: boolean): string {
+  const wessen = teams.length > 1 ? `der Mannschaften von <b>${escapeHtml(clubName())}</b>` : `von <b>${escapeHtml(teams[0]?.name ?? clubName())}</b>`;
+  const schritt = teams.length > 1
+    ? neu ? 'Wähl jetzt aus, welche du verfolgst.' : 'Mit /teams änderst du deine Auswahl, alle Befehle zeigt /hilfe.'
+    : 'Tipp unten auf einen Knopf, alle Befehle zeigt /hilfe.';
+  return `${neu ? 'Willkommen!' : 'Du bist schon dabei.'} Ich melde dir Anwurf, Endstand und Verlegungen ${wessen}.\n\n${schritt}`;
+}
 
 function textHilfe(teams: HandballTeamView[]): string {
   const namen = teams.map(t => t.name).join(', ') || 'die eingetragene Mannschaft';
@@ -271,7 +284,8 @@ async function antwortAufBefehl(text: string, chatId: string, name: string | nul
     // mehreren Mannschaften wäre „alle" für fast jeden zu viel.
     const waehlen = neu && sicht.teams.length > 1;
     if (waehlen) setTeams(chatId, []);
-    await deps.send(chatId, `${neu ? 'Willkommen! ' : 'Du bist schon dabei. '}${textHilfe(sicht.teams)}`, hilfeTastatur());
+    // Steht die Auswahl an, trägt die Begrüßung keine eigenen Knöpfe: Sie brächten nur wieder die Auswahl.
+    await deps.send(chatId, textBegruessung(sicht.teams, neu), waehlen ? undefined : hilfeTastatur());
     if (waehlen) await deps.send(chatId, textTeams(sicht.teams, []), teamsTastatur(sicht.teams, []));
     return;
   }
@@ -489,7 +503,7 @@ async function antwortAufBefehl(text: string, chatId: string, name: string | nul
       await deps.send(chatId, textHilfe(sicht.teams), hilfeTastatur());
       return;
     default:
-      await deps.send(chatId, `Das kenne ich nicht. ${textHilfe(sicht.teams)}`, hilfeTastatur());
+      await deps.send(chatId, 'Das kenne ich nicht, alle Befehle zeigt /hilfe.', hilfeTastatur());
   }
 }
 
@@ -575,7 +589,7 @@ export async function handleHandballUpdate(update: TelegramUpdate, deps: Handbal
       return;
     } else if (istAbonnent(chatId)) {
       touch(chatId);
-      await deps.send(chatId, `Ich verstehe nur Befehle. ${textHilfe(handballOverview().teams)}`, hilfeTastatur());
+      await deps.send(chatId, 'Ich verstehe nur Befehle, alle zeigt /hilfe.', hilfeTastatur());
     } else {
       await deps.send(chatId, 'Schick /start, dann melde ich dir die Spiele.');
     }

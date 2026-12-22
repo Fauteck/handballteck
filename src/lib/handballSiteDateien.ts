@@ -105,13 +105,30 @@ export async function wochenendePng(teams: readonly HandballTeamView[], now = ne
   return bildMitKurzweg(`seite:*:wochenende:${we.fr}:${dieses}:${standVon(teams)}`, () => wochenendeSvg(teams, erste, we, dieses, now));
 }
 
-function wochenendeSvg(teams: readonly HandballTeamView[], erste: HandballTeamView, we: ReturnType<typeof spielWochenende>, dieses: boolean, now: Date): string {
+/**
+ * UXA-3-208: Dasselbe Wochenende im festen Format der Link-Vorschau (1600×900) — das `og:image` der
+ * Startseite. `null` ohne Heimspiel, dann steht dort das Logo.
+ */
+export async function wochenendeVorschauPng(teams: readonly HandballTeamView[], now = new Date()): Promise<Buffer | null> {
+  const erste = teams[0];
+  if (!erste) return null;
+  const we = spielWochenende(teams.flatMap(t => t.matches), now);
+  const dieses = we.fr === naechstesWochenende(now).fr;
+  if (heimspieleAm(teams, [we.fr, we.sa, we.so]).length === 0) return null;
+  return bildMitKurzweg(`seite:*:wochenende-vorschau:${we.fr}:${dieses}:${standVon(teams)}`, () => wochenendeSvg(teams, erste, we, dieses, now, 450));
+}
+
+function heimspieleAm(teams: readonly HandballTeamView[], tage: readonly string[]) {
+  return teams.flatMap(t => t.matches
+    .filter(m => m.is_home && m.status !== 'cancelled' && m.status !== 'postponed' && tage.includes(TAG_ISO.format(new Date(m.starts_at))))
+    .map(m => ({ t, m })));
+}
+
+function wochenendeSvg(teams: readonly HandballTeamView[], erste: HandballTeamView, we: ReturnType<typeof spielWochenende>, dieses: boolean, now: Date, height?: number): string {
   const tage: Array<[string, string]> = [['Freitag', we.fr], ['Samstag', we.sa], ['Sonntag', we.so]];
-  const spiele = teams.flatMap(t => t.matches.filter(m => m.is_home && m.status !== 'cancelled' && m.status !== 'postponed').map(m => ({ t, m })));
   const days = tage.map(([name, iso]) => ({
     label: `${name}, ${tagMonat(iso)}`,
-    games: spiele
-      .filter(x => TAG_ISO.format(new Date(x.m.starts_at)) === iso)
+    games: heimspieleAm(teams, [iso])
       .sort((a, b) => a.m.starts_at.localeCompare(b.m.starts_at))
       .map(({ t, m }) => ({ time: `${ZEIT.format(new Date(m.starts_at))} Uhr`, team: t.label, opponent: gegnerVon(m), venue: m.venue_name?.trim() || null })),
   }));
@@ -122,6 +139,7 @@ function wochenendeSvg(teams: readonly HandballTeamView[], erste: HandballTeamVi
     logo: logoDataUri(erste.team_id),
     days,
     empty: 'Von Freitag bis Sonntag ist kein Heimspiel angesetzt.',
+    height,
     brand: bildMarke(now),
     palette: readPalette(),
   });

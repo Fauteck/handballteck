@@ -10,7 +10,7 @@ import { buildServer } from './server';
 import { port, teamIds, publicUrl, adminPort, adminPassword, ADMIN_PASSWORD_MIN } from './config';
 import { beiAenderung, setzeSyncAktion } from './lib/settingsStore';
 import { syncHandballTeams, naechsterAbstandMs, abrufsperrenAufheben } from './lib/handballTeam';
-import { handballOverview } from './lib/handballSicht';
+import { handballOverview, spieldauerAbgleichen } from './lib/handballSicht';
 import { clubdeskHolen, clubdeskFaelligMachen } from './lib/clubdesk';
 import { registerHandballBotAtBoot, refreshHandballWebhookInfo } from './lib/handballBotBasis';
 import { pflegeHandballBotBeschreibung } from './lib/handballBotBeschreibung';
@@ -32,6 +32,13 @@ let laeuft = false;
 /** Der gerade laufende Takt — darauf wartet das Herunterfahren. */
 let laufenderTakt: Promise<void> | null = null;
 
+/** Eine geänderte Spieldauer hebt die SEQUENCE der Kalendertermine; scheitert das, läuft der Dienst weiter. */
+function kalenderdauerPruefen(): void {
+  try { spieldauerAbgleichen(); } catch (err) {
+    serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[kalender] Spieldauer nicht abgeglichen');
+  }
+}
+
 /** `vonHand`: der Knopf der Einstellungsseite — er fragt auch im Backoff nach (PRF-2-006). */
 export function einTakt(vonHand = false): Promise<void> {
   if (laeuft) return Promise.resolve();
@@ -45,6 +52,7 @@ async function taktLauf(vonHand: boolean): Promise<void> {
   try {
     const result = await syncHandballTeams(vonHand);
     if (result.status === 'not_configured') { serviceLog.warn('[sync] Keine Mannschaft eingetragen (TEAM_IDS)'); return; }
+    kalenderdauerPruefen();
     // ARC-2-102: Verteilt wird auch nach einem gescheiterten Abruf. Bot und Push lesen die Datenbank —
     // eine Ankündigung in einer Stunde hängt nicht daran, ob handball.net gerade antwortet.
     const { bot, site } = await meldungenVersenden();
@@ -95,12 +103,15 @@ function fangeUnerwartetes(): void {
 async function main(): Promise<void> {
   fangeUnerwartetes();
   const neu = runMigrations();
+  kalenderdauerPruefen();
   const fastify = await buildServer();
   if (neu.length > 0) fastify.log.info(`Migrationen angewendet: ${neu.join(', ')}`);
 
   // Einstellungsseite: ein Lauf auf Knopfdruck, und nach Änderungen an Mannschaften oder Quellen sofort.
   setzeSyncAktion(() => einTakt(true));
   beiAenderung(keys => {
+    // Label und Bereich bestimmen, wie lange ein Spiel im Kalender dauert.
+    kalenderdauerPruefen();
     // Eine geänderte Foto-Freigabe soll nicht bis zum nächsten Tagesabruf der Vereinsseite warten.
     const fotos = keys.some(k => ['CLUBDESK_URL', 'CLUBDESK_TEAMS', 'SITE_PHOTOS'].includes(k));
     if (fotos) clubdeskFaelligMachen();

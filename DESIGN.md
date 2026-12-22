@@ -160,27 +160,30 @@ Der Kopf trägt als Ornament feine Diagonalstreifen und einen großen Kreisring 
 | Baustein | Klassen | Erzeugt von |
 |---|---|---|
 | Kopf der Mannschafts- und Spielseite | `header.hero`, `.kicker`, `.teaminfo`, `.stats`/`.stat`, `.form`, `.theme`, `.initialen` | `heroHtml()` (`handballSite.ts`) |
-| Kopf der Start- und Tafelseite | `header.hero.start` | `renderStartHtml()`, `renderTafelHtml()` (`handballSitePages.ts`) |
+| Kopf der Start- und Tafelseite (im Hallenmonitor ohne Farbschalter und Bereichskästen) | `header.hero.start` | `renderStartHtml()`, `renderTafelHtml()` (`handballSitePages.ts`) |
 | Bereichskästen (Navigation) | `nav.kaesten(.flach)`, `.kasten`, `.kasten.alle`, `.kasten.leer`, `.liste` | `gruppenKaesten()` |
 | Minileiste beim Scrollen | `.mini` | `heroHtml()`, gesteuert von `site-app.js` |
 | Sprungleiste | `nav.sprung` | `sprungleisteHtml()` (`handballSiteBasis.ts`) |
 | Karte / dunkle Spielkarte | `section.card`, `section.card.dark` (`.next`, `.live`, `.fazit`) | die `*Html()`-Funktionen je Abschnitt |
+| Kader und Torschützen als Text unter dem Bild | `ul.kaderliste`, `ol.schuetzen` (`.nr`) | `kaderListeHtml()`, `torschuetzenListeHtml()` |
 | Einklappen | `[data-klappe]`, `.vorschau`, `.klappe` | `klappe()` + `site-app.js` |
 | Knöpfe | `.btn`, `.btn.primary`, `.btn.ghost` (auf dunklem Grund), `.btn.teilen` | `teilenHtml()`, direkt im Markup |
 | Badge | `.badge`, `.badge.live` | im Markup |
 | Tabelle | `table`, `tr.own`, `td.pos`, `td.pkt`, `.t i.up/.down`, `.legend`, `dl.kenn`, `.rollbar` | `tabelleHtml()` |
 | Steckbrief / Dialoge | `dialog.popup` (`.steckbrief`), `.thema`, `.opts`, `.teilziele` | `tabelleHtml()`, `verpassenHtml()` |
 | Spielplan und Kalender | `ul.plan` (`.d`, `.g`, `.e.w/.l/.o`, `li.next`), `.filter`, `.kal` | `spielplanHtml()`, `kalenderHtml()` |
-| Live und Fazit | `.livestand`, `.tore-gross`, `.livetore`, `.reiter` (Reiter nur mit CSS), `.livehinweis` | `liveSpielHtml()`, `fazitHtml()` (`handballSiteLive.ts`) |
+| Spielseite vor und nach dem Spiel | `#spiel` mit `.spielstand` (`.tore-gross` oder `.gegen`), `.info`, `.ort` (Symbol und Halle in einer Zeile) | `renderSpielHtml()` |
+| Live und Fazit | `.livestand`, `.tore-gross`, `.livetore`, `.reiter` (Reiter nur mit CSS), `.livehinweis` (mit rotem Punkt, erst ab 24 Stunden vor Anwurf) | `liveSpielHtml()`, `fazitHtml()` (`handballSiteLive.ts`) |
 | Wege, nichts zu verpassen | `.verpassen`, `.vicon` | `verpassenHtml()` |
 | Listen der Start- und Tafelseite | `table.heim`, `table.stand`, `table.tafel`, `.mannschaften` | `handballSitePages.ts` |
 | Hinweise | `.toast`, `.offline`, `.vorschau-band`, `.skip` | `site-app.js`, Seitenrahmen |
+| Veralteter Stand (über 36 Stunden) am Anfang des ersten Abschnitts | `.stand-hinweis` | `standHinweisHtml()` (`handballSiteBasis.ts`) |
 | Kleine Abstände statt `style="…"` | `.mt-3`, `.mt-14`, `.abs-*`, `.zwischen`, `.h2-zusatz` | im Markup |
 | Icons | `svg.ico` | `ico()` / `ICON` (`handballSiteBasis.ts`) |
 
 Die Einstellungsseite hat eigene, schlichte Regeln (`settings.css`): Systemschrift, eigene Tokens
-(`--accent` u. a.), Dunkelmodus nur über `prefers-color-scheme`, Schalter `.schalter`, feste
-Aktionsleiste `.leiste`. Die Fehlerseite (`fehlerSeite.ts`) steht ganz für sich und nimmt nur
+(`--accent` u. a.), Dunkelmodus nur über `prefers-color-scheme`, Schalter `.schalter` (48 × 28 px, auch in `.zeile`),
+Ankreuzliste `.wahl`, feste Aktionsleiste `.leiste`; auch hier kein `style="…"`. Die Fehlerseite (`fehlerSeite.ts`) steht ganz für sich und nimmt nur
 Systemfarben (`Canvas`/`CanvasText`).
 
 ## Responsive Behavior
@@ -189,7 +192,7 @@ Eine Mobil-Schwelle, eine Spalten-Schwelle — beide am Fenster gemessen.
 
 | Breite | Verhalten |
 |---|---|
-| ≤ 640 px | Telefon: Kopf ordnet Logo, Verein und Wege neu, Logo 72 px; `table.heim` wird zur Liste mit Etiketten aus `data-label`; `.hide-sm` verschwindet; Spielplan-Datum schmaler; Kalender und Spielstand kleiner |
+| ≤ 640 px | Telefon: Kopf ordnet Logo, Verein und Wege neu, Logo 72 px; `table.heim` wird zur Liste mit Etiketten aus `data-label`, die Tafel (`table.tafel`, außer im Hallenmonitor) zur kompakten Zeile ohne Etiketten; `.hide-sm` verschwindet; Spielplan-Datum schmaler; Kalender und Spielstand kleiner |
 | ≥ 900 px | Startseite: laufende Spiele (`#live .plan.mehrere`) in zwei Spalten |
 | ≥ 960 px | Zwei Spalten (`.col.main` + 400 px `.col.side`), Kopf dreispaltig mit Kacheln daneben, Logo 120 px, Karten mit mehr Innenabstand |
 

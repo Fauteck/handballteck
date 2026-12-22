@@ -289,7 +289,7 @@ describe('Handball-Microsite', () => {
         expect((await get(`/${TEAM}/`)).body).toContain('<span class="kicker">Wölfe Voreifel</span>');
         expect((await get(`/${TEAM}/spiel/m1`)).body).toContain('<span class="kicker">Wölfe Voreifel</span>');
         // Auch Browser-Tab, App-Name und Feed.
-        expect((await get(`/${TEAM}/`)).body).toContain('<title>Wölfe Voreifel · B-Jugend</title>');
+        expect((await get(`/${TEAM}/`)).body).toContain('<title>B-Jugend · Wölfe Voreifel</title>');
         expect((await get(`/${TEAM}/manifest.webmanifest`)).json()).toMatchObject({ name: 'Wölfe Voreifel B-Jugend', short_name: 'B-Jugend' });
         expect((await get(`/${TEAM}/feed.xml`)).body).toContain('<title>Wölfe Voreifel</title>');
       } finally {
@@ -657,6 +657,40 @@ describe('Handball-Microsite', () => {
     expect(ruhig.headers['cache-control']).toBe('public, max-age=60');
   });
 
+  it('nennt den Kader und die Torschützen auch als Text (UXA-2-205)', async () => {
+    const jetzt = new Date().toISOString();
+    const person = (id: string, vorname: string, nachname: string, nummer: number | null, role = 'player') => ({ id: `${TEAM}:${id}`, team_id: TEAM, player_id: id, first_name: vorname, last_name: nachname, number: nummer, role, season_id: 2627, updated_at: jetzt });
+    db.insert(schema.handball_roster).values([
+      person('p1', 'Erika', 'Muster', 7), person('p2', 'Mia', 'Beispiel & Co', null), person('p3', 'Ida', 'Ohne', null), person('s1', 'Tom', 'Trainer', null, 'staff'),
+      ...Array.from({ length: 13 }, (_, i) => person(`q${i}`, 'Werferin', `Nummer${i + 20}`, i + 20)),
+    ]).run();
+    const tore = (playerId: string, number: number, goals: number, mehr = {}) => ({ id: `${TEAM}:m1:${playerId}`, team_id: TEAM, match_id: 'm1', player_id: playerId, number, goals, updated_at: jetzt, ...mehr });
+    db.insert(schema.handball_match_player).values([
+      tore('p1', 7, 30, { seven_meter_goals: 2 }), tore('p2', 11, 0, { is_goalkeeper: true }), ...Array.from({ length: 13 }, (_, i) => tore(`q${i}`, i + 20, 14 - i)),
+    ] as never).run();
+    try {
+      const html = (await get(`/${TEAM}/`)).body;
+      const abschnitt = (id: string) => { const ab = html.slice(html.indexOf(`id="${id}"`)); return ab.slice(0, ab.indexOf('</section>')); };
+      const team = abschnitt('team');
+      expect(team).toContain('bild/kader.');
+      expect(team).toContain('<li><span class="nr">7</span><span>Erika Muster</span></li>');
+      expect(team).toMatch(/<span class="nr">11\*<\/span><span>Mia Beispiel &amp; Co <span class="muted small">Tor<\/span>/);
+      expect(team).toContain('* Nummer aus der letzten Aufstellung');
+      expect(team).toMatch(/ohne Nummer<\/span><\/span><span>Ida Ohne/);
+      expect(team).toContain('<b>Trainer:</b> Tom Trainer');
+      expect(team.match(/<li>/g)).toHaveLength(16);
+      const statistiken = abschnitt('statistiken');
+      const liste = statistiken.slice(statistiken.indexOf('<ol class="schuetzen">'));
+      expect(liste).toContain('<span class="nr">7</span><span>Erika Muster</span></span><b>30 Tore <span class="muted small">2× 7m · 1 Sp.</span></b>');
+      // Nur, wer auch im Bild steht: zwölf Zeilen.
+      expect(liste.match(/<li>/g)).toHaveLength(12);
+      expect(liste).not.toContain('Nummer32');
+    } finally {
+      db.delete(schema.handball_match_player).run();
+      db.delete(schema.handball_roster).run();
+    }
+  });
+
   it('zeigt die Kadergrafik im Abschnitt „Team" — nur mit Spielernamen', async () => {
     db.insert(schema.handball_roster).values({ id: `${TEAM}:p1`, team_id: TEAM, player_id: 'p1', first_name: 'Erika', last_name: 'Muster', number: 7, role: 'player', season_id: 2627, updated_at: new Date().toISOString() }).run();
     try {
@@ -897,10 +931,26 @@ describe('Handball-Microsite', () => {
     expect((await get(`/${TEAM}/`)).body).not.toMatch(/<img[^>]*bild\/[a-z]+\.png/);
   });
 
-  it('zeigt zu jedem gespielten Spiel eine Spielseite — mit Dateien aus der Ebene darüber, ohne eigenen Service Worker', async () => {
+  it('führt aus jeder Zeile des Spielplans auf die eigene Spielseite, auch vor dem Spiel (UXA-2-207)', async () => {
+    const html = (await get(`/${TEAM}/`)).body;
+    const plan = html.slice(html.indexOf('id="spielplan"'), html.indexOf('</section>', html.indexOf('id="spielplan"')));
+    const zeilen = plan.slice(0, plan.indexOf('data-kalender')).match(/<li[ >][\s\S]*?<\/li>/g)!.filter(z => z.includes('data-ha='));
+    expect(zeilen).toHaveLength(3);
+    for (const z of zeilen) expect(z).toMatch(/<a class="titel" href="\.\/spiel\/m[123]">HV Erftstadt<\/a>/);
+    // Im Abschnitt führt nichts mehr aus der Seite hinaus, auch nicht im Kalender.
+    expect(plan).not.toMatch(/target="_blank"|href="https?:/);
+    expect(plan).toMatch(/<a class="tag(?: heute)? mit" href="\.\/spiel\/m3"[^>]*aria-label="[^"]*Heimspiel gegen HV Erftstadt, \d\d:\d\d Uhr">/);
+    // „Spielseite“ heißt nur die eigene Seite, wie im Bot (UXA-4-217).
+    for (const [, ziel] of html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>Spielseite[^<]*<\/a>/g)) expect(ziel).toMatch(/^\.\/spiel\//);
+    expect(html).not.toContain('Spielseite auf handball.net');
+    // Wer weiter zur Quelle will, findet sie auf der Spielseite, mit Namen.
+    expect((await get(`/${TEAM}/spiel/m3`)).body).toMatch(/target="_blank" rel="noopener noreferrer">Auf handball\.net<\/a>/);
+  });
+
+  it('zeigt zu jedem Spiel eine Spielseite — mit Dateien aus der Ebene darüber, ohne eigenen Service Worker', async () => {
     const plan = (await get(`/${TEAM}/`)).body;
     expect(plan).toContain('href="./spiel/m1"');
-    expect(plan).not.toContain('href="./spiel/m3"');
+    expect(plan).toContain('href="./spiel/m3"');
     const res = await get(`/${TEAM}/spiel/m1`);
     expect(res.statusCode).toBe(200);
     expect(res.headers['x-robots-tag']).toBe('noindex, nofollow');
@@ -916,7 +966,19 @@ describe('Handball-Microsite', () => {
     // Kommende Spiele haben ebenfalls eine Seite — mit Paarung statt Endstand.
     const kommend = await get(`/${TEAM}/spiel/m3`);
     expect(kommend.statusCode).toBe(200);
-    expect(kommend.body).toContain('<b class="tore-gross">vs.</b>');
+    expect(kommend.body).toContain('<span class="gegen">gegen</span>');
+    expect(kommend.body).not.toContain('vs.');
+    // UXA-3-211: Termin in der Überschrift, Halle für sich, ein nächster Schritt.
+    expect(kommend.body).toMatch(/<h2>(Mon|Diens|Mitt|Donners|Frei|Sams|Sonn)[a-z]+, \d\d\.\d\d\. · \d\d:\d\d Uhr<\/h2>/);
+    expect(kommend.body).toMatch(/<p class="ort"><svg[\s\S]*?<\/svg><span class="ort-text">Sporthalle Heimerzheim, Schulstraße 1, 53913 Swisttal<\/span><\/p>/);
+    expect(kommend.body).toMatch(/<a class="btn primary" href="\.\.\/\?benachrichtigungen=1">.*Für dieses Team Bescheid bekommen<\/a>/);
+    expect(html).not.toContain('Bescheid bekommen');
+    // Ohne Push auf dem Server bleibt das Kalender-Abo.
+    const { renderSpielHtml } = await import('../lib/handballSitePages');
+    const { seitenUebersicht } = await import('../lib/handballSicht');
+    const ohnePush = renderSpielHtml(seitenUebersicht().teams[0]!, 'm3', { baseUrl: 'https://todo.test.local/96254/', pushEnabled: false, stand: null })!;
+    expect(ohnePush).toContain('href="webcal://todo.test.local/96254/kalender.ics"');
+    expect(ohnePush).not.toContain('Bescheid bekommen');
     expect(kommend.body).not.toContain('bild/endstand');
     // Geteilt wird sie mit dem Spielbild, und das gibt es unter dieser Adresse auch.
     expect(kommend.body).toContain('property="og:image" content="https://todo.test.local/96254/bild/spiel.png?match=m3"');
@@ -1039,7 +1101,7 @@ describe('Handball-Microsite', () => {
     const spiel = (await get(`/${TEAM}/spiel/m1`)).body;
     expect(spiel).toContain('data-url="https://todo.test.local/96254/spiel/m1"');
     expect(spiel).toContain('property="og:image" content="https://todo.test.local/96254/bild/endstand.png?match=m1"');
-    // Die Startseite hat ein Vorschaubild (das Logo) und teilt sich selbst.
+    // Die Startseite hat ein Vorschaubild (ohne Heimspiel am Wochenende das Logo) und teilt sich selbst.
     const start = (await get('/')).body;
     expect(start).toContain('property="og:image" content="https://todo.test.local/96254/logo.png"');
     expect(start).toContain('name="twitter:card" content="summary"');
@@ -1295,8 +1357,10 @@ describe('Handball-Microsite', () => {
     };
     const vorher = await nummern();
     expect(vorher.size).toBeGreaterThan(1);
-    // Die alte Zählung lief in Minuten bis 99999 und wäre am 15.01.2027 wieder bei 0 gestartet.
-    for (const n of vorher.values()) expect(n).toBeGreaterThanOrEqual(100_000);
+    // Die alte Zählung lief in Minuten bis 99999, dann ab 100000 je Spiel. Wer damit importiert hat,
+    // bekommt mit der neuen Dauer (UXA-4-220) eine höhere Nummer, danach steht sie still.
+    for (const n of vorher.values()) expect(n).toBeGreaterThanOrEqual(200_000);
+    expect(await nummern()).toEqual(vorher);
     db.update(schema.handball_team_match).set({ ics_sequence: 1 }).where(eq(schema.handball_team_match.id, `${TEAM}:m3`)).run();
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
@@ -1494,16 +1558,61 @@ describe('Handball-Microsite', () => {
       expect(team).toContain('beides geht gleichzeitig');
       expect(team).toContain('data-andere hidden');
       expect(team).not.toContain('nur eine Anmeldung je Gerät');
-      expect(team).toContain('<b>Live ab Anwurf:</b>');
+      // Das nächste Spiel ist in einer Woche: Der Termin steht da, die Live-Ansicht wird noch nicht erklärt (UXA-3-212).
+      expect(team).not.toContain('livehinweis');
       expect(team).toMatch(/<body data-live-ab="\d{4}-[^"]+Z">/);
       const start = (await get('/')).body;
       expect(start).toContain('data-scope="club"');
       expect(start).toContain('alle Heimspiele aller Mannschaften');
       expect(start).toContain('<section class="card live-leer" id="live">');
       expect(start).toContain('<b>Nächster Anwurf:</b>');
+      expect(start).not.toContain('livehinweis');
+      expect(start).toContain('href="./tafel/"');
       expect(start).toMatch(/<body data-live-ab="\d{4}-[^"]+Z">/);
       const js = (await get(`/${TEAM}/app.js`)).body;
       expect(js).toContain("var PREFIX = 'handball-site-push:'");
+    });
+
+    it('erklärt die Live-Ansicht ab 24 Stunden vor dem Anwurf und nennt Vibration nur, wo es sie gibt (UXA-3-212)', async () => {
+      const id = `${TEAM}:m3`;
+      const setzeAnwurf = (stunden: number) => db.update(schema.handball_team_match).set({ starts_at: new Date(Date.now() + stunden * 3600 * 1000).toISOString() }).where(eq(schema.handball_team_match.id, id)).run();
+      try {
+        setzeAnwurf(25);
+        for (const url of ['/', `/${TEAM}/`]) expect((await get(url)).body, url).not.toContain('livehinweis');
+        setzeAnwurf(23);
+        for (const url of ['/', `/${TEAM}/`]) {
+          const html = (await get(url)).body;
+          expect(html, url).toContain('<p class="livehinweis"><span class="punkt"');
+          expect(html, url).toMatch(/<span data-vibration-text hidden>[^<]*meldet Tore mit Vibration<\/span>/);
+        }
+        expect((await get(`/${TEAM}/`)).body).toContain('<b>Live ab Anwurf:</b>');
+        expect((await get(`/${TEAM}/app.js`)).body).toContain("querySelectorAll('[data-vibration-text]')");
+      } finally {
+        setzeAnwurf(7 * 24);
+      }
+    });
+
+    it('zeigt ohne angesetztes Spiel weder roten Punkt noch Tafel-Knopf, sondern Tabellen und Abo (UXA-3-212)', async () => {
+      const m3 = db.select().from(schema.handball_team_match).where(eq(schema.handball_team_match.id, `${TEAM}:m3`)).get()!;
+      db.delete(schema.handball_team_match).where(eq(schema.handball_team_match.id, m3.id)).run();
+      try {
+        const start = (await get('/')).body;
+        const live = start.slice(start.indexOf('id="live"'), start.indexOf('</section>', start.indexOf('id="live"')));
+        expect(live).toContain('Gerade ist Pause');
+        expect(live).toContain('href="#stand"');
+        expect(live).toContain('href="./?benachrichtigungen=1"');
+        expect(live).not.toContain('class="punkt"');
+        expect(start).not.toContain('livehinweis');
+        expect(start).not.toContain('href="./tafel/"');
+        // Bis Montagabend stünde auf der Mannschaftsseite noch das Fazit; hier gibt es keinen Live-Stand, also die Pause.
+        const team = (await get(`/${TEAM}/`)).body;
+        const naechstes = team.slice(team.indexOf('id="naechstes"'), team.indexOf('</section>', team.indexOf('id="naechstes"')));
+        expect(naechstes).toContain('Gerade ist Pause');
+        expect(naechstes).toContain('kalender.ics');
+        expect(naechstes).not.toContain('class="punkt"');
+      } finally {
+        db.insert(schema.handball_team_match).values(m3).run();
+      }
     });
 
     it('schaltet die Seiten 20 Minuten vor dem Anwurf selbst auf Live und hält sie kurz im Zwischenspeicher', async () => {
@@ -1580,6 +1689,78 @@ describe('Handball-Microsite', () => {
       expect(res.headers['content-type']).toBe('image/png');
       expect(res.rawPayload.subarray(1, 4).toString()).toBe('PNG');
       expect((await get('/')).body).toContain('data-bild="./bild/wochenende.png"');
+    });
+
+    it('zeigt beim Teilen der Startseite die Heimspiele in 1600×900 und nennt auf der Mannschaftsseite zuerst die Mannschaft (UXA-3-208)', async () => {
+      const { naechstesWochenende } = await import('../lib/handballSiteBasis');
+      const { default: sharp } = await import('sharp');
+      const we = naechstesWochenende(new Date());
+      // Ohne Heimspiel gibt es das Bild nicht, die Seite nennt das Logo.
+      expect((await get('/bild/wochenende-vorschau.png')).statusCode).toBe(404);
+      const vorlage = db.select().from(schema.handball_team_match).where(eq(schema.handball_team_match.id, `${TEAM}:m3`)).get()!;
+      const ids = Array.from({ length: 7 }, (_, i) => `we${i}`);
+      try {
+        for (const [i, id] of ids.entries()) {
+          db.insert(schema.handball_team_match).values({ ...vorlage, id: `${TEAM}:${id}`, match_id: id, starts_at: new Date(`${i < 5 ? we.sa : we.so}T${10 + i}:00:00Z`).toISOString() }).run();
+          // Mit einem Spiel wie mit sieben: immer dasselbe Format.
+          if (i !== 0 && i !== 6) continue;
+          const start = (await get('/')).body;
+          expect(start).toContain(`property="og:image" content="https://todo.test.local/bild/wochenende-vorschau.png?ab=${we.fr}"`);
+          expect(start).toContain('property="og:image:width" content="1600"');
+          expect(start).toContain('property="og:image:height" content="900"');
+          expect(start).toContain('name="twitter:card" content="summary_large_image"');
+          const bild = await get(`/bild/wochenende-vorschau.png?ab=${we.fr}`);
+          expect(bild.headers['content-type']).toBe('image/png');
+          expect(await sharp(bild.rawPayload).metadata()).toMatchObject({ width: 1600, height: 900 });
+        }
+      } finally {
+        for (const id of ids) db.delete(schema.handball_team_match).where(eq(schema.handball_team_match.id, `${TEAM}:${id}`)).run();
+      }
+      const team = (await get(`/${TEAM}/`)).body;
+      const label = /<h1>([^<]+)<\/h1>/.exec(team)![1];
+      expect(label).toMatch(/B-Jugend/);
+      expect(team).toContain(`<title>${label} · HSG Wölfe Voreifel</title>`);
+      expect(team).toContain(`property="og:title" content="${label} · HSG Wölfe Voreifel"`);
+    });
+
+    it('warnt über dem nächsten Spiel, wenn der Stand dieser Mannschaft älter als 36 Stunden ist (UXA-3-209)', async () => {
+      const alt = (stunden: number) => new Date(Date.now() - stunden * 3600 * 1000).toISOString();
+      const setzeStand = (teamId: string, stand: string) => db.update(schema.handball_team_match).set({ updated_at: stand }).where(eq(schema.handball_team_match.team_id, teamId)).run();
+      const vorlage = db.select().from(schema.handball_team_match).where(eq(schema.handball_team_match.id, `${TEAM}:m3`)).get()!;
+      /** Der Text des Hinweises im Abschnitt `id`, sofern er dort ganz oben steht. */
+      const hinweis = async (url: string, id: string) => {
+        const html = (await get(url)).body;
+        expect(html.split('class="stand-hinweis"').length, url).toBeLessThanOrEqual(2);
+        return new RegExp(`<section[^>]*id="${id}"[^>]*>\\s*<p class="stand-hinweis"[^>]*>(.*?)</p>`).exec(html)?.[1] ?? null;
+      };
+      db.insert(schema.handball_team_match).values({ ...vorlage, id: '96300:x1', team_id: '96300', match_id: 'x1', championship_name: 'Frauen', home_id: '96300', away_id: '999', away_name: 'Gast', updated_at: alt(1) }).run();
+      setConfig({ site_enabled: 'true', team_ids: `${TEAM}=B-Jugend,96300=Damen` });
+      try {
+        // Kurz vor der Grenze steht nirgends etwas.
+        setzeStand(TEAM, alt(35));
+        for (const [url, id] of [[`/${TEAM}/`, 'naechstes'], [`/${TEAM}/spiel/m3`, 'spiel'], ['/', 'live'], ['/tafel/', 'tafel']]) expect(await hinweis(url, id), url).toBeNull();
+        // Nur diese Mannschaft fällt aus; die andere ist frisch.
+        setzeStand(TEAM, alt(37));
+        const stand = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' }).format(new Date(alt(37)));
+        const team = await hinweis(`/${TEAM}/`, 'naechstes');
+        expect(team).toContain('Eine Verlegung seitdem kann hier fehlen');
+        expect(team).toContain(`href="https://www.handball.net/team/${TEAM}"`);
+        expect(team).toContain(stand.slice(0, 10));
+        expect(await hinweis(`/${TEAM}/spiel/m3`, 'spiel')).toBe(team);
+        expect(await hinweis('/', 'live')).toContain('Letzter Stand für B-Jugend:');
+        expect(await hinweis('/tafel/', 'tafel')).toContain('Letzter Stand für B-Jugend:');
+        expect(await hinweis('/96300/', 'naechstes')).toBeNull();
+        // Der Hallenmonitor bleibt, wie er ist, und ein fertiges Spiel kann niemand mehr verlegen.
+        expect((await get('/tafel/?monitor=1')).body).not.toContain('stand-hinweis');
+        expect((await get(`/${TEAM}/spiel/m1`)).body).not.toContain('stand-hinweis');
+        // Die Fußzeile nennt den Stand dieser Mannschaft, nicht den der frischesten.
+        expect((await get(`/${TEAM}/`)).body).toMatch(new RegExp(`· Stand ${stand.slice(0, 10).replace(/\./g, '\\.')}`));
+        setzeStand('96300', alt(50));
+        expect(await hinweis('/', 'live')).toContain('Letzter Stand für alle Mannschaften:');
+      } finally {
+        setzeStand(TEAM, new Date().toISOString());
+        db.delete(schema.handball_team_match).where(eq(schema.handball_team_match.team_id, '96300')).run();
+      }
     });
 
     it('bringt Tab-Titel, Start-Ticker und Platzhalter für Bilder im Skript', async () => {

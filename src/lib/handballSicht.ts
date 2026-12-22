@@ -6,7 +6,7 @@
  * Mannschaft.
  */
 
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { db, sqlite } from '../db';
 import { handball_team_match, handball_standings } from '../db/schema';
 import { teamLabelAusConfig, konfigurationsStand, teamGroups } from '../config';
@@ -14,6 +14,7 @@ import { sourceTimeToUtc, type HandballLiveState, type HandballMatchEventItem, t
 import { laufendeSaison, ohneTestspiele } from './handballSaison';
 import { ausTeamSicht, laeuftGerade, torfolgeAusZeile, readTeamIds, NACHFASSEN_BIS_MS, gewerteteSpiele } from './handballTeam';
 import { anzeigeName } from './handballNamen';
+import { getSetting, setSetting } from './settings';
 
 // ---------------------------------------------------------------------------
 // Sicht für den Tab
@@ -153,6 +154,12 @@ export interface HandballTeamView {
   last_match: HandballMatchView | null;
   matches: HandballMatchView[];
   standings: HandballStandingsView[];
+  /**
+   * Wann für diese Mannschaft zuletzt etwas von handball.net ankam: der Spielplan (jeder Abruf
+   * schreibt `updated_at` ihrer Spiele, auch ohne Änderung) oder der Live-Stand. Null ohne Spiele.
+   * `HandballOverview.updated_at` ist dagegen das Jüngste über alle (UXA-3-209).
+   */
+  stand: string | null;
 }
 
 export interface HandballOverview {
@@ -335,6 +342,48 @@ export function gruppeVon(name: string, rows: Array<{ competition_name: string; 
   return null;
 }
 
+/** Die Altersklasse im Text: „A-Jugend“, „mA-Jugend“, „mJA“, „wA“, „männliche Jugend A“; null, wenn keine dasteht. */
+function altersklasseAus(text: string): string | null {
+  const t = /\b[mwg]?J?-?([A-F])[- ]?Jugend\b/i.exec(text) ?? /\bJugend\s+([A-F])\b/i.exec(text) ?? /\b[mwg]J?-?([A-F])\b/.exec(text);
+  return t ? t[1]!.toUpperCase() : null;
+}
+
+/**
+ * Wie lange ein Spiel im Kalender dauert, in Minuten: Erwachsene und A-Jugend spielen 2 × 30, mit
+ * Pause und Auszeiten rund 90; alle Jüngeren kürzer, 75 (UXA-4-220). Der Bereich kennt nur
+ * „Jugend männlich/weiblich“, die A-Jugend steht im Label, in der Altersklasse oder im Wettbewerb.
+ */
+export function spieldauerMin(team: Pick<HandballTeamView, 'group' | 'label' | 'championship_name' | 'matches'>): 75 | 90 {
+  if (team.group === 'herren' || team.group === 'frauen') return 90;
+  if (team.group === 'kinder') return 75;
+  const klasse = [team.label, team.championship_name, hauptWettbewerb(team.matches)].map(t => altersklasseAus(t ?? '')).find(k => k !== null);
+  return klasse === 'A' ? 90 : 75;
+}
+
+/**
+ * Zählt `ics_sequence` aller Spiele einer Mannschaft hoch, wenn sich ihre Spieldauer geändert hat —
+ * durch ein neues Label, einen neuen Bereich oder einen anderen Wettbewerb. Ohne höhere SEQUENCE
+ * übernehmen Kalender das neue Ende eines schon importierten Termins womöglich nicht (UXA-4-220).
+ * Die zuletzt bekannte Dauer steht in `settings`; beim ersten Mal wird sie nur gemerkt. Läuft beim
+ * Start (Umgebung), nach jedem Speichern der Einstellungen und nach jedem Abruf.
+ */
+export function spieldauerAbgleichen(): void {
+  for (const team of handballOverview().teams) {
+    if (team.matches.length === 0) continue;
+    const schluessel = `kalender.dauer.${team.team_id}`;
+    const dauer = String(spieldauerMin(team));
+    const bisher = getSetting(schluessel);
+    if (bisher === dauer) continue;
+    sqlite.transaction(() => {
+      if (bisher !== null) {
+        db.update(handball_team_match).set({ ics_sequence: sql`${handball_team_match.ics_sequence} + 1` })
+          .where(eq(handball_team_match.team_id, team.team_id)).run();
+      }
+      setSetting(schluessel, dauer);
+    })();
+  }
+}
+
 /**
  * Die Spiele einer Mannschaft in ihrer laufenden Saison, gleich so aus der Datenbank (PRF-4-102).
  * Frühere Saisons bleiben gespeichert; mitgelesen machten sie den Aufbau jedes Jahr langsamer.
@@ -487,6 +536,7 @@ function baueUebersicht(): HandballOverview {
     const gewertet = gewerteteSpiele(teamId, meine, standings, jetzt);
     const zuletzt = meine.filter(r => r.status === 'finished' || gewertet.has(r.match_id));
     const label = teamLabelAusConfig(teamId) ?? automatischesLabel(quellname, meine) ?? erste?.championship_name ?? name;
+    const next_match = naechstes ? sicht(naechstes) : null;
     return {
       team_id: teamId,
       name,
@@ -494,10 +544,11 @@ function baueUebersicht(): HandballOverview {
       championship_name: erste?.championship_name ?? null,
       // Ein von Hand gesetzter Bereich (TEAM_GROUPS) geht dem gelesenen vor.
       group: teamGroups().get(teamId) ?? gruppeVon(quellname, meine, label),
-      next_match: naechstes ? sicht(naechstes) : null,
+      next_match,
       last_match: zuletzt.length > 0 ? sicht(zuletzt[zuletzt.length - 1], gewertet.has(zuletzt[zuletzt.length - 1].match_id)) : null,
       matches: meine.map(r => sicht(r, gewertet.has(r.match_id))),
       standings,
+      stand: [...meine.map(r => r.updated_at), next_match?.live?.fetched_at ?? ''].sort().at(-1) || null,
     };
   });
 

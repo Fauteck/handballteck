@@ -10,7 +10,7 @@ import { siteEnabled, siteUrl, publicUrl } from '../config';
 import { type HandballLineup, type HandballLineupSide, type HandballMatch, type HandballMatchEvents } from './handballNetClient';
 import { rosterFor, playerNames, matchTopScorers, playerMatchLog, tendenzReferenz, type HandballPlayerStats, type HandballRosterName, type HandballPlayerGame } from './handballStatistik';
 import { type HandballChangeView } from './handballTeam';
-import { type HandballMatchView, type HandballTeamView, type HandballStandingsView } from './handballSicht';
+import { spieldauerMin, type HandballMatchView, type HandballTeamView, type HandballStandingsView } from './handballSicht';
 import { ohneTestspiele } from './handballSaison';
 import type { HandballVenue } from './handballBotSenden';
 
@@ -171,9 +171,18 @@ function routenKnopf(m: HandballMatchView): { text: string; url: string } | null
  * solange die Microsite nicht freigegeben ist.
  */
 export function liveSeiteUrl(teamId: string): string | null {
-  if (!siteEnabled()) return null;
-  const wurzel = siteUrl() ?? publicUrl();
-  return `${wurzel}/${encodeURIComponent(teamId)}/#naechstes`;
+  const seite = teamSeiteUrl(teamId);
+  return seite && `${seite}#naechstes`;
+}
+
+/** Die eigene Seite eines Spiels auf der Microsite, mit Verlauf und Torschützen; null, solange sie nicht freigegeben ist. */
+export function spielSeiteUrl(teamId: string, matchId: string): string | null {
+  const seite = teamSeiteUrl(teamId);
+  return seite && `${seite}spiel/${encodeURIComponent(matchId)}`;
+}
+
+function teamSeiteUrl(teamId: string): string | null {
+  return siteEnabled() ? `${siteUrl() ?? publicUrl()}/${encodeURIComponent(teamId)}/` : null;
 }
 
 /** Route und Live-Seite in einer Zeile — was davon da ist. */
@@ -373,7 +382,7 @@ export function textEndstand(team: HandballTeamView, m: HandballMatchView, seite
   }
   if (extras.bewegung) zeilen.push(`📊 ${escapeHtml(extras.bewegung)}`);
   zeilen.push(escapeHtml(wo(m)));
-  zeilen.push(`<a href="${m.url}">Spielseite auf handball.net</a>`);
+  zeilen.push(`<a href="${m.url}">handball.net</a>`);
   return zeilen.join('\n');
 }
 
@@ -503,8 +512,12 @@ export function textLive(team: HandballTeamView, m: HandballMatchView, events: H
   return `⏱ <b>${escapeHtml(paarungMitStand(team.name, m, events.latest.home, events.latest.away))}</b>${wo ? ` — ${escapeHtml(wo)}` : ''}${events.halftime ? `\nHalbzeit ${standHeimGast(events.halftime.home, events.halftime.away)}` : ''}`;
 }
 
-/** Bis Dezember 2026 stand hier eine Minutenzahl unter 100000. Kalender, die sie kennen, nehmen nur höhere Nummern an. */
-const SEQUENCE_AB = 100_000;
+/**
+ * Der Sockel der SEQUENCE. Kalender nehmen nur höhere Nummern an: Bis Dezember 2026 stand hier eine
+ * Minutenzahl unter 100000, dann 100000. Mit der Dauer je Bereich (UXA-4-220) hebt der neue Sockel
+ * jeden schon importierten Termin genau einmal an. Ändert sich wieder die Bauart aller Termine, den Sockel erhöhen, nie senken.
+ */
+const SEQUENCE_AB = 200_000;
 
 /**
  * Der Spielplan als Kalenderdatei (RFC 5545), zum Import ins Telefon. Eine
@@ -512,6 +525,7 @@ const SEQUENCE_AB = 100_000;
  * holt, bekommt dieselben UIDs mit höherer SEQUENCE, und der Kalender
  * ersetzt den Termin statt ihn zu verdoppeln. SEQUENCE zählt, wie oft
  * sich Termin, Halle, Namen oder Absage des Spiels geändert haben (COM-3-103); ohne Änderung bleibt die Datei gleich.
+ * Auch eine neue Spieldauer zählt sie hoch (`spieldauerAbgleichen`).
  */
 export function icsKalender(team: HandballTeamView): string {
   const stamp = (iso: string) => iso.replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
@@ -519,10 +533,11 @@ export function icsKalender(team: HandballTeamView): string {
   // Steuerzeichen verbietet RFC 5545 im Text (SEC-4-105).
   const esc = (t: string) => t.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n?|\n/g, '\\n').replace(/\p{Cc}/gu, '');
   const zeilen = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Handballteck//Bot//DE', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${esc(team.name)}`];
+  const dauerMs = spieldauerMin(team) * 60 * 1000;
   for (const m of team.matches) {
     if (m.status === 'cancelled') continue;
     const start = new Date(m.starts_at);
-    const ende = new Date(start.getTime() + 75 * 60 * 1000);
+    const ende = new Date(start.getTime() + dauerMs);
     const titel = `${m.home_name} – ${m.away_name}${m.status === 'postponed' ? ' (verschoben)' : ''}`;
     const ort = [m.venue_name, m.venue_address].filter(Boolean).join(', ');
     zeilen.push(
@@ -610,7 +625,7 @@ export function textKader(team: HandballTeamView): string {
 function kaderFussnote(spieler: HandballRosterName[]): string {
   const ausAufstellung = spieler.filter(r => r.numberSource === 'lineup').length;
   return ausAufstellung > 0
-    ? `Nummern laut Kader — am Spieltag werden sie manchmal getauscht. ${ausAufstellung === 1 ? 'Eine Nummer (*)' : `${ausAufstellung} Nummern (*)`} fehlen im Kader und stammen aus der letzten Aufstellung.`
+    ? `Nummern laut Kader — am Spieltag werden sie manchmal getauscht. ${ausAufstellung === 1 ? 'Eine Nummer (*) fehlt im Kader und stammt' : `${ausAufstellung} Nummern (*) fehlen im Kader und stammen`} aus der letzten Aufstellung.`
     : 'Nummern laut Kader — am Spieltag werden sie manchmal getauscht.';
 }
 
@@ -679,10 +694,12 @@ export function modusTastatur(): InlineKeyboard {
   return { inline_keyboard: [[knopf('Alles', 'modus', 'alles'), knopf('Nur Ergebnisse', 'modus', 'ergebnisse')]] };
 }
 
-export function endstandTastatur(m: HandballMatchView): InlineKeyboard {
+/** Unter dem Endstand. „Spielseite“ ist wie auf der Microsite immer die eigene Seite, die fremde heißt „handball.net“ (UXA-4-217). */
+export function endstandTastatur(teamId: string, m: HandballMatchView): InlineKeyboard {
   const zeilen: InlineKeyboard['inline_keyboard'] = [[knopf('📊 Tabelle', 'tabelle'), knopf('🥇 Torjäger', 'torjaeger')]];
-  const links = [{ text: 'Spielseite', url: m.url }, ...(m.report_url ? [{ text: 'Bogen (PDF)', url: m.report_url }] : [])];
-  zeilen.push(links);
+  const eigene = spielSeiteUrl(teamId, m.match_id);
+  if (eigene) zeilen.push([{ text: 'Spielseite', url: eigene }]);
+  zeilen.push([{ text: 'handball.net', url: m.url }, ...(m.report_url ? [{ text: 'Bogen (PDF)', url: m.report_url }] : [])]);
   return { inline_keyboard: zeilen };
 }
 

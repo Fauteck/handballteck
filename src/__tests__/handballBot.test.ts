@@ -203,12 +203,22 @@ beforeEach(async () => {
 });
 
 describe('Abonnieren', () => {
-  it('/start trägt ein und erklärt sich', async () => {
+  it('/start trägt ein und nennt den nächsten Schritt, die Befehle kommen erst mit /hilfe (UXA-4-218)', async () => {
     const { deps, gesendet } = sammler();
     await bot.handleHandballUpdate(update('/start'), deps);
     expect(bot.listSubscribers()).toHaveLength(1);
     expect(gesendet[0].text).toContain('Willkommen');
-    expect(gesendet[0].text).toContain('/tabelle');
+    await bot.handleHandballUpdate(update('/start'), deps);
+    expect(gesendet[1].text).toContain('Du bist schon dabei');
+    for (const g of gesendet) {
+      expect(g.text.split('\n').length).toBeLessThanOrEqual(5);
+      expect(g.text).toContain('/hilfe');
+      expect(g.text).not.toContain('/tabelle');
+      expect(g.keyboard).toBeTruthy();
+    }
+    await bot.handleHandballUpdate(update('/hilfe'), deps);
+    expect(gesendet[2].text).toContain('/tabelle — die aktuelle Tabelle');
+    expect(gesendet[2].text).toContain('/stop — keine Meldungen mehr');
   });
 
   it('fragt bei mehreren Mannschaften zuerst, welche — und meldet bis dahin nichts', async () => {
@@ -217,6 +227,10 @@ describe('Abonnieren', () => {
     await bot.handleHandballUpdate(update('/start'), deps);
     expect(bot.listSubscribers()[0].teamIds).toEqual([]);
     expect(bot.verfolgt(bot.listSubscribers()[0], TEAM)).toBe(false);
+    expect(gesendet).toHaveLength(2);
+    expect(gesendet[0].text.split('\n').length).toBeLessThanOrEqual(5);
+    expect(gesendet[0].text).toContain('Wähl jetzt aus');
+    expect(gesendet[0].keyboard).toBeUndefined();
     expect(gesendet[1].text).toContain('Welche Mannschaften willst du verfolgen?');
     const knoepfe = (gesendet[1].keyboard as { inline_keyboard: Array<Array<{ text: string }>> } | undefined)?.inline_keyboard.flat().map(k => k.text) ?? [];
     expect(knoepfe.filter(t => t.startsWith('▫️'))).toHaveLength(2);
@@ -333,7 +347,7 @@ describe('Befehle', () => {
   });
 
   it('sagt ohne Aufstellungsnamen, dass der Kader fehlt', () => {
-    const team = { team_id: TEAM, name: 'HSG Wölfe Voreifel', label: 'HSG Wölfe Voreifel', championship_name: null, group: null, next_match: null, last_match: null, matches: [], standings: [] };
+    const team = { team_id: TEAM, name: 'HSG Wölfe Voreifel', label: 'HSG Wölfe Voreifel', championship_name: null, group: null, next_match: null, last_match: null, matches: [], standings: [], stand: null };
     const m = {
       ics_sequence: 0, match_id: 'm1', season_id: 2627, starts_at: new Date().toISOString(), status: 'scheduled', status_name: '', is_live: false, live: null, round: 1, competition_name: 'Kreisoberliga mB',
       home_id: TEAM, home_name: 'HSG Wölfe Voreifel', away_id: '96300', away_name: 'HV Erftstadt', is_home: true, score_home: null, score_away: null, won: null, rated: false,
@@ -370,6 +384,10 @@ describe('Befehle', () => {
     await bot.handleHandballUpdate(update('hallo'), deps);
     expect(gesendet[0].text).toContain('kenne ich nicht');
     expect(gesendet[1].text).toContain('nur Befehle');
+    for (const g of gesendet) {
+      expect(g.text).toContain('/hilfe');
+      expect(g.text).not.toMatch(/\n|\/tabelle/);
+    }
   });
 });
 
@@ -824,6 +842,20 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
     expect(kb.inline_keyboard.flat().map(b => b.text)).not.toContain('📰 Bericht');
   });
 
+  it('führt mit „Spielseite“ auf die eigene Seite, mit „handball.net“ zur Quelle (UXA-4-217)', async () => {
+    const { handballOverview } = await import('../lib/handballSicht');
+    legeSpiel({ status: 'finished', score_home: 30, score_away: 22 });
+    const m = handballOverview().teams[0]!.matches[0]!;
+    const ziele = () => Object.fromEntries(bot.endstandTastatur(TEAM, m).inline_keyboard.flat().filter(k => 'url' in k).map(k => [k.text, (k as { url: string }).url]));
+    expect(ziele()).toEqual({ Spielseite: `https://todo.test.local/${TEAM}/spiel/m1`, 'handball.net': m.url });
+    expect(m.url).toMatch(/^https:\/\/www\.handball\.net\//);
+    // Auch der Verweis im Text nennt die fremde Seite beim Namen.
+    expect(bot.textEndstand(handballOverview().teams[0]!, m, null)).toContain(`<a href="${m.url}">handball.net</a>`);
+    // Ohne Microsite gibt es keine eigene Seite, also auch keinen Knopf mit diesem Namen.
+    process.env.SITE_ENABLED = 'false';
+    try { expect(ziele()).toEqual({ 'handball.net': m.url }); } finally { delete process.env.SITE_ENABLED; }
+  });
+
   it('nennt im Endstand Spieler des Spiels, erstes Saisontor und die Tabellenbewegung', async () => {
     legeKader();
     const now = new Date().toISOString();
@@ -967,6 +999,58 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
     expect(ics).not.toContain('handball-m2');
     expect(ics).toContain('SUMMARY:HSG Wölfe Voreifel – HV Erftstadt');
     expect(ics).toContain('LOCATION:Sporthalle Heimerzheim\\, Schulstrasse 1\\, 53913 Swisttal');
+  });
+
+  it('setzt die Dauer im Kalender nach Bereich: 90 Minuten für Erwachsene und A-Jugend, sonst 75 (UXA-4-220)', async () => {
+    const { handballOverview, spieldauerMin } = await import('../lib/handballSicht');
+    legeSpiel();
+    const team = handballOverview().teams[0]!;
+    const dauer = (over: Partial<typeof team>) => {
+      const ics = bot.icsKalender({ ...team, ...over });
+      const zeit = (feld: string) => Date.parse(new RegExp(`${feld}:(\\d{4})(\\d\\d)(\\d\\d)T(\\d\\d)(\\d\\d)(\\d\\d)Z`).exec(ics)!.slice(1).join('-').replace(/^(\d+-\d+-\d+)-(\d+)-(\d+)-(\d+)$/, '$1T$2:$3:$4Z'));
+      return (zeit('DTEND') - zeit('DTSTART')) / 60_000;
+    };
+    // Die B-Jugend, wie sie aus der Datenbank kommt.
+    expect(dauer({})).toBe(75);
+    expect(dauer({ group: 'herren', label: '1. Herren' })).toBe(90);
+    expect(dauer({ group: 'frauen', label: '2. Damen' })).toBe(90);
+    expect(dauer({ group: 'kinder', label: 'Minis' })).toBe(75);
+    const ohne = { championship_name: null, matches: [] };
+    for (const label of ['A-Jugend', 'mA-Jugend', 'wA-Jugend', 'weibliche A-Jugend', 'mJA', 'wA', 'männliche Jugend A']) {
+      expect(spieldauerMin({ ...ohne, group: 'jungen', label }), label).toBe(90);
+    }
+    for (const label of ['B-Jugend', 'wC-Jugend', 'mJD', 'HSG Wölfe Voreifel']) {
+      expect(spieldauerMin({ ...ohne, group: 'maedchen', label }), label).toBe(75);
+    }
+    // Sagt das Label nichts, entscheidet die Altersklasse, dann der Wettbewerb; das Label geht vor.
+    expect(spieldauerMin({ ...ohne, group: 'jungen', label: 'Wölfe II', championship_name: 'A-Jugend' })).toBe(90);
+    expect(spieldauerMin({ ...ohne, group: null, label: 'Wölfe II', matches: [{ ...team.matches[0]!, competition_name: 'Regionalliga männliche Jugend A' }] })).toBe(90);
+    expect(spieldauerMin({ ...ohne, group: 'jungen', label: 'B-Jugend', championship_name: 'A-Jugend' })).toBe(75);
+  });
+
+  it('hebt die SEQUENCE, wenn sich die Spieldauer einer Mannschaft ändert, in beide Richtungen (UXA-4-220)', async () => {
+    const { handballOverview, spieldauerAbgleichen } = await import('../lib/handballSicht');
+    legeSpiel();
+    /** Dauer und Nummer des Termins, nachdem die Mannschaft so eingetragen wurde. */
+    const termin = (eintrag: string) => {
+      trageTeamEin({ team_ids: eintrag });
+      spieldauerAbgleichen();
+      const ics = bot.icsKalender(handballOverview().teams[0]!);
+      return { ende: /DTEND:(\S+)/.exec(ics)![1]!, nummer: Number(/SEQUENCE:(\d+)/.exec(ics)![1]) };
+    };
+    // Beim ersten Mal wird die Dauer nur gemerkt, danach steht die Nummer still.
+    const erst = termin(`${TEAM}=B-Jugend`);
+    expect(erst.nummer).toBe(200_000);
+    expect(termin(`${TEAM}=B-Jugend`)).toEqual(erst);
+    // Ein neues Label mit gleicher Dauer ändert am Termin nichts.
+    expect(termin(`${TEAM}=C-Jugend`)).toEqual(erst);
+    const lang = termin(`${TEAM}=A-Jugend`);
+    expect(lang.ende > erst.ende).toBe(true);
+    expect(lang.nummer).toBe(erst.nummer + 1);
+    expect(termin(`${TEAM}=A-Jugend`)).toEqual(lang);
+    const zurueck = termin(`${TEAM}=B-Jugend`);
+    expect(zurueck.ende).toBe(erst.ende);
+    expect(zurueck.nummer).toBe(lang.nummer + 1);
   });
 
   it('/live liest die Torfolge, wenn ein Spiel läuft, und nennt sonst die nächsten', async () => {
@@ -1160,11 +1244,16 @@ describe('Befunde vom ersten Abend', () => {
     await bot.handleHandballUpdate(update('/kader'), deps);
     expect(gesendet[0].text).toContain('14* Maximilian Block');
     expect(gesendet[0].text).toContain('21  Jan Raab (TW)');
-    expect(gesendet[0].text).toContain('Eine Nummer (*) fehlen im Kader');
+    expect(gesendet[0].text).toContain('Eine Nummer (*) fehlt im Kader und stammt aus der letzten Aufstellung.');
     // Die Bilanz zeigt den Verlauf.
     await bot.handleHandballUpdate(update('/spieler Block'), deps);
     expect(gesendet[1].text).toContain('4 Tore in 2 Spielen · 2,0 pro Spiel');
     expect(gesendet[1].text).toContain('Tore je Spiel: 2 · 2');
+    // Fehlt eine zweite Nummer, steht der Satz in der Mehrzahl (UXA-4-219).
+    dbRef.insert(schemaRef.handball_roster).values({ id: `${TEAM}:p-zwei`, team_id: TEAM, player_id: 'p-zwei', first_name: 'Paul', last_name: 'Probe', number: null, role: 'player', season_id: 2627, updated_at: now }).run();
+    dbRef.insert(schemaRef.handball_match_player).values({ id: `${TEAM}:neu:p-zwei`, team_id: TEAM, match_id: 'neu', player_id: 'p-zwei', number: 15, is_goalkeeper: false, goals: 0, seven_meter_goals: 0, seven_meter_attempts: 0, two_minutes: 0, updated_at: now }).run();
+    await bot.handleHandballUpdate(update('/kader'), deps);
+    expect(gesendet[2].text).toContain('2 Nummern (*) fehlen im Kader und stammen aus der letzten Aufstellung.');
   });
 
   it('zeigt in den Ergebnissen Halbzeit und besten Torschützen, mit Jahr bei großem Abstand', async () => {
@@ -1180,7 +1269,7 @@ describe('Befunde vom ersten Abend', () => {
   });
 
   it('graut in der Tabelle Mannschaften mit weniger Spielen aus', () => {
-    const team = { team_id: TEAM, name: 'HSG Wölfe Voreifel', label: 'HSG Wölfe Voreifel', championship_name: null, group: null, next_match: null, last_match: null, matches: [], standings: [] };
+    const team = { team_id: TEAM, name: 'HSG Wölfe Voreifel', label: 'HSG Wölfe Voreifel', championship_name: null, group: null, next_match: null, last_match: null, matches: [], standings: [], stand: null };
     const rows = [
       { round: 3, position: 1, teamId: TEAM, teamName: 'HSG Wölfe Voreifel', played: 3, won: 3, drawn: 0, lost: 0, goalsFor: 106, goalsAgainst: 87, goalsDiff: 19, points: 6 },
       { round: 3, position: 2, teamId: '96300', teamName: 'HV Erftstadt', played: 2, won: 2, drawn: 0, lost: 0, goalsFor: 80, goalsAgainst: 70, goalsDiff: 10, points: 4 },
@@ -1258,7 +1347,7 @@ describe('Matchday-Optik', () => {
     expect(hilfe).toContain('cmd:torjaeger');
     expect(hilfe).not.toContain('Torschützen');
     expect(hilfe).not.toContain('"cmd:spieler"');
-    const endstand = JSON.stringify(bot.endstandTastatur({ url: 'https://x', report_url: null } as never));
+    const endstand = JSON.stringify(bot.endstandTastatur(TEAM, { match_id: 'm1', url: 'https://x', report_url: null } as never));
     expect(endstand).toContain('Torjäger');
     expect(endstand).not.toContain('Torschützen');
   });
@@ -1634,7 +1723,7 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
       expect(kurz.length).toBeLessThanOrEqual(120);
       expect(lang).toContain('Tabelle: 1. Platz, 6 Punkte nach 3 Spielen');
       expect(lang).toContain('Nächstes Spiel: Sa., 03.10. 14:00 Uhr gegen HV Erftstadt (Heimspiel)');
-      expect(kurz).toBe('🤾 HSG Wölfe Voreifel · Platz 1 · Nächstes: Sa., 03.10. vs HV Erftstadt (H)');
+      expect(kurz).toBe('🤾 HSG Wölfe Voreifel · Platz 1 · Nächstes: Sa., 03.10. gegen HV Erftstadt (H)');
       // Unverändert: kein Aufruf.
       aufrufe.length = 0;
       expect((await bot.pflegeHandballBotBeschreibung()).status).toBe('unveraendert');

@@ -9,6 +9,7 @@
  */
 import { siteEnabled, siteUrl, publicUrl as configPublicUrl } from '../config';
 import { logoVersion } from './handballLogos';
+import { neueSaisonNochLeer } from './handballTeam';
 import { type HandballTeamView, type HandballMatchView } from './handballSicht';
 import type { HandballStandingRow } from './handballNetClient';
 
@@ -83,6 +84,21 @@ const JAHR_AB_MS = 60 * 24 * 60 * 60 * 1000;
 
 export function datumKurz(d: Date, now: Date): string {
   return Math.abs(d.getTime() - now.getTime()) > JAHR_AB_MS ? DATUM_MIT_JAHR.format(d) : DATUM_KURZ.format(d);
+}
+
+/** Ab so kurz vor dem Anwurf erklären Start- und Mannschaftsseite die Live-Ansicht (UXA-3-212). */
+const LIVE_HINWEIS_AB_MS = 24 * 60 * 60 * 1000;
+export const liveHinweisFaellig = (startsAt: string, now: Date): boolean => Date.parse(startsAt) - now.getTime() <= LIVE_HINWEIS_AB_MS;
+
+/** Satzteil zur Vibration. Verborgen, bis das Skript weiß, dass das Gerät sie kann (iPhones können es nicht). */
+export const vibrationsText = (text: string): string => `<span data-vibration-text hidden>${h(text)}</span>`;
+
+const TAG_LANG = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'Europe/Berlin' });
+
+/** Der Termin als Überschrift: „Samstag, 26.12. · 20:30 Uhr“, weit entfernt mit Jahr wie `datumKurz`. */
+export function terminTitel(d: Date, now: Date): string {
+  const tag = Math.abs(d.getTime() - now.getTime()) > JAHR_AB_MS ? DATUM_LANG.format(d) : TAG_LANG.format(d);
+  return `${tag} · ${ZEIT.format(d)} Uhr`;
 }
 
 /** `2627` → „2026/27". */
@@ -251,6 +267,45 @@ export function liveAttribute(spiele: ReadonlyArray<HandballMatchView | null | u
     .filter(ab => ab > now.getTime());
   const ab = kuenftig.length > 0 ? new Date(Math.min(...kuenftig)).toISOString() : '';
   return `${spiele.some(m => istLiveFenster(m, now)) ? ' data-live="1"' : ''} data-live-ab="${ab}"`;
+}
+
+/**
+ * Ab diesem Alter gilt der Stand einer Mannschaft als veraltet: Der Spielplan kommt täglich, 36
+ * Stunden heißen also, dass ein Abruf ausgefallen ist und auch das Nachfassen nichts gebracht hat.
+ */
+const VERALTET_AB_MS = 36 * 60 * 60 * 1000;
+
+/**
+ * Ob eine Mannschaft auf einem veralteten Stand steht. Ohne Spiele gibt es nichts, was veralten kann;
+ * hat die Quelle für die neue Saison noch keinen Spielplan, ist auch nichts ausgefallen.
+ */
+export function istVeraltet(team: HandballTeamView, now: Date): boolean {
+  return team.stand !== null && now.getTime() - Date.parse(team.stand) > VERALTET_AB_MS && !neueSaisonNochLeer(team, now, VERALTET_AB_MS);
+}
+
+/**
+ * UXA-3-209: Der Hinweis über dem nächsten Spiel, wenn lange nichts von handball.net kam — eine
+ * Verlegung stünde dann nicht auf der Seite. Er gilt je Mannschaft: Fällt nur eine aus, bleibt der
+ * Stand der übrigen frisch. `teams` sind die, um die es auf der Seite geht; auf Seiten mit mehreren
+ * nennt er die betroffenen. Leer, wenn alles frisch ist.
+ */
+export function standHinweisHtml(teams: readonly HandballTeamView[], now: Date): string {
+  const alt = teams.filter(t => istVeraltet(t, now));
+  if (alt.length === 0) return '';
+  const aeltester = alt.map(t => t.stand!).sort()[0]!;
+  const namen = alt.map(t => t.label);
+  const wer = teams.length === 1 ? ''
+    : alt.length === teams.length ? ' für alle Mannschaften'
+      : ` für ${namen.length > 4 ? `${namen.slice(0, 3).join(', ')} und ${namen.length - 3} weitere` : namen.length > 1 ? `${namen.slice(0, -1).join(', ')} und ${namen.at(-1)}` : namen[0]}`;
+  const quelle = alt.length === 1 ? `https://www.handball.net/team/${encodeURIComponent(alt[0]!.team_id)}` : 'https://www.handball.net';
+  const verweis = `<a href="${h(quelle)}" target="_blank" rel="noopener noreferrer">handball.net</a>`;
+  const folge = alt.some(t => t.next_match) ? `Eine Verlegung seitdem kann hier fehlen. Bitte vor der Fahrt auf ${verweis} nachsehen.` : `Ob es schon neue Termine gibt, steht auf ${verweis}.`;
+  return `<p class="stand-hinweis" role="note"><b>Letzter Stand${h(wer)}: ${h(STAND.format(new Date(aeltester)))} Uhr.</b> ${folge}</p>`;
+}
+
+/** Setzt `zusatz` an den Anfang eines fertigen Abschnitts. */
+export function anAbschnittsanfang(abschnitt: string, zusatz: string): string {
+  return zusatz ? abschnitt.replace(/^(\s*<section[^>]*>)/, anfang => `${anfang}\n  ${zusatz}`) : abschnitt;
 }
 
 /** Einen ISO-Tag (JJJJ-MM-TT) um n Tage verschieben. */
