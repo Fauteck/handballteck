@@ -31,12 +31,13 @@ import { eq, sql } from 'drizzle-orm';
 import { db } from '../db';
 import { handball_site_subscription, handball_bot_sent } from '../db/schema';
 import { sendPush as sendWebPush, isPushConfigured, getVapidPublicKey, type PushPayload, type PushResult, type PushTarget } from './webPush';
-import { changesFor, vereinsName } from './handballTeam';
-import { type HandballTeamView, type HandballMatchView } from './handballSicht';
-import { handballOverview } from './handballSicht';
-import { textAnkuendigung, textEndstand, textAenderung, textHalbzeit, alsKlartext, ankuendigungFaelligAb, tabellenBewegung } from './handballBot';
+import { changesFor } from './handballTeam';
+import { vereinsName } from './handballNamen';
+import { type HandballTeamView, type HandballMatchView, handballOverview } from './handballSicht';
+import { textAnkuendigung, textEndstand, textAenderung, textHalbzeit, alsKlartext, tabellenBewegung } from './handballBotTexts';
+import { ankuendigungFaelligAb } from './handballBot';
 import { LEADS, type Lead, type Mode } from './handballBotBasis';
-import { siteConfig, SITE_TITEL, naechstesWochenende } from './handballSite';
+import { siteConfig, SITE_TITEL, naechstesWochenende } from './handballSiteBasis';
 import { serviceLog } from './serviceLogger';
 
 /** Ein Endstand, der älter ist, wird nur gemerkt — beim ersten Lauf nicht die ganze Saison nachliefern. */
@@ -131,7 +132,6 @@ export interface SiteSubscriptionInput {
   mode: Mode;
   /** Gewählte Themen; ohne Angabe gilt der Modus. */
   topics?: Topic[] | null;
-  userAgent?: string | null;
 }
 
 /**
@@ -144,14 +144,13 @@ export function saveSiteSubscription(teamId: string, input: SiteSubscriptionInpu
   db.insert(handball_site_subscription).values({
     team_id: teamId, endpoint: input.endpoint, p256dh: input.p256dh, auth: input.auth,
     lead: input.lead, mode: input.mode, topics: input.topics ? input.topics.join(',') : null,
-    user_agent: input.userAgent?.slice(0, 200) ?? null,
     failures: 0, created_at: now, last_seen_at: now,
   }).onConflictDoUpdate({
     target: handball_site_subscription.endpoint,
     set: {
       team_id: teamId, p256dh: input.p256dh, auth: input.auth, lead: input.lead, mode: input.mode,
       topics: input.topics ? input.topics.join(',') : null,
-      user_agent: input.userAgent?.slice(0, 200) ?? null, failures: 0, last_seen_at: now,
+      failures: 0, last_seen_at: now,
     },
   }).run();
   const row = db.select().from(handball_site_subscription).where(eq(handball_site_subscription.endpoint, input.endpoint)).get()!;

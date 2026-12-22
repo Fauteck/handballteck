@@ -16,7 +16,7 @@
  * wurde.
  */
 import crypto from 'node:crypto';
-import { renderPng, renderJpeg } from './handballTableImage';
+import { renderPng, renderJpeg, renderWebp } from './handballTableImage';
 import { konfigurationsStand } from '../config';
 
 const MAX_BYTES = 24 * 1024 * 1024;
@@ -85,14 +85,14 @@ export function zwischengespeichert(key: string, bauen: () => Promise<Buffer | n
   return p;
 }
 
-type Format = 'png' | 'jpeg';
+export type Format = 'png' | 'jpeg' | 'webp';
 
 function inhaltsSchluessel(format: Format, scale: number, svg: string): string {
   return `${format}:${scale}:${hash(svg)}`;
 }
 
 function rastern(format: Format, scale: number, svg: string): Promise<Buffer> {
-  return format === 'png' ? renderPng(svg, scale) : renderJpeg(svg, scale);
+  return format === 'png' ? renderPng(svg, scale) : format === 'webp' ? renderWebp(svg, scale) : renderJpeg(svg, scale);
 }
 
 /** Ein SVG als PNG (Standard: doppelt gerastert, 1600 px). */

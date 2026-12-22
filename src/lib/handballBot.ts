@@ -1,19 +1,19 @@
 /**
  * Handball-Telegram-Bot (Wiki „Handball-Verfolgung (handball.net)“ §5).
  *
- * Ein eigener Bot neben dem Todoteck-Bot, und zwar aus einem Grund, der
- * im Konzept des ersten steht (docs/telegram-bot-strategy.md §3.1): Der
+ * Ein eigener Bot neben dem Todoteck-Bot, und zwar aus einem Grund: Der
  * Todoteck-Bot bindet jeden Chat an ein Todoteck-Konto, weil er in dessen
  * Namen Aufgaben anlegt und Quittungen bucht. Wer die Spiele einer
  * Jugendmannschaft mitbekommen will, hat kein Konto und soll keins brauchen.
  * Dieser Bot schreibt nichts in Todoteck; er kennt nur Chats, die ihn
  * abonniert haben, und redet über öffentliche Daten von handball.net.
  *
- * **Aufgeteilt** (Oktober 2026): Dieses Modul ist der Kern — Konfiguration,
- * Abonnenten, Befehle, Sender, Inline-Modus und die Runden von sich aus. Die
- * reinen Texte und Tastaturen stehen in `handballBotTexts.ts`, die SVG-Bilder
- * in `handballBotImages.ts`; beide werden hier wieder ausgeführt, damit
- * `import … from './handballBot'` überall weiter gilt.
+ * **Aufgeteilt:** Dieses Modul nimmt Updates entgegen und verteilt die Befehle.
+ * Konfiguration und Abonnenten stehen in `handballBotBasis.ts`, die Antworten in
+ * `handballBotAntworten.ts`, Texte und Tastaturen in `handballBotTexts.ts`, die
+ * Bilder in `handballBotImages.ts`, der Inline-Modus in `handballBotInline.ts`,
+ * das Senden in `handballBotSenden.ts` und `handballBotZustellung.ts`, die
+ * Meldungen von sich aus in `handballBotPush.ts`.
  *
  * Was er von sich aus schickt (je Spiel je einmal, Merker in
  * `handball_bot_sent`):
@@ -53,10 +53,9 @@
  * (`@bot tab` in jedem Chat, Bilder über signierte Links), Konfetti zum Sieg
  * im Privatchat und Beschreibung/Kurzbeschreibung aus dem Stand.
  *
- * Token wie beim ersten Bot als ENV (`HANDBALL_BOT_TOKEN`), aus denselben
- * Gründen (docs/telegram-bot-strategy.md §9): ein Instanz-Geheimnis, kein
+ * Das Token kommt aus der Umgebung (`TELEGRAM_BOT_TOKEN`): ein Instanz-Geheimnis, kein
  * Nutzer-Geheimnis, und ein Backup-Restore in eine andere Umgebung darf den
- * Webhook nicht verbiegen. Optional `HANDBALL_BOT_INVITE_CODE`: Ist er
+ * Webhook nicht verbiegen. Optional `TELEGRAM_INVITE_CODE`: Ist er
  * gesetzt, abonniert nur, wer `/start <code>` schickt (oder den Deep-Link
  * `t.me/<bot>?start=<code>` öffnet) — der Bot ist sonst für jeden offen, der
  * seinen Namen kennt.
@@ -67,9 +66,10 @@ import { db } from '../db';
 import { handball_bot_feedback, handball_site_subscription } from '../db/schema';
 import { escapeHtml, type TelegramUpdate } from './telegramClient';
 import { fetchMatchEvents, sourceTimeToUtc } from './handballNetClient';
-import { backlogFor, getHandballHealth, playerGames, merkeAnwurfSchaetzung, zeitzonenStand } from './handballTeam';
-import { type HandballTeamView } from './handballSicht';
-import { handballOverview } from './handballSicht';
+import { backlogFor, getHandballHealth } from './handballTeam';
+import { playerGames } from './handballStatistik';
+import { merkeAnwurfSchaetzung, zeitzonenStand } from './handballZeitzone';
+import { type HandballTeamView, handballOverview } from './handballSicht';
 import { serviceLog } from './serviceLogger';
 import { DATUM, ZEIT, botIdentity, datum, erinnerungTastatur, hilfeTastatur, icsKalender, modusTastatur, statusTastatur, teamsTastatur, textErgebnisse, textLive, textRekorde, textSpiele, textTeams } from './handballBotTexts';
 import { listSubscribers, offeneRueckmeldungen, zustellBilanz, inlineAn, botRegistrationState, webhookZustand, handballWebhookBefund, inviteCode, subscribe, setTeams, istAbonnent, touch, unsubscribe, abonnent, DEFAULT_LEAD, LEADS, type Lead, setLead, setMode, adminChatIds, istAdmin, refreshHandballWebhookInfo, meineTeams, LIVE_WINDOW_MS, type Mode, __resetHandballBotBasisForTests } from './handballBotBasis';
@@ -77,19 +77,6 @@ import { HandballBotDeps, DEFAULT_DEPS, zeigeAktivitaet } from './handballBotSen
 import { ALLE, rundsenden } from './handballBotZustellung';
 import { antwortInline, inlineStandErfragen } from './handballBotInline';
 import { spielerSenden, halleSenden, halbzeitTastatur, tabellenSenden, kaderAlleSenden, torjaegerAlleSenden, saisonAlleSenden, saisonkartenSenden, spieleSenden } from './handballBotAntworten';
-// Aus dieser Datei gelöst (2026-11-30); weiter von hier exportiert, damit Aufrufer bleiben, wie sie sind.
-export * from './handballBotAntworten';
-export * from './handballBotInline';
-export * from './handballBotZustellung';
-export * from './handballBotSenden';
-export * from './handballBotTexts';
-export * from './handballBotImages';
-
-/**
- * Die Tabelle als Bild — am Telefon bleibt sie so eine Tabelle, als
- * Festbreitentext bricht Telegram sie um. Schlägt Rendern oder Senden fehl,
- * kommt die Textfassung; ein Befehl ohne Antwort wäre der schlechtere Fall.
- */
 
 function textHilfe(teams: HandballTeamView[]): string {
   const namen = teams.map(t => t.name).join(', ') || 'die eingetragene Mannschaft';
@@ -211,6 +198,8 @@ export function __resetHandballBotForTests(): void {
   gesehen.clear();
   botIdentity.username = null;
   __resetHandballBotBasisForTests();
+  liveAuskunft.clear();
+  befehlsZaehler.clear();
 }
 
 /**
@@ -225,12 +214,50 @@ function darfBetreiben(chatId: string, vonId: string | null): boolean {
   return !chatId.startsWith('-') || (vonId !== null && istAdmin(vonId));
 }
 
+/** Wie lange eine auf Nachfrage geholte Torfolge für alle gilt. */
+const LIVE_AUSKUNFT_MS = 30_000;
+const liveAuskunft = new Map<string, { at: number; abruf: ReturnType<typeof fetchMatchEvents> }>();
+
+/**
+ * SEC-3-102: Die Torfolge für `/live`, je Spiel höchstens einmal in 30 Sekunden abgerufen, auch
+ * eine gescheiterte. Vorher löste jeder Befehl jedes Chats einen eigenen Abruf aus.
+ */
+function torfolgeAufNachfrage(matchId: string): ReturnType<typeof fetchMatchEvents> {
+  const jetzt = Date.now();
+  for (const [id, e] of liveAuskunft) if (jetzt - e.at >= LIVE_AUSKUNFT_MS || jetzt < e.at) liveAuskunft.delete(id);
+  const da = liveAuskunft.get(matchId);
+  if (da) return da.abruf;
+  const abruf = fetchMatchEvents(matchId);
+  liveAuskunft.set(matchId, { at: jetzt, abruf });
+  return abruf;
+}
+
+/** Befehle und Knopfdrücke je Chat und Minute; danach ein Hinweis, dann Schweigen bis zur nächsten Minute. */
+const BEFEHLE_JE_MINUTE = 20;
+const befehlsZaehler = new Map<string, { seit: number; anzahl: number }>();
+
+function befehlErlaubt(chatId: string): 'ja' | 'hinweis' | 'nein' {
+  const jetzt = Date.now();
+  if (befehlsZaehler.size > 500) for (const [id, z] of befehlsZaehler) if (jetzt - z.seit >= 60_000) befehlsZaehler.delete(id);
+  const z = befehlsZaehler.get(chatId);
+  if (!z || jetzt - z.seit >= 60_000 || jetzt < z.seit) { befehlsZaehler.set(chatId, { seit: jetzt, anzahl: 1 }); return 'ja'; }
+  z.anzahl++;
+  return z.anzahl <= BEFEHLE_JE_MINUTE ? 'ja' : z.anzahl === BEFEHLE_JE_MINUTE + 1 ? 'hinweis' : 'nein';
+}
+
 async function antwortAufBefehl(text: string, chatId: string, name: string | null, deps: HandballBotDeps, vonId: string | null = null): Promise<void> {
   // Das Argument ist der Text nach dem ersten Wort, **mit** Zeilenumbrüchen —
   // ein mehrzeiliger `/rundruf` kam bis zum 27.09.2026 als ein Absatz an.
   const zerlegt = /^(\S+)\s*([\s\S]*)$/.exec(text.trim());
   const befehl = (zerlegt?.[1] ?? '').toLowerCase().replace(/@.*$/, '');
   const argument = (zerlegt?.[2] ?? '').trim();
+
+  // Abmelden geht immer.
+  const erlaubt = befehl === '/stop' ? 'ja' : befehlErlaubt(chatId);
+  if (erlaubt !== 'ja') {
+    if (erlaubt === 'hinweis') await deps.send(chatId, 'Das waren viele Befehle auf einmal. In einer Minute antworte ich wieder.');
+    return;
+  }
 
   if (befehl === '/start') {
     const code = inviteCode();
@@ -416,7 +443,7 @@ async function antwortAufBefehl(text: string, chatId: string, name: string | nul
         if (!laufend) continue;
         gefunden = true;
         try {
-          const events = await fetchMatchEvents(laufend.match_id);
+          const events = await torfolgeAufNachfrage(laufend.match_id);
           merkeAnwurfSchaetzung(team.team_id, laufend.match_id, events);
           await deps.send(chatId, textLive(team, laufend, events), halbzeitTastatur());
         } catch (err) {

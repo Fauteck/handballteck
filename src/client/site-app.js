@@ -1,8 +1,9 @@
 (function () {
   // Die Abschnitte, die sich während eines Spiels ändern, so wie der Server sie geschickt hat — festgehalten,
   // bevor dieses Skript etwas daran ändert. Der Live-Abruf ersetzt nur, was sich dagegen unterscheidet.
-  // Mannschaftsseite: Spiel, Letztes, Tabelle, Spielplan; Startseite: Läuft gerade, Heim- und Auswärtsspiele, Stand; Tafel.
-  var LIVE_ABSCHNITTE = ['naechstes', 'letztes', 'tabelle', 'spielplan', 'live', 'heute', 'heimspiele', 'auswaertsspiele', 'letztes-wochenende', 'stand', 'tafel'];
+  // Mannschaftsseite: Spiel, Letztes, Tabelle, Spielplan; Spielseite: Spiel, Verlauf, Torschützen;
+  // Startseite: Läuft gerade, Heim- und Auswärtsspiele, Stand; Tafel.
+  var LIVE_ABSCHNITTE = ['naechstes', 'spiel', 'verlauf', 'schuetzen', 'letztes', 'tabelle', 'spielplan', 'live', 'heute', 'heimspiele', 'auswaertsspiele', 'letztes-wochenende', 'stand', 'tafel'];
   function alsText(el) { return el ? el.outerHTML : ''; }
   var vomServer = { kopf: alsText(document.querySelector('.hero .stats')) };
   LIVE_ABSCHNITTE.forEach(function (id) { vomServer[id] = alsText(document.getElementById(id)); });
@@ -161,23 +162,36 @@
 
   // Teilen: auf dem Telefon das Menü des Geräts (mit dem Bild als Datei, wo es das kann),
   // sonst ein Fenster mit den Zielen und Link kopieren / Bild kopieren / Bild speichern.
-  // Das Bild wird vorab geladen: Safari verlangt, dass share() sofort auf den Tipp folgt.
+  // PRF-3-103: Das Bild lädt erst, wenn der Finger den Knopf berührt, nicht mehr mit der Seite. `no-cache`
+  // fragt nach, ob es noch stimmt: Nach einem Live-Tausch zeigt dieselbe Adresse ein anderes Bild.
   var bilder = {};
-  // `neu`: Nach einem Live-Tausch zeigt dieselbe Adresse ein anderes Bild (Verlegung, nächster Gegner).
-  function bildLaden(rel, neu) {
+  function bildLaden(rel) {
     var href = new URL(rel, location.href).href;
-    if (neu || !bilder[href]) bilder[href] = fetch(href, { credentials: 'omit', cache: neu ? 'no-cache' : 'default' }).then(function (r) { return r.ok ? r.blob() : null; }).catch(function () { return null; });
+    if (!bilder[href]) {
+      var laden = bilder[href] = fetch(href, { credentials: 'omit', cache: 'no-cache' }).then(function (r) { return r.ok ? r.blob() : null; }).catch(function () { return null; });
+      // Gescheitert: Der nächste Tipp versucht es neu.
+      laden.then(function (b) { if (!b && bilder[href] === laden) delete bilder[href]; });
+    }
     return bilder[href];
   }
-  var bildBereit = {};
+  // Der Browser erlaubt share() nur kurz nach dem Tipp. Ist das Bild bis dahin nicht da, geht der Link
+  // allein hinaus; sein Vorschaubild holt sich der Empfänger.
+  var TEILEN_WARTET_MS = 900;
+  function bildOderNichts(rel) {
+    if (!rel) return Promise.resolve(null);
+    return Promise.race([bildLaden(rel), new Promise(function (r) { setTimeout(function () { r(null); }, TEILEN_WARTET_MS); })]);
+  }
+  function teilenVorladen(ev) {
+    var k = ev.target && ev.target.closest ? ev.target.closest('[data-teilen]') : null;
+    if (k && k.getAttribute('data-bild')) bildLaden(k.getAttribute('data-bild'));
+  }
+  document.addEventListener('pointerdown', teilenVorladen, { passive: true });
+  document.addEventListener('keydown', function (ev) { if (ev.key === 'Enter' || ev.key === ' ') teilenVorladen(ev); });
   function teilenEinrichten(wurzel, neu) {
     Array.prototype.forEach.call(wurzel.querySelectorAll('[data-teilen]'), function (k) {
       k.hidden = false;
       var rel = k.getAttribute('data-bild');
-      if (!rel) return;
-      if (neu) delete bildBereit[rel];
-      var laden = bildLaden(rel, neu);
-      laden.then(function (b) { if (bildLaden(rel) === laden) bildBereit[rel] = b; });
+      if (neu && rel) delete bilder[new URL(rel, location.href).href];
     });
   }
   teilenEinrichten(document);
@@ -240,13 +254,13 @@
     var text = k.getAttribute('data-text') || titel;
     var rel = k.getAttribute('data-bild');
     if (!navigator.share) { teilFenster(k); return; }
-    var blob = rel ? bildBereit[rel] : null;
-    var datei = null;
-    try { datei = blob ? new File([blob], 'woelfe-im-revier.png', { type: 'image/png' }) : null; } catch (e) {}
-    var mitBild = datei && navigator.canShare && navigator.canShare({ files: [datei] });
-    // Mit Datei geht der Link in den Text: Viele Ziele verwerfen url, sobald eine Datei dabei ist.
-    var daten = mitBild ? { files: [datei], title: titel, text: text + ' ' + url } : { title: titel, text: text, url: url };
-    navigator.share(daten).catch(function (e) { if (!e || e.name !== 'AbortError') teilFenster(k); });
+    bildOderNichts(rel).then(function (blob) {
+      var datei = null;
+      try { datei = blob ? new File([blob], 'woelfe-im-revier.png', { type: 'image/png' }) : null; } catch (e) {}
+      var mitBild = datei && navigator.canShare && navigator.canShare({ files: [datei] });
+      // Mit Datei geht der Link in den Text: Viele Ziele verwerfen url, sobald eine Datei dabei ist.
+      return navigator.share(mitBild ? { files: [datei], title: titel, text: text + ' ' + url } : { title: titel, text: text, url: url });
+    }).catch(function (e) { if (!e || e.name !== 'AbortError') teilFenster(k); });
   });
 
   // Countdown: „In 2 Std. 14 Min." für das nächste Spiel, solange es weniger als 36 Stunden sind;
@@ -491,7 +505,7 @@
   // nächste Live-Fenster (data-live-ab) und schaltet dann von selbst um; im
   // Hintergrund ruht sie. Fällt ein Tor, zeigt ein kurzer Hinweis den neuen
   // Stand und das Gerät vibriert (wo es das kann) — ohne Ton, solange die Seite
-  // offen ist. Seiten ohne data-live-ab (Spielseite, Hallenmonitor) bleiben, wie sie sind.
+  // offen ist. Eine Seite ohne data-live-ab (der Hallenmonitor) bleibt, wie sie ist.
   if (document.body.hasAttribute('data-live-ab')) {
     var hinweis = document.createElement('div');
     hinweis.className = 'toast';
@@ -655,7 +669,8 @@
     }
     function fokusZurueck(f) {
       if (!f || f.el.isConnected) return;
-      var abschnitt = document.getElementById(f.abschnitt);
+      // Die Spielseite wechselt beim Anwurf und nach dem Abpfiff zwischen diesen beiden.
+      var abschnitt = document.getElementById(f.abschnitt) || document.getElementById({ spiel: 'naechstes', naechstes: 'spiel' }[f.abschnitt] || '');
       if (!abschnitt) return;
       var treffer = gleiche(abschnitt, f.kennung);
       var ziel = treffer[f.stelle] || treffer[0];
@@ -756,6 +771,7 @@
           // bis es zu ist: Der Tausch risse es weg oder nähme dem Fokus sein Ziel nach dem Schließen.
           if (document.querySelector('dialog[open]')) zuletztGeholt = 0;
           else uebernehmen(doc);
+          titelOriginal = doc.title;
           titelSetzen();
         })
         .catch(function () {})

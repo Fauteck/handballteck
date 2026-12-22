@@ -146,17 +146,107 @@ describe('Live-Abruf', () => {
     expect(await page.evaluate(() => document.activeElement?.getAttribute('data-sb'))).toBe(vorher);
   });
 
-  it('teilt nach einem Tausch das neue Bild, nicht das beim Laden gemerkte', async () => {
+  it('lädt das Bild zum Teilen erst beim Tippen und nach einem Tausch neu (PRF-3-103)', async () => {
     let bilder = 0;
     await page.route('**/bild/spiel.png', route => { if (route.request().resourceType() !== 'fetch') return route.continue(); bilder++; return route.fulfill({ contentType: 'image/png', body: `Bild ${bilder}`, headers: { 'cache-control': 'public, max-age=300' } }); });
     await page.clock.install();
-    await page.goto(basis + PFAD);
-    await expect.poll(() => bilder).toBe(1);
+    await page.addInitScript(() => {
+      const w = window as unknown as { geteilt: unknown[] };
+      w.geteilt = [];
+      Object.defineProperty(navigator, 'canShare', { value: () => true });
+      Object.defineProperty(navigator, 'share', { value: async (d: ShareData) => { w.geteilt.push({ url: d.url, text: d.text, bild: d.files ? await d.files[0]!.text() : null }); } });
+    });
+    const geteilt = () => page.evaluate(() => (window as unknown as { geteilt: Array<{ url?: string; text: string; bild: string | null }> }).geteilt);
+    await page.goto(basis + PFAD, { waitUntil: 'networkidle' });
+    expect(bilder).toBe(0);
+    await page.click('#naechstes [data-teilen]');
+    await expect.poll(async () => (await geteilt()).length).toBe(1);
+    expect((await geteilt())[0]!.bild).toBe('Bild 1');
+    expect((await geteilt())[0]!.text).toContain(`/${TEAM}/spiel/m3`);
+    // Noch ein Tipp ohne Tausch dazwischen: kein zweiter Abruf.
+    await page.click('#naechstes [data-teilen]');
+    await expect.poll(async () => (await geteilt()).length).toBe(2);
+    expect(bilder).toBe(1);
     setze('m3', { venue_name: 'Andere Halle' });
     await abruf(PFAD, 11 * MINUTE);
-    await expect.poll(() => bilder).toBe(2);
     expect(await page.textContent('#naechstes')).toContain('Andere Halle');
+    await page.click('#naechstes [data-teilen]');
+    await expect.poll(async () => (await geteilt()).length).toBe(3);
+    expect((await geteilt())[2]!.bild).toBe('Bild 2');
     expect(await page.isVisible('#naechstes [data-teilen]')).toBe(true);
+  });
+
+  it('teilt nur den Link, wenn das Bild nicht rechtzeitig kommt', async () => {
+    await page.route('**/bild/spiel.png', route => route.request().resourceType() === 'fetch' ? undefined : route.continue());
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'canShare', { value: () => true });
+      Object.defineProperty(navigator, 'share', { value: async (d: ShareData) => { document.body.setAttribute('data-geteilt', `${d.url}|${d.files ? 'Bild' : 'ohne'}`); } });
+    });
+    await page.goto(basis + PFAD);
+    await page.click('#naechstes [data-teilen]');
+    await page.waitForSelector('body[data-geteilt]', { state: 'attached' });
+    expect(await page.getAttribute('body', 'data-geteilt')).toMatch(/\/spiel\/m3\|ohne$/);
+  });
+
+  it('zeigt auf derselben Spielseite vor, während und nach dem Spiel den passenden Stand (FEA-3-103)', async () => {
+    const SPIEL = `/${TEAM}/spiel/m3`;
+    await page.clock.install();
+    await page.goto(basis + SPIEL);
+    expect(await page.textContent('#spiel')).toContain('vs.');
+    await page.focus('#spiel .teilen');
+    laeuft(7, 5);
+    await abruf(SPIEL, 165 * MINUTE);
+    await page.waitForSelector('#naechstes');
+    expect(await page.evaluate(() => document.activeElement?.closest('section')?.id)).toBe('naechstes');
+    expect(await page.locator('#spiel').count()).toBe(0);
+    // Der Rückweg bleibt oben, die Live-Ansicht folgt darunter.
+    expect(await page.evaluate(() => Array.from(document.querySelectorAll('#inhalt > *')).map(e => e.id))).toEqual(['zurueck', 'naechstes']);
+    expect(await page.title()).toContain('7:5');
+    await page.click('#naechstes label:has-text("Spielinfo")');
+    laeuft(8, 5);
+    await abruf(SPIEL);
+    expect(await page.getAttribute('#naechstes [data-stand]', 'data-stand')).toBe('8:5');
+    expect(await page.textContent('.toast')).toContain('8:5');
+    expect(await page.isVisible('#naechstes .spielinfo')).toBe(true);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS_DIR}/spielseite-live.png`, fullPage: true });
+    // Beendet, aber noch ohne Ergebnis: der letzte Live-Stand statt „vs.“.
+    setze('m3', { status: 'finished', score_home: null, score_away: null });
+    await abruf(SPIEL);
+    expect(await page.textContent('#naechstes')).toMatch(/Abpfiff\s*Sieg/);
+    expect(await page.textContent('#naechstes .tore-gross')).toBe('8:5');
+    expect(await page.locator('#naechstes .teilen').count()).toBe(1);
+    expect(await page.textContent('#naechstes')).toMatch(/Heimerzheim[\s\S]*Auf handball\.net/);
+    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS_DIR}/spielseite-abpfiff.png`, fullPage: true });
+    await page.focus('#naechstes .teilen');
+    setze('m3', { status: 'finished', score_home: 28, score_away: 25 });
+    await abruf(SPIEL, 11 * MINUTE);
+    await page.waitForSelector('#spiel');
+    expect(await page.evaluate(() => document.activeElement?.closest('section')?.id)).toBe('spiel');
+    expect(await page.textContent('#spiel .tore-gross')).toBe('28:25');
+    expect(await page.locator('#naechstes').count()).toBe(0);
+    expect(await page.title()).toContain('28:25');
+    expect(await page.title()).not.toContain('●');
+    expect(await page.evaluate(() => document.body.hasAttribute('data-live'))).toBe(false);
+  });
+
+  it('bleibt auf dem Telefon unter 200 KB Bildern und lädt auf der Startseite kein Wochenendbild (PRF-3-103)', async () => {
+    const telefon = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 3, serviceWorkers: 'block' });
+    try {
+      const p = await telefon.newPage();
+      const bilder: Array<{ url: string; bytes: number }> = [];
+      p.on('response', async r => { if (/\/bild\//.test(r.url())) bilder.push({ url: r.url(), bytes: (await r.body()).length }); });
+      await p.goto(basis + PFAD, { waitUntil: 'networkidle' });
+      await p.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 400) { window.scrollTo(0, y); await new Promise(r => { setTimeout(r, 40); }); } });
+      await p.waitForLoadState('networkidle');
+      if (process.env.SHOTS) (await import('node:fs')).writeFileSync(`${process.env.SHOTS_DIR}/groessen.json`, JSON.stringify(bilder, null, 1));
+      if (process.env.SHOTS) await p.locator('#naechstes').screenshot({ path: `${process.env.SHOTS_DIR}/bild-telefon.png` });
+      expect(bilder.length).toBeGreaterThan(1);
+      expect(bilder.every(b => b.url.includes('.webp'))).toBe(true);
+      expect(bilder.reduce((n, b) => n + b.bytes, 0)).toBeLessThan(200_000);
+      bilder.length = 0;
+      await p.goto(`${basis}/`, { waitUntil: 'networkidle' });
+      expect(bilder).toEqual([]);
+    } finally { await telefon.close(); }
   });
 
   it('trägt kompakt und farbe auch nach einem Abruf in die Verweise', async () => {

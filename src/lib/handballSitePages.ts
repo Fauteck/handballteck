@@ -5,8 +5,13 @@
  */
 
 import { vervollstaendigePalette } from './handballTableImage';
-import { readPalette, vereinsName, matchPlayers, changesFor, playerNames } from './handballTeam';
-import { h, ico, siteCssText, rechtlichesHtml, type SiteTeamLink, type SiteRenderOptions, routenLinks, statusWort, DATUM_LANG, ZEIT, spielverlaufSvg, spielGeschichteHtml, heroHtml, teilenHtml, torfolgeText, STAND, TAG_ISO, standHeimGast, gegnerVon, VIBRATION_KNOPF, DATUM_KURZ, SITE_TITEL, punkteText, verpassenHtml, gruppenKaesten, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, liveAttribute, sprungleisteHtml, logoPfad, inTagen, tickerEreignisse, ereignisKlartext } from './handballSite';
+import { readPalette, changesFor } from './handballTeam';
+import { vereinsName } from './handballNamen';
+import { matchPlayers, playerNames } from './handballStatistik';
+import { h, ico, routenLinks, statusWort, DATUM_LANG, ZEIT, teilenHtml, STAND, TAG_ISO, standHeimGast, gegnerVon, DATUM_KURZ, SITE_TITEL, punkteText, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, liveAttribute, sprungleisteHtml, logoPfad, inTagen, bildHtml } from './handballSiteBasis';
+import { siteCssText } from './handballSiteDateien';
+import { rechtlichesHtml, type SiteTeamLink, type SiteRenderOptions, heroHtml, verpassenHtml, gruppenKaesten } from './handballSite';
+import { spielverlaufSvg, spielGeschichteHtml, torfolgeText, VIBRATION_KNOPF, tickerEreignisse, ereignisKlartext, liveSpielHtml, fazitHtml } from './handballSiteLive';
 import { inhaltsHash, SITE_THEME_JS, SITE_APP_JS } from './handballSiteAssets';
 import { type HandballTeamView, HANDBALL_GROUPS } from './handballSicht';
 import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
@@ -78,12 +83,23 @@ function teamsEineEbeneTiefer(teams: SiteTeamLink[]): SiteTeamLink[] {
  * Die Spielseite: ein einzelnes Spiel mit allem, was die Seite dazu weiß —
  * Spielstand und Halbzeit, Endstandbild, Spielverlauf mit Torfolge, Halle samt
  * Route und die Torschützen. Der Spielbericht der Quelle steht
- * nicht auf der Seite, nur der Verweis auf den Bogen (PDF). Null, wenn die
- * Mannschaft dieses Spiel nicht hat.
+ * nicht auf der Seite, nur der Verweis auf den Bogen (PDF). Läuft das Spiel,
+ * steht statt der Paarung die Live-Ansicht der Mannschaftsseite da, und die
+ * Seite holt sich den Stand selbst (FEA-3-103): Ein geteilter Link gilt vor,
+ * während und nach dem Spiel. Zwischen Abpfiff und gemeldetem Ergebnis steht das Fazit
+ * aus dem letzten Live-Stand. Null, wenn die Mannschaft dieses Spiel nicht hat.
  */
 export function renderSpielHtml(team: HandballTeamView, matchId: string, opts: SiteRenderOptions): string | null {
-  const m = team.matches.find(x => x.match_id === matchId);
-  if (!m) return null;
+  const gefunden = team.matches.find(x => x.match_id === matchId);
+  if (!gefunden) return null;
+  // Torfolge und Halbzeit kommen erst Minuten nach dem Endstand: Bis dahin gilt, was der Live-Takt zuletzt
+  // sah — die Torfolge nur, wenn sie beim gemeldeten Endstand ankommt.
+  const letzter = gefunden.nachlauf ?? null;
+  const tore = letzter?.items.filter(e => e.goal) ?? [];
+  const vollzaehlig = tore.at(-1)?.home === gefunden.score_home && tore.at(-1)?.away === gefunden.score_away;
+  const m = letzter && gefunden.events === null
+    ? { ...gefunden, events: vollzaehlig ? tore : null, halftime_home: gefunden.halftime_home ?? letzter.halftime?.home ?? null, halftime_away: gefunden.halftime_away ?? letzter.halftime?.away ?? null }
+    : gefunden;
   const now = opts.now ?? new Date();
   const start = new Date(m.starts_at);
   const fertig = (m.status === 'finished' || m.rated) && m.score_home !== null && m.score_away !== null;
@@ -100,11 +116,19 @@ export function renderSpielHtml(team: HandballTeamView, matchId: string, opts: S
   const logo = logoPfad(team.team_id, '../');
   const verlauf = fertig ? spielverlaufSvg(m) : null;
   const schuetzen = fertig ? matchPlayers(team.team_id, m.match_id).filter(g => g.goals > 0) : [];
-  const bild = fertig ? `../bild/endstand.png?match=${encodeURIComponent(m.match_id)}` : null;
+  // Abgesetzt oder ohne Ergebnis beendet: nichts, was als Bild stimmt.
+  const bildArt = fertig ? 'endstand' : m.status === 'scheduled' || m.is_live ? 'spiel' : null;
+  const bild = bildArt ? `bild/${bildArt}.png?match=${encodeURIComponent(m.match_id)}` : null;
+  const teilen = teilenHtml({ url: `${opts.baseUrl}spiel/${encodeURIComponent(m.match_id)}`, titel, text: stand ? `Endstand: ${m.home_name} ${stand} ${m.away_name}` : `${paarung} · ${DATUM_LANG.format(start)}, ${ZEIT.format(start)} Uhr`, bild: bild ? `../${bild}` : null });
   const kopf = heroHtml(team, logo, now, teamsEineEbeneTiefer(opts.teams ?? []), '', '../../');
-  const inhalt = `<p><a class="zurueck" href="../">← Zur Mannschaftsseite</a></p>
-<section class="card" id="spiel">
-  <h2>${fertig ? 'Endstand' : m.is_live ? 'Läuft gerade' : 'Spiel'}${status && !fertig ? ` <span class="badge">${h(status)}</span>` : ''}</h2>
+  const teilenLeise = teilen.replace('class="btn teilen"', 'class="btn ghost teilen"');
+  const verweise = `${routen.map(r => `<a class="btn ghost" href="${h(r.href)}" target="_blank" rel="noopener noreferrer">${ico('route')} ${h(r.label)}</a>`).join('')}${m.report_url ? `<a class="btn ghost" href="${h(m.report_url)}" target="_blank" rel="noopener noreferrer">Spielberichtsbogen (PDF)</a>` : ''}<a class="btn ghost" href="${h(m.url)}" target="_blank" rel="noopener noreferrer">Auf handball.net</a>`;
+  const wannWo = `<p class="muted small abs-3">${h(DATUM_LANG.format(start))}, ${h(ZEIT.format(start))} Uhr${halle ? ` · ${h(halle)}` : ''} · Das Ergebnis der Quelle steht noch aus.</p>`;
+  const oben = fertig ? null : m.is_live ? liveSpielHtml(team, m, now, teilenLeise) : letzter ? fazitHtml(team, m, letzter, null, `${wannWo}<div class="row mt-14">${teilenLeise}${verweise}</div>`) : null;
+  // Die Kennung am Rückweg: Dahinter setzt der Live-Abruf ein, was neu dazukommt.
+  const inhalt = `<p id="zurueck"><a class="zurueck" href="../">← Zur Mannschaftsseite</a></p>
+${oben ?? `<section class="card" id="spiel">
+  <h2>${fertig ? 'Endstand' : 'Spiel'}${status && !fertig ? ` <span class="badge">${h(status)}</span>` : ''}</h2>
   <div class="spielstand" aria-label="${fertig ? 'Endstand' : 'Paarung'}">
     <span class="seite">${h(m.home_name)}</span>
     <b class="tore-gross">${stand ?? 'vs.'}</b>
@@ -115,14 +139,14 @@ export function renderSpielHtml(team: HandballTeamView, matchId: string, opts: S
     <span class="muted small">${h(wettbewerb)}${ausgang ? ` · ${ausgang}${m.rated ? ' (gewertet)' : ''}` : ''}${hz ? ` · ${hz}` : ''}</span>
     ${halle ? `<span>${ico('pin')} ${h(halle)}</span>` : ''}
   </div>
-  ${bild ? `<img class="bild mt-14" src="${h(bild)}" width="800" height="450" alt="${h(`Endstand ${m.home_name} ${m.score_home}:${m.score_away} ${m.away_name}`)}" loading="lazy">` : ''}
+  ${fertig ? bildHtml({ pfad: '../bild/endstand', match: m.match_id, alt: `Endstand ${m.home_name} ${m.score_home}:${m.score_away} ${m.away_name}`, hoehe: 450, klasse: 'mt-14' }) : ''}
   <div class="row mt-14">
-    ${teilenHtml({ url: `${opts.baseUrl}spiel/${encodeURIComponent(m.match_id)}`, titel, text: stand ? `Endstand: ${m.home_name} ${stand} ${m.away_name}` : `${paarung} · ${DATUM_LANG.format(start)}, ${ZEIT.format(start)} Uhr`, bild })}
+    ${teilen}
     ${routen.map(r => `<a class="btn" href="${h(r.href)}" target="_blank" rel="noopener noreferrer">${ico('route')} ${h(r.label)}</a>`).join('')}
     ${m.report_url ? `<a class="btn" href="${h(m.report_url)}" target="_blank" rel="noopener noreferrer">Spielberichtsbogen (PDF)</a>` : ''}
     <a class="btn" href="${h(m.url)}" target="_blank" rel="noopener noreferrer">Auf handball.net</a>
   </div>
-</section>
+</section>`}
 ${verlauf ? `<section class="card" id="verlauf">
   <h2>Spielverlauf</h2>
   <div class="verlauf">${verlauf}</div>${spielGeschichteHtml(m)}${torfolgeText(m)}
@@ -134,7 +158,7 @@ ${schuetzen.length > 0 ? `<section class="card" id="schuetzen">
   const fuss = `<div>Daten von <a href="https://www.handball.net/team/${encodeURIComponent(team.team_id)}" target="_blank" rel="noopener noreferrer">handball.net</a>${opts.stand ? ` · Stand ${h(STAND.format(new Date(opts.stand)))} Uhr` : ''}. Spielzeiten in deutscher Ortszeit.</div>`;
   return unterseiteHtml({
     titel, beschreibung, url: `${opts.baseUrl}spiel/${encodeURIComponent(m.match_id)}`,
-    ogBild: bild ? `${opts.baseUrl}bild/endstand.png?match=${encodeURIComponent(m.match_id)}` : null,
+    ogBild: bild ? `${opts.baseUrl}${bild}` : null, live: liveAttribute([m], now),
     dateien: '../', kopf, inhalt, fuss,
   });
 }

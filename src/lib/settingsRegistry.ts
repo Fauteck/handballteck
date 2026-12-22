@@ -7,9 +7,9 @@
  *
  * Nicht im Register stehen Variablen, die vor der Datenbank gebraucht werden
  * (`PORT`, `DATA_DIR`, `DATABASE_PATH`, `SQLITE_JOURNAL_MODE`, `TRUST_PROXY`,
- * `PUBLIC_URL`, `LOG_LEVEL`), dazu das Konto der Seite selbst (`ADMIN_*`). Sie bleiben Umgebung.
+ * `PUBLIC_URL`, `LOG_LEVEL`) oder beim Start gelten (`SITE_FRAME_ANCESTORS`), dazu das Konto der Seite selbst (`ADMIN_*`). Sie bleiben Umgebung.
  */
-import { parseTeamEntries, ADMIN_PASSWORD_MIN, TEAM_GROUP_IDS, CLUBDESK_VERWEIS } from '../config';
+import { parseTeamEntries, TEAM_GROUP_IDS, CLUBDESK_VERWEIS } from '../config';
 
 export type Gruppe = 'mannschaften' | 'aussehen' | 'abruf' | 'telegram' | 'microsite';
 export type Art = 'text' | 'schalter' | 'zahl' | 'farbe' | 'liste' | 'geheim';
@@ -166,7 +166,7 @@ export const EINSTELLUNGEN: readonly Einstellung[] = [
     hinweis: 'Nur für Mannschaften des Vereins, die oben nicht in der Tabelle stehen (z. B. als Gegner einer eigenen Mannschaft), bei handball.net aber unter dem Namen des Stammvereins laufen: Sie erscheinen überall als Vereinsname. Die Mannschaften in der Tabelle heißen ohnehin so.',
     pruefe: teamIdListe,
   },
-  { key: 'CLUB_NAME', gruppe: 'mannschaften', art: 'text', label: 'Vereinsname', standard: 'HSG Wölfe Voreifel', wirkung: 'sofort', hinweis: 'Der Name, unter dem die eigenen Mannschaften überall erscheinen: Seite, Push, Feed, Bilder, Telegram und API — egal wie handball.net sie schreibt. Eine römische Ziffer („… II“) bleibt.', pruefe: kurztext(80) },
+  { key: 'CLUB_NAME', gruppe: 'mannschaften', art: 'text', label: 'Vereinsname', standard: 'HSG Wölfe Voreifel', wirkung: 'sofort', hinweis: 'Der Name, unter dem die eigenen Mannschaften überall erscheinen: Seite, Push, Feed, Bilder und Telegram — egal wie handball.net sie schreibt. Eine römische Ziffer („… II“) bleibt.', pruefe: kurztext(80) },
   { key: 'PRIMARY_COLOR', gruppe: 'aussehen', art: 'farbe', label: 'Hauptfarbe', standard: '#003e51', wirkung: 'sofort', hinweis: 'Farbe der Bilder und der Microsite, #rrggbb. Leer: die Farben der HSG Wölfe Voreifel.', pruefe: farbe },
   { key: 'SECONDARY_COLOR', gruppe: 'aussehen', art: 'farbe', label: 'Zweitfarbe', standard: '#015069', wirkung: 'sofort', hinweis: '#rrggbb.', pruefe: farbe },
   { key: 'ACCENT_COLOR', gruppe: 'aussehen', art: 'farbe', label: 'Akzentfarbe', standard: '#0bdbd6', wirkung: 'sofort', hinweis: '#rrggbb.', pruefe: farbe },
@@ -219,5 +219,3 @@ export function findeEinstellung(key: string): Einstellung | undefined {
   return EINSTELLUNGEN.find(e => e.key === key);
 }
 
-/** Das Mindestmaß des Admin-Passworts, für Meldungen der Seite. */
-export const PASSWORT_MIN = ADMIN_PASSWORD_MIN;

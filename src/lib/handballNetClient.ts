@@ -83,21 +83,23 @@ function isTransientCause(err: unknown): boolean {
     && ['ECONNRESET', 'ECONNREFUSED', 'ETIMEDOUT', 'ENOTFOUND', 'EAI_AGAIN', 'UND_ERR_CONNECT_TIMEOUT', 'UND_ERR_SOCKET'].includes(code);
 }
 
-async function mitTimeout(url: string, init: RequestInit): Promise<Response> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+/**
+ * Eine Anfrage samt `lesen` unter einer Frist. Der Antwortkörper gehört dazu (ARC-3-106): Bleibt
+ * die Quelle mitten in der Antwort stehen, hing sonst der ganze Takt an diesem einen Abruf.
+ */
+async function mitTimeout<T>(url: string, init: RequestInit, lesen: (res: Response) => Promise<T>): Promise<T> {
+  const signal = AbortSignal.timeout(FETCH_TIMEOUT_MS);
   try {
-    return await fetch(url, { ...init, signal: controller.signal });
+    return await lesen(await fetch(url, { ...init, signal }));
   } catch (err) {
-    if (controller.signal.aborted) {
+    if (err instanceof HandballTransientError || err instanceof HandballBlockedError || err instanceof HandballEmptyError) throw err;
+    if (signal.aborted) {
       throw new HandballTransientError(`handball.net antwortet nicht (${FETCH_TIMEOUT_MS} ms)`);
     }
     if (isTransientCause(err)) {
       throw new HandballTransientError(`handball.net nicht erreichbar: ${(err as Error).message}`);
     }
     throw err;
-  } finally {
-    clearTimeout(timer);
   }
 }
 
@@ -111,12 +113,14 @@ export function parseClientToken(html: string): string | null {
 async function fetchClientToken(force = false): Promise<string> {
   const now = Date.now();
   if (!force && tokenCache && now - tokenCache.fetchedAt < TOKEN_TTL_MS) return tokenCache.token;
-  const res = await mitTimeout(`${BASE_URL}/`, {
+  const html = await mitTimeout(`${BASE_URL}/`, {
     headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' },
+  }, async res => {
+    if (res.status >= 500) throw new HandballTransientError(`handball.net: HTTP ${res.status} beim Laden der Seite`);
+    if (!res.ok) throw new HandballBlockedError(`handball.net: Seite nicht ladbar (HTTP ${res.status})`);
+    return res.text();
   });
-  if (res.status >= 500) throw new HandballTransientError(`handball.net: HTTP ${res.status} beim Laden der Seite`);
-  if (!res.ok) throw new HandballBlockedError(`handball.net: Seite nicht ladbar (HTTP ${res.status})`);
-  const token = parseClientToken(await res.text());
+  const token = parseClientToken(html);
   if (!token) {
     // Kein Token heißt nicht „kaputt", sondern „anders gebaut als am 26.09.2026".
     throw new HandballEmptyError('handball.net: kein client-token in der Seite — Aufbau der Seite geändert?');
@@ -161,7 +165,7 @@ function hnFetch<T>(path: string, schema?: ZodTypeAny, erneutBeiAbweisung = true
 
 async function hnFetchEinzeln<T>(path: string, schema?: ZodTypeAny, erneutBeiAbweisung = true): Promise<T> {
   const token = await fetchClientToken();
-  const res = await mitTimeout(`${BASE_URL}${path}`, {
+  const { abgewiesen, body } = await mitTimeout<{ abgewiesen: number | null; body: unknown }>(`${BASE_URL}${path}`, {
     headers: {
       'User-Agent': USER_AGENT,
       Accept: 'application/json, text/plain, */*',
@@ -169,19 +173,19 @@ async function hnFetchEinzeln<T>(path: string, schema?: ZodTypeAny, erneutBeiAbw
       Origin: BASE_URL,
       'x-client-token': token,
     },
+  }, async res => {
+    if (res.status === 401 || res.status === 403) return { abgewiesen: res.status, body: null };
+    if (res.status === 429 || res.status >= 500) throw new HandballTransientError(`handball.net: HTTP ${res.status}`);
+    if (!res.ok) throw new Error(`handball.net: HTTP ${res.status} für ${path}`);
+    return { abgewiesen: null, body: await res.json() as unknown };
   });
-  if (res.status === 401 || res.status === 403) {
+  if (abgewiesen !== null) {
     if (erneutBeiAbweisung) {
       await fetchClientToken(true);
       return hnFetchEinzeln<T>(path, schema, false);
     }
-    throw new HandballBlockedError(`handball.net: Zugang verweigert (HTTP ${res.status})`);
+    throw new HandballBlockedError(`handball.net: Zugang verweigert (HTTP ${abgewiesen})`);
   }
-  if (res.status === 429 || res.status >= 500) {
-    throw new HandballTransientError(`handball.net: HTTP ${res.status}`);
-  }
-  if (!res.ok) throw new Error(`handball.net: HTTP ${res.status} für ${path}`);
-  const body: unknown = await res.json();
   if (schema) {
     // Ändert die Quelle ihren Aufbau, soll das laut scheitern — mit dem Pfad
     // und der ersten abweichenden Stelle —, nicht als leere oder falsche Zahl enden.
@@ -460,15 +464,15 @@ export async function fetchTeamMatches(teamId: string, seasonId: number): Promis
  * aktuellen Stand. Ungefiltert stand die Tabelle im Tab 18-mal untereinander,
  * und der Bot baute daraus eine Nachricht jenseits der 4096 Zeichen, die
  * Telegram ohne Antwort ablehnte. Behalten wird der höchste `round`; als
- * Spieltag zählt aber die Zahl der gespielten Spiele — der höchste `round`
- * ist der letzte Spieltag der Saison, nicht der jüngste gespielte.
+ * Spieltag zählt aber der jüngste gespielte (`gespielteRunden`) — der höchste
+ * `round` ist der letzte Spieltag der Saison.
  */
 export async function fetchStandings(phaseId: number, seasonId: number): Promise<HandballStandingRow[]> {
   return (await fetchStandingsWithHistory(phaseId, seasonId)).current;
 }
 
 export interface HandballStandingsFetch {
-  /** Der Stand nach dem jüngsten Spieltag, `round` = Zahl der gespielten Spiele. */
+  /** Der Stand nach dem jüngsten Spieltag, `round` = der jüngste gespielte Spieltag. */
   current: HandballStandingRow[];
   /**
    * Der Stand nach **jedem gespielten** Spieltag, `round` wie die Quelle ihn
@@ -510,12 +514,6 @@ export async function fetchStandingsWithHistory(phaseId: number, seasonId: numbe
   if (alle.length === 0) throw new HandballEmptyError(`handball.net: leere Tabelle für Staffel ${phaseId}`);
   const juengster = Math.max(...alle.map(r => r.round ?? 0));
   const rows = alle.filter(r => (r.round ?? 0) === juengster);
-  // „Nach dem N. Spieltag": nicht die höchste Runde der Quelle (die ist der
-  // letzte Spieltag der Saison, 18, und stand am 26.09.2026 so im Bild),
-  // sondern die meisten gespielten Spiele einer Mannschaft.
-  const spieltag = Math.max(0, ...rows.map(r => r.played ?? 0));
-  const current = rows.map(r => tabellenZeile(r, spieltag)).sort((a, b) => a.position - b.position);
-
   const jeRunde = new Map<number, RawStanding[]>();
   for (const r of alle) {
     const runde = r.round ?? 0;
@@ -524,14 +522,40 @@ export async function fetchStandingsWithHistory(phaseId: number, seasonId: numbe
     liste.push(r);
     jeRunde.set(runde, liste);
   }
-  const history: HandballStandingRow[] = [];
+  const gespielt = gespielteRunden(jeRunde);
+  const history = gespielt.flatMap(runde => jeRunde.get(runde)!.map(r => tabellenZeile(r, runde)).sort((a, b) => a.position - b.position));
+  // „Nach dem N. Spieltag": nicht die höchste Runde der Quelle (die ist der
+  // letzte Spieltag der Saison, 18, und stand am 26.09.2026 so im Bild),
+  // sondern der jüngste gespielte; ohne Runden die meisten Spiele einer Mannschaft.
+  const spieltag = gespielt.at(-1) ?? Math.max(0, ...rows.map(r => r.played ?? 0));
+  const current = rows.map(r => tabellenZeile(r, spieltag)).sort((a, b) => a.position - b.position);
+  return { current, history };
+}
+
+/**
+ * Die Spieltage, an denen gespielt wurde (ARC-3-104): Gegenüber der Runde davor ist die Summe der
+ * Spiele gestiegen. Die Zeilen künftiger Runden wiederholen den aktuellen Stand. Der Vergleich
+ * „so viele Spiele wie die Nummer der Runde“ ging in Staffeln mit ungerader Mannschaftszahl nicht
+ * auf: Dort hat jeder einmal spielfrei, und der Verlauf endete nach der Hinrunde.
+ *
+ * Nach einer Lücke zählt eine Runde nur, wenn mindestens die Hälfte ihrer Spiele gespielt ist —
+ * sonst machte ein einzelnes vorgezogenes Spiel aus dem 10. gleich den 15. Spieltag.
+ */
+function gespielteRunden(jeRunde: ReadonlyMap<number, RawStanding[]>): number[] {
+  const out: number[] = [];
+  let summeDavor = 0;
+  let davorGespielt = true;
   for (const runde of [...jeRunde.keys()].sort((a, b) => a - b)) {
     const zeilen = jeRunde.get(runde)!;
-    const meiste = Math.max(0, ...zeilen.map(r => r.played ?? 0));
-    if (meiste < runde) continue;
-    history.push(...zeilen.map(r => tabellenZeile(r, runde)).sort((a, b) => a.position - b.position));
+    const summe = zeilen.reduce((n, r) => n + (r.played ?? 0), 0);
+    const zuwachs = summe - summeDavor;
+    // Je Spiel steigt die Summe um zwei; eine volle Runde bringt also höchstens die Zahl der Mannschaften.
+    const zaehlt: boolean = zuwachs > 0 && (davorGespielt || zuwachs * 2 >= zeilen.length);
+    if (zaehlt) out.push(runde);
+    summeDavor = summe;
+    davorGespielt = zaehlt;
   }
-  return { current, history };
+  return out;
 }
 
 export interface HandballLineupPlayer {

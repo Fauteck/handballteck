@@ -7,10 +7,10 @@
  * `routes/settings.ts`) — aus, solange `ADMIN_PASSWORD` fehlt.
  *
  * Die CSP ist die der Microsite: Skripte nur von hier (kein Inline-JS —
- * `app.js` ist eine eigene Route), Stile ebenso (kein `style="…"` im HTML), Bilder als
- * Data-URI (die Logos sind eingebettet). Ein Fremdziel hat die Seite nicht.
+ * `app.js` ist eine eigene Route), Stile ebenso (kein `style="…"` im HTML), Bilder von
+ * hier oder als Data-URI. Ein Fremdziel hat die Seite nicht.
  */
-import Fastify, { type FastifyInstance, type RouteOptions } from 'fastify';
+import Fastify, { LogController, type FastifyInstance, type RouteOptions } from 'fastify';
 import helmet from '@fastify/helmet';
 import rateLimit from '@fastify/rate-limit';
 import { trustProxy, version, adminPort, siteFrameAncestors } from './config';
@@ -22,7 +22,7 @@ import { setServiceLogger } from './lib/serviceLogger';
 import { getBackoffSnapshot } from './lib/pollerBackoff';
 import { getHandballNetStats } from './lib/handballNetClient';
 import { rateLimitSchluessel } from './lib/rateLimitKey';
-import { sendeNichtGefunden, fehlerAntwort, FEHLERSEITE_STIL_HASH } from './lib/fehlerSeite';
+import { sendeNichtGefunden, fehlerAntwort, fehlerProtokolliert, FEHLERSEITE_STIL_HASH } from './lib/fehlerSeite';
 
 /**
  * Die URL, wie sie ins Log geht: ohne das Pfadgeheimnis des Webhooks und
@@ -46,6 +46,9 @@ export const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), pay
 /** Was sich auch mit `SITE_FRAME_ANCESTORS` nie einbetten lässt: Einstellungsseite und Webhook. */
 const NIE_IM_RAHMEN = /^\/(settings|telegram)(\/|\?|$)/;
 
+/** Ab dieser Dauer steht auch eine gelungene Anfrage im Log. */
+const LANGSAM_MS = 1000;
+
 export async function buildServer(opts: { logger?: boolean | object; onRoute?: (route: RouteOptions) => void; adminOnly?: boolean } = {}): Promise<FastifyInstance> {
   // Die auf der Einstellungsseite gespeicherten Werte gehen der Umgebung vor.
   if (!opts.adminOnly) ladeEinstellungen();
@@ -62,8 +65,24 @@ export async function buildServer(opts: { logger?: boolean | object; onRoute?: (
         }),
       },
     },
+    // Kein Protokoll je Abruf: Am Spieltag lädt jede offene Seite alle 15 Sekunden nach, und zwei Zeilen
+    // je Abruf verdrängten die Fehler- und Dienstzeilen aus dem gedeckelten Container-Log (OBS-4-109).
+    // Was schiefging oder lange dauerte, schreibt der Hook darunter.
+    logController: new LogController({ disableRequestLogging: true }),
     trustProxy: trustProxy(),
     bodyLimit: 256 * 1024,
+  });
+  fastify.addHook('onResponse', async (request, reply) => {
+    if (reply.statusCode < 400 && reply.elapsedTime < LANGSAM_MS) return;
+    if (fehlerProtokolliert.has(request)) return;
+    request.log.info({ req: request, res: reply, responseTime: reply.elapsedTime }, reply.statusCode >= 400 ? 'Anfrage abgewiesen' : 'Anfrage langsam');
+  });
+  // Bricht der Besucher oder der Proxy vorher ab, läuft der Hook oben nicht: Gerade die langsamsten
+  // Anfragen fehlten sonst im Log. An der Antwort statt per `onRequestAbort`, das bei POST mit Inhalt schweigt.
+  fastify.addHook('onRequest', async (request, reply) => {
+    reply.raw.once('close', () => {
+      if (!reply.raw.writableEnded && reply.elapsedTime >= LANGSAM_MS) request.log.info({ req: request, responseTime: reply.elapsedTime }, 'Anfrage abgebrochen');
+    });
   });
   setServiceLogger(fastify.log);
   // Eigene Antworten statt Fastifys: Ein 500 nennt dem Aufrufer nicht den Text der Ausnahme,

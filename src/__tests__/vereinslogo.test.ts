@@ -8,7 +8,7 @@ import { unlinkSync } from 'fs';
 
 process.env.DATABASE_PATH = `/tmp/handball-vereinslogo-${process.pid}.db`;
 
-let team: typeof import('../lib/handballTeam');
+let team: typeof import('../lib/handballTeam') & typeof import('../lib/handballLogos');
 let speichern: (id: string, mime: string, at: string) => void;
 
 beforeAll(async () => {
@@ -19,7 +19,7 @@ beforeAll(async () => {
   speichern = (id, mime, at) => {
     db.insert(handball_team_logo).values({ team_id: id, source_url: `https://x/${id}.png`, mime_type: mime, image: Buffer.from(id), fetched_at: at }).run();
   };
-  team = await import('../lib/handballTeam');
+  team = { ...(await import('../lib/handballTeam')), ...(await import('../lib/handballLogos')) };
 });
 
 afterEach(() => {

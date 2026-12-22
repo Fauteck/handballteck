@@ -297,6 +297,67 @@ describe('Tabelle', () => {
   });
 });
 
+describe('Gespielte Spieltage bei ungerader Mannschaftszahl (ARC-3-104)', () => {
+  /** Sieben Mannschaften, jede Runde hat eine spielfrei; `gespielt` Runden sind vorbei, `extra` Spiele in einer späteren vorgezogen. */
+  const staffel = (gespielt: number, extra: { runde: number; teams: number[] } | null = null, ausgefallen: number[] = []) => {
+    const zahl = Array.from({ length: 7 }, () => 0);
+    const data: unknown[] = [];
+    for (let runde = 1; runde <= 14; runde++) {
+      for (let t = 0; t < 7; t++) {
+        const normal = runde <= gespielt && !ausgefallen.includes(runde) && t !== (runde - 1) % 7;
+        if (normal || (extra?.runde === runde && extra.teams.includes(t))) zahl[t]!++;
+      }
+      zahl.forEach((played, t) => data.push({ round: runde, position: t + 1, team: { id: 100 + t, name: `T${t}` }, played, won: 0, drawn: 0, lost: 0, goals_for: 0, goals_against: 0, goals_diff: 0, points: 0 }));
+    }
+    return { data };
+  };
+  const holen = async (body: unknown) => {
+    global.fetch = vi.fn().mockImplementation((url: string) => Promise.resolve(antwort(String(url).includes('/api/new/') ? body : SEITE))) as unknown as typeof fetch;
+    const { current, history } = await fetchStandingsWithHistory(1, 2627);
+    return { runden: [...new Set(history.map(r => r.round))], spieltag: current[0]!.round };
+  };
+  const bis = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+
+  it('führt den Verlauf über die Hinrunde hinaus', async () => {
+    for (const n of [1, 7, 10, 14]) expect(await holen(staffel(n))).toEqual({ runden: bis(n), spieltag: n });
+    expect(await holen(staffel(0))).toEqual({ runden: [], spieltag: 0 });
+  });
+
+  it('lässt eine ausgefallene Runde aus und zählt ein vorgezogenes Spiel nicht als Spieltag', async () => {
+    expect(await holen(staffel(5, null, [4]))).toEqual({ runden: [1, 2, 3, 5], spieltag: 5 });
+    expect(await holen(staffel(5, { runde: 12, teams: [0, 1] }))).toEqual({ runden: bis(5), spieltag: 5 });
+    // Das erste Spiel des nächsten Spieltags beginnt ihn.
+    expect(await holen(staffel(5, { runde: 6, teams: [0, 1] }))).toEqual({ runden: bis(6), spieltag: 6 });
+  });
+});
+
+describe('Frist einer Antwort (ARC-3-106)', () => {
+  it('bricht ab, wenn der Antwortkörper stockt, und nennt es vorübergehend', async () => {
+    const { createServer } = await import('node:http');
+    const server = createServer((req, res) => {
+      if (!req.url!.includes('/api/new/')) { res.end(SEITE); return; }
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      res.write('{"data":[');
+    });
+    await new Promise<void>(r => { server.listen(0, '127.0.0.1', r); });
+    const basis = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+    global.fetch = ((url: string, init: RequestInit) => ORIGINAL_FETCH(basis + new URL(url).pathname, init)) as unknown as typeof fetch;
+    const echt = AbortSignal.timeout.bind(AbortSignal);
+    const fristen: number[] = [];
+    const spion = vi.spyOn(AbortSignal, 'timeout').mockImplementation(ms => { fristen.push(ms); return echt(300); });
+    try {
+      const fehler = await fetchActiveSeason().then(() => null, (e: unknown) => e);
+      expect(fristen).toEqual([15_000, 15_000]);
+      expect((fehler as Error).message).toContain('antwortet nicht');
+      expect(klassifiziereHandballFehler(fehler)).toBe('transient_error');
+    } finally {
+      spion.mockRestore();
+      server.closeAllConnections();
+      await new Promise(r => { server.close(r); });
+    }
+  });
+});
+
 describe('Torfolge', () => {
   const tor = (block: string, local: number, visitor: number, name = 'Tor') => ({ block, event_type: { name, is_goal: true }, score: { local, visitor } });
 

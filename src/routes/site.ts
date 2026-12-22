@@ -12,8 +12,10 @@
  *   Kader stehen dort ebenso (Freigabe des Vereins vom 2026-10-23).
  * - Die Bilder kommen aus einem Cache, die Routen sind gedrosselt — sonst
  *   wäre der Bild-Generator eine offene Rechenlast.
- * - Die Push-Anmeldung speichert nur den Endpoint des Browsers; wer ihn
- *   kennt, kann ihn auch wieder austragen. Ein Nutzerbezug entsteht nicht.
+ * - Die Push-Anmeldung speichert, was der Versand braucht: den Endpoint des
+ *   Browsers mit seinen zwei Schlüsseln, Mannschaft, Vorlauf und Themen, dazu
+ *   Fehlerzähler und Zeitpunkte. Keinen Namen, keine IP-Adresse, keine
+ *   Browserkennung. Wer den Endpoint kennt, kann ihn auch wieder austragen.
  *
  * Alle Verweise in der Seite sind relativ, deshalb liegt sie unter einer
  * Adresse mit Schrägstrich am Ende; die Route ohne leitet dorthin um. Die
@@ -25,15 +27,19 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import fs from 'node:fs';
 import { z } from 'zod';
-import { siteConfig, siteTeam, siteRootUrl, renderSiteHtml, renderStartManifest, renderFeedXml, renderSiteIcs, renderManifest, siteImagePng, wochenendePng, siteLogoPng, siteFontPath, istBildArt, siteCssText, fotoFreigegeben, istLiveFenster, SITE_SW_JS, SITE_APP_JS, SITE_THEME_JS, type SiteTeamLink } from '../lib/handballSite';
+import { siteConfig, siteRootUrl, istLiveFenster } from '../lib/handballSiteBasis';
+import { siteTeam, renderSiteHtml, fotoFreigegeben, type SiteTeamLink } from '../lib/handballSite';
+import { renderStartManifest, renderFeedXml, renderSiteIcs, renderManifest } from '../lib/handballSiteFeeds';
+import { siteImagePng, siteImageWebp, bildBreite, wochenendePng, siteLogoPng, siteFontPath, istBildArt, siteCssText } from '../lib/handballSiteDateien';
+import { SITE_SW_JS, SITE_APP_JS, SITE_THEME_JS, inhaltsHash } from '../lib/handballSiteAssets';
 import { renderSpielHtml, renderStartHtml, renderTafelHtml } from '../lib/handballSitePages';
 import { fotoJpeg } from '../lib/clubdesk';
 import { timingSafeEqual } from 'node:crypto';
-import { inhaltsHash } from '../lib/handballSiteAssets';
 import {
   sitePushConfig, saveSiteSubscription, deleteSiteSubscription, siteSubscriptionExists, countSiteSubscribers, sendSiteWelcome, istLead, istMode, bereinigeThemen, CLUB, type SiteSubscriber,
 } from '../lib/handballSitePush';
-import { readPalette, readTeamIds, logoDataUri, logoVersion } from '../lib/handballTeam';
+import { readPalette, readTeamIds } from '../lib/handballTeam';
+import { logoDataUri, logoVersion } from '../lib/handballLogos';
 import { zwischengespeichert } from '../lib/bildCache';
 import sharp from 'sharp';
 import { handballOverview, seitenUebersicht } from '../lib/handballSicht';
@@ -142,6 +148,15 @@ export async function siteRoutes(fastify: FastifyInstance) {
     return reply.send(text);
   }
 
+  /** Ein berechnetes Bild: nach fünf Minuten nachfragen, ohne Änderung ein 304 statt der Bytes (PRF-3-103). */
+  function sendeBild(request: { headers: Record<string, unknown> }, reply: FastifyReply, bild: Buffer | null, typ: 'image/png' | 'image/webp') {
+    if (!bild) return reply.code(404).header('Cache-Control', 'no-store').send({ error: 'no_image', message: 'Dafür gibt es gerade kein Bild.' });
+    const etag = `"${inhaltsHash(bild)}"`;
+    reply.header('Content-Type', typ).header('Cache-Control', 'public, max-age=300').header('ETag', etag);
+    if (schonDa(request, etag)) return reply.code(304).send();
+    return reply.send(bild);
+  }
+
   function nichtDa(reply: FastifyReply) {
     return sendeNichtGefunden(reply.request, reply);
   }
@@ -224,13 +239,11 @@ export async function siteRoutes(fastify: FastifyInstance) {
   });
 
   // Das Wochenende als Bild zum Weiterschicken — ein Cache-Eintrag je Wochenende, wie die Bilder der Mannschaften.
-  fastify.get('/bild/wochenende.png', limit(30), async (_request, reply) => {
+  fastify.get('/bild/wochenende.png', limit(30), async (request, reply) => {
     const sicht = seitenUebersicht();
     const erste = sicht.configured ? sicht.teams[0] : undefined;
     if (!sicht.configured || !erste || !siteConfig(erste.team_id).enabled) return nichtDa(reply);
-    const png = await wochenendePng(sicht.teams);
-    if (!png) return reply.code(404).header('Cache-Control', 'no-store').send({ error: 'no_image', message: 'Dafür gibt es gerade kein Bild.' });
-    return reply.header('Content-Type', 'image/png').header('Cache-Control', 'public, max-age=300').send(png);
+    return sendeBild(request, reply, await wochenendePng(sicht.teams), 'image/png');
   });
 
   // Manifest und Service Worker der Startseite — die Wurzel ist der Scope, die Mannschaften liegen darin.
@@ -276,20 +289,21 @@ export async function siteRoutes(fastify: FastifyInstance) {
     return reply.send(s.html);
   });
 
-  /** Die Seite zu einem einzelnen Spiel: Spielstand, Verlauf, Halle; mit Spielernamen auch Torschützen und Bericht. */
-  fastify.get<{ Params: { teamId: string; matchId: string } }>('/:teamId/spiel/:matchId', limit(60), async (request, reply) => {
+  /** Die Seite zu einem einzelnen Spiel: Spielstand, Verlauf, Torschützen, Halle; währenddessen live wie die Mannschaftsseite. */
+  fastify.get<{ Params: { teamId: string; matchId: string } }>('/:teamId/spiel/:matchId', limit(SEITEN_LIMIT), async (request, reply) => {
     const t = freigegeben(request.params.teamId);
-    if (!t || !/^[\w-]{1,64}$/.test(request.params.matchId)) return nichtDa(reply);
-    const html = renderSpielHtml(t.team, request.params.matchId, {
+    const spiel = t?.team.matches.find(m => m.match_id === request.params.matchId);
+    if (!t || !spiel) return nichtDa(reply);
+    const s = seite(seitenUebersicht(), `spiel|${t.team.team_id}|${spiel.match_id}|${t.cfg.baseUrl}`, () => renderSpielHtml(t.team, spiel.match_id, {
       baseUrl: t.cfg.baseUrl, pushEnabled: false, stand: t.stand, teams: mannschaftswahl(),
-    });
-    if (!html) return nichtDa(reply);
-    const live = t.team.matches.find(m => m.match_id === request.params.matchId)?.is_live === true;
-    return reply
+    }) ?? '');
+    reply
       .header('Content-Type', 'text/html; charset=utf-8')
-      .header('Cache-Control', live ? 'public, max-age=15' : 'public, max-age=60')
+      .header('Cache-Control', istLiveFenster(spiel) ? 'public, max-age=15' : 'public, max-age=60')
       .header('X-Robots-Tag', 'noindex, nofollow')
-      .send(html);
+      .header('ETag', s.etag);
+    if (schonDa(request, s.etag)) return reply.code(304).send();
+    return reply.send(s.html);
   });
 
   fastify.get<{ Params: { teamId: string } }>('/:teamId/app.js', limit(120), async (request, reply) => {
@@ -382,16 +396,22 @@ export async function siteRoutes(fastify: FastifyInstance) {
     return reply.header('Content-Type', schrift.typ).header('Cache-Control', 'public, max-age=31536000, immutable').send(fs.createReadStream(schrift.pfad));
   });
 
-  /** `spiel.png`, `endstand.png?match=…`, `tabelle.png`, `verlauf.png` — mit Spielernamen auch `torjaeger`, `kader`, `saison`. */
-  fastify.get<{ Params: { teamId: string; datei: string }; Querystring: { match?: string } }>('/:teamId/bild/:datei', limit(120), async (request, reply) => {
+  /**
+   * Die berechneten Bilder: `spiel` und `endstand` (beide mit `?match=…`), `tabelle`, `verlauf`,
+   * `torjaeger`, `kader`, `saison`. Als `.webp?b=800|1200|1600` zum Ansehen auf der Seite, als `.png`
+   * zum Teilen und für Vorschaubilder.
+   */
+  fastify.get<{ Params: { teamId: string; datei: string }; Querystring: { match?: string; b?: string } }>('/:teamId/bild/:datei', limit(120), async (request, reply) => {
     const t = freigegeben(request.params.teamId);
     if (!t) return nichtDa(reply);
-    const art = /^([a-z]+)\.png$/.exec(request.params.datei)?.[1] ?? '';
-    if (!istBildArt(art)) return nichtDa(reply);
+    const [, art = '', endung] = /^([a-z]+)\.(png|webp)$/.exec(request.params.datei) ?? [];
+    const breite = bildBreite(request.query.b);
+    if (!istBildArt(art) || !breite) return nichtDa(reply);
     const match = typeof request.query.match === 'string' && /^[\w-]{1,64}$/.test(request.query.match) ? request.query.match : null;
-    const png = await siteImagePng(t.team, art, art === 'endstand' ? match : null);
-    if (!png) return reply.code(404).header('Cache-Control', 'no-store').send({ error: 'no_image', message: 'Dafür gibt es gerade kein Bild.' });
-    return reply.header('Content-Type', 'image/png').header('Cache-Control', 'public, max-age=300').send(png);
+    const spiel = art === 'endstand' || art === 'spiel' ? match : null;
+    return endung === 'webp'
+      ? sendeBild(request, reply, await siteImageWebp(t.team, art, spiel, breite), 'image/webp')
+      : sendeBild(request, reply, await siteImagePng(t.team, art, spiel), 'image/png');
   });
 
   fastify.get<{ Params: { teamId: string } }>('/:teamId/feed.xml', limit(60), async (request, reply) => {
@@ -431,7 +451,6 @@ export async function siteRoutes(fastify: FastifyInstance) {
       endpoint: subscription.endpoint, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth,
       lead: istLead(lead) ? lead : '1h', mode: istMode(mode) ? mode : 'all',
       topics: bereinigeThemen(topics, scope === CLUB),
-      userAgent: typeof request.headers['user-agent'] === 'string' ? request.headers['user-agent'] : null,
     });
     // SEC-3-004: Eine neue Anmeldung zählt erst, wenn der Push-Dienst die Bestätigung annimmt — sonst
     // war es keine (Schein-Endpoint, unbekannte Domain) und die Zeile geht wieder. Eine bestehende

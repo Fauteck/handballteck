@@ -8,9 +8,11 @@
 import { escapeHtml, type InlineKeyboard } from './telegramClient';
 import { siteEnabled, siteUrl, publicUrl } from '../config';
 import { type HandballLineup, type HandballLineupSide, type HandballMatch, type HandballMatchEvents } from './handballNetClient';
-import { rosterFor, playerNames, matchTopScorers, playerMatchLog, tendenzReferenz, type HandballChangeView, type HandballPlayerStats, type HandballRosterName, type HandballPlayerGame } from './handballTeam';
-import { ohneTestspiele, type HandballMatchView, type HandballTeamView, type HandballStandingsView } from './handballSicht';
-import type { HandballVenue } from './handballBot';
+import { rosterFor, playerNames, matchTopScorers, playerMatchLog, tendenzReferenz, type HandballPlayerStats, type HandballRosterName, type HandballPlayerGame } from './handballStatistik';
+import { type HandballChangeView } from './handballTeam';
+import { type HandballMatchView, type HandballTeamView, type HandballStandingsView } from './handballSicht';
+import { ohneTestspiele } from './handballSaison';
+import type { HandballVenue } from './handballBotSenden';
 
 // ---------------------------------------------------------------------------
 // Texte — exportiert, weil sie das sind, was man testet
@@ -509,7 +511,9 @@ export function textLive(team: HandballTeamView, m: HandballMatchView, events: H
  */
 export function icsKalender(team: HandballTeamView): string {
   const stamp = (iso: string) => iso.replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
-  const esc = (t: string) => t.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\n/g, '\\n');
+  // Zeilenumbrüche werden `\n`, auch ein einzelnes \r: Es beendete sonst die Zeile. Andere
+  // Steuerzeichen verbietet RFC 5545 im Text (SEC-4-105).
+  const esc = (t: string) => t.replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n?|\n/g, '\\n').replace(/\p{Cc}/gu, '');
   const zeilen = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Handballteck//Bot//DE', 'CALSCALE:GREGORIAN', `X-WR-CALNAME:${esc(team.name)}`];
   for (const m of team.matches) {
     if (m.status === 'cancelled') continue;

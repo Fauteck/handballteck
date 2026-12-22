@@ -169,9 +169,9 @@ describe('Handball-Microsite', () => {
     expect(html).toMatch(/>Datenschutzhinweis<\/a><\/div>\s*<\/footer>/);
     expect(html).not.toContain('nicht-kommerzielles Projekt');
     // Spielernamen stehen immer da: die Saisonkarte ja; Torjäger und Kader erst, wenn es Tore und einen Kader gibt.
-    expect(html).toContain('saison.png');
-    expect(html).not.toContain('torjaeger.png');
-    expect(html).not.toContain('kader.png');
+    expect(html).toContain('bild/saison.');
+    expect(html).not.toContain('bild/torjaeger.');
+    expect(html).not.toContain('bild/kader.');
   });
 
   it('zeigt Tendenzpfeile gegenüber dem vorigen Spieltag, sobald der Verlauf da ist', async () => {
@@ -472,7 +472,7 @@ describe('Handball-Microsite', () => {
 
   it('verweist auf Logos statt sie einzubetten, und liefert sie verkleinert und dauerhaft zwischenspeicherbar (PRF-1-001)', async () => {
     const sharp = (await import('sharp')).default;
-    const { logoVerkleinern } = await import('../lib/handballTeam');
+    const { logoVerkleinern } = await import('../lib/handballLogos');
     // Ein Logo in Originalgröße, wie es die Quelle liefert: 1000 px.
     const gross = await sharp({ create: { width: 1000, height: 800, channels: 4, background: { r: 200, g: 20, b: 20, alpha: 1 } } }).png().toBuffer();
     const gespeichert = await logoVerkleinern(gross, 'image/png');
@@ -596,7 +596,7 @@ describe('Handball-Microsite', () => {
       expect(html).toContain('<li><a href="#team">Team</a></li>');
       const team = html.slice(html.indexOf('id="team"'));
       expect(team).toContain('<h2>Team</h2>');
-      expect(team.slice(0, team.indexOf('</section>'))).toContain('./bild/kader.png');
+      expect(team.slice(0, team.indexOf('</section>'))).toContain('bild/kader.');
       // Ohne Fotos kein Bildnachweis der Vereinsseite.
       expect(team.slice(0, team.indexOf('</section>'))).not.toContain('ClubDesk');
     } finally {
@@ -622,7 +622,7 @@ describe('Handball-Microsite', () => {
       expect(html).toContain('<li><a href="#statistiken">Statistiken</a></li>');
       const statistiken = html.slice(html.indexOf('id="statistiken"'));
       expect(statistiken).toContain('<h2>Statistiken</h2>');
-      expect(statistiken.indexOf('Tore im Saisonverlauf')).toBeLessThan(statistiken.indexOf('./bild/torjaeger.png'));
+      expect(statistiken.indexOf('Tore im Saisonverlauf')).toBeLessThan(statistiken.indexOf('bild/torjaeger.'));
       expect(html).not.toContain('id="mannschaft"');
 
       // Ein Testspiel zählt nicht und darf die Kurven nicht um ein Spiel ohne Tore strecken.
@@ -811,6 +811,24 @@ describe('Handball-Microsite', () => {
     expect((await get(`/${TEAM}/bild/irgendwas.png`)).statusCode).toBe(404);
   });
 
+  it('zeigt die Bilder als WebP in festen Breiten, deutlich kleiner als das PNG, und antwortet mit 304 (PRF-3-103)', async () => {
+    const png = await get(`/${TEAM}/bild/spiel.png`);
+    const gross = await get(`/${TEAM}/bild/spiel.webp?b=1600`);
+    const klein = await get(`/${TEAM}/bild/spiel.webp?b=800`);
+    expect(gross.headers['content-type']).toBe('image/webp');
+    expect(gross.rawPayload.subarray(8, 12).toString()).toBe('WEBP');
+    expect(klein.rawPayload.length).toBeLessThan(gross.rawPayload.length);
+    expect(gross.rawPayload.length * 2).toBeLessThan(png.rawPayload.length);
+    // Jede andere Breite ist keine Adresse der Seite.
+    for (const b of ['801', '1e3', '']) expect((await get(`/${TEAM}/bild/spiel.webp?b=${b}`)).statusCode).toBe(404);
+    for (const [url, antwort] of [['spiel.png', png], ['spiel.webp?b=800', klein]] as const) {
+      const nochmal = await fastify.inject({ method: 'GET', url: `/${TEAM}/bild/${url}`, headers: { 'if-none-match': String(antwort.headers.etag) } });
+      expect(nochmal.statusCode).toBe(304);
+    }
+    // Auf der Seite steht kein PNG als sichtbares Bild mehr.
+    expect((await get(`/${TEAM}/`)).body).not.toMatch(/<img[^>]*bild\/[a-z]+\.png/);
+  });
+
   it('zeigt zu jedem gespielten Spiel eine Spielseite — mit Dateien aus der Ebene darüber, ohne eigenen Service Worker', async () => {
     const plan = (await get(`/${TEAM}/`)).body;
     expect(plan).toContain('href="./spiel/m1"');
@@ -822,7 +840,7 @@ describe('Handball-Microsite', () => {
     expect(html).toContain('<b class="tore-gross">30:22</b>');
     expect(html).toContain('href="../site.css?v=');
     expect(html).toContain('src="../app.js?v=');
-    expect(html).toContain('src="../bild/endstand.png?match=m1"');
+    expect(html).toContain('src="../bild/endstand.webp?match=m1&amp;b=800"');
     expect(html).toContain('<a class="zurueck" href="../">');
     expect(html).toContain('property="og:image" content="https://todo.test.local/96254/bild/endstand.png?match=m1"');
     expect(html).not.toContain('rel="manifest"');
@@ -831,7 +849,11 @@ describe('Handball-Microsite', () => {
     const kommend = await get(`/${TEAM}/spiel/m3`);
     expect(kommend.statusCode).toBe(200);
     expect(kommend.body).toContain('<b class="tore-gross">vs.</b>');
-    expect(kommend.body).not.toContain('bild/endstand.png');
+    expect(kommend.body).not.toContain('bild/endstand');
+    // Geteilt wird sie mit dem Spielbild, und das gibt es unter dieser Adresse auch.
+    expect(kommend.body).toContain('property="og:image" content="https://todo.test.local/96254/bild/spiel.png?match=m3"');
+    expect((await get(`/${TEAM}/bild/spiel.png?match=m3`)).statusCode).toBe(200);
+    expect((await get(`/${TEAM}/bild/spiel.png?match=m1`)).statusCode).toBe(404);
   });
 
   it('antwortet für unbekannte oder unzulässige Spiele und ohne Freigabe mit 404', async () => {
@@ -847,7 +869,7 @@ describe('Handball-Microsite', () => {
   });
 
   it('bestimmt das Wochenende (Fr–So): Montag bis Freitag das kommende, Samstag und Sonntag das laufende', async () => {
-    const { naechstesWochenende } = await import('../lib/handballSite');
+    const { naechstesWochenende } = await import('../lib/handballSiteBasis');
     const erwartet = { fr: '2026-10-16', sa: '2026-10-17', so: '2026-10-18' };
     for (const tag of ['2026-10-12', '2026-10-14', '2026-10-16', '2026-10-17', '2026-10-18']) {
       expect(naechstesWochenende(new Date(`${tag}T10:00:00+02:00`)), tag).toEqual(erwartet);
@@ -856,7 +878,7 @@ describe('Handball-Microsite', () => {
   });
 
   it('springt in den Ferien zum nächsten Spieltag und zeigt danach das letzte gespielte Wochenende', async () => {
-    const { spielWochenende, letztesSpielWochenende } = await import('../lib/handballSite');
+    const { spielWochenende, letztesSpielWochenende } = await import('../lib/handballSiteBasis');
     const { handballOverview } = await import('../lib/handballSicht');
     const vorlage = handballOverview().teams[0].matches[0];
     const spiel = (start: string, status: string, a: number | null = null, b: number | null = null) =>
@@ -874,7 +896,7 @@ describe('Handball-Microsite', () => {
   });
 
   it('zeigt ab Freitag die Ergebnisse des laufenden Wochenendes, sobald eins steht', async () => {
-    const { ergebnisWochenende } = await import('../lib/handballSite');
+    const { ergebnisWochenende } = await import('../lib/handballSiteBasis');
     const { handballOverview } = await import('../lib/handballSicht');
     const vorlage = handballOverview().teams[0].matches[0];
     const spiel = (start: string, status: string, a: number | null = null, b: number | null = null) =>
@@ -937,11 +959,11 @@ describe('Handball-Microsite', () => {
   });
 
   it('bietet Teilen an: Knöpfe mit absoluter Adresse und Bild, Vorschaubild für jeden geteilten Link, gültiges Skript', async () => {
-    const { SITE_APP_JS } = await import('../lib/handballSite');
+    const { SITE_APP_JS } = await import('../lib/handballSiteAssets');
     expect(() => new Function(SITE_APP_JS)).not.toThrow();
     const team = (await get(`/${TEAM}/`)).body;
-    // Nächstes Spiel: die Mannschaftsseite (deren Vorschaubild ist das Spielbild), letztes: die Spielseite mit Endstandbild.
-    expect(team).toContain('data-url="https://todo.test.local/96254/" data-titel=');
+    // Beide Spiele führen zu ihrer Spielseite: Der Link gilt vor, während und nach dem Spiel (FEA-3-103).
+    expect(team).toContain('data-url="https://todo.test.local/96254/spiel/m3" data-titel=');
     expect(team).toContain('data-bild="./bild/spiel.png"');
     expect(team).toContain('data-url="https://todo.test.local/96254/spiel/m2"');
     expect(team).toContain('data-bild="./bild/endstand.png?match=m2"');
@@ -1050,7 +1072,7 @@ describe('Handball-Microsite', () => {
   });
 
   it('rechnet Ausgleich, Führung, Läufe und Über-/Unterzahl aus dem Ticker; der Kurzname ist „Wölfe“', async () => {
-    const site = await import('../lib/handballSite');
+    const site = { ...(await import('../lib/handballSite')), ...(await import('../lib/handballSiteLive')) };
     expect(site.vereinsKurzname('HSG Wölfe Voreifel')).toBe('Wölfe');
     expect(site.vereinsKurzname('TV Palmersheim')).toBe('Palmersheim');
     const m = { is_home: true } as never;
@@ -1213,16 +1235,21 @@ describe('Handball-Microsite', () => {
 
   it('liefert Feed und Kalender', async () => {
     // Feed und Kalender: ohne neuen Stand ein 304 — auch wenn der Abruf eine Sekunde später kommt.
+    // Die Uhr steht am Anfang der nächsten Minute: SEQUENCE zählt Minuten, ein Umschlag dazwischen wäre ein neuer Stand.
+    const minute = Math.ceil(Date.now() / 60_000) * 60_000;
+    vi.useFakeTimers({ toFake: ['Date'] });
     for (const datei of ['feed.xml', 'kalender.ics']) {
+      vi.setSystemTime(minute);
       const erster = await get(`/${TEAM}/${datei}`);
       expect(erster.statusCode).toBe(200);
       const etag = String(erster.headers.etag);
       expect(etag).toMatch(/^"[\w-]+"$/);
-      await new Promise(r => setTimeout(r, 1100));
+      vi.setSystemTime(minute + 1100);
       const zweiter = await fastify.inject({ method: 'GET', url: `/${TEAM}/${datei}`, headers: { 'if-none-match': `W/${etag}` } });
       expect(zweiter.statusCode, datei).toBe(304);
       expect(zweiter.body).toBe('');
     }
+    vi.useRealTimers();
     const feed = await get(`/${TEAM}/feed.xml`);
     expect(feed.statusCode).toBe(200);
     expect(feed.headers['content-type']).toContain('rss+xml');
@@ -1235,6 +1262,18 @@ describe('Handball-Microsite', () => {
     expect(ics.headers['content-type']).toContain('text/calendar');
     expect(ics.body).toContain('BEGIN:VCALENDAR');
     expect(ics.body).toContain('UID:handball-m3@todoteck');
+  });
+
+  it('hält Zeilenumbrüche und Steuerzeichen aus den Kalenderzeilen heraus (SEC-4-105)', async () => {
+    const halle = (name: string) => db.update(schema.handball_team_match).set({ venue_name: name }).where(eq(schema.handball_team_match.match_id, 'm3')).run();
+    try {
+      for (const umbruch of ['\r', '\r\n', '\n']) {
+        halle(`Halle${umbruch}ATTENDEE:mailto:x@y\u0007`);
+        const ics = (await get(`/${TEAM}/kalender.ics`)).body;
+        expect(ics).toContain('LOCATION:Halle\\nATTENDEE:mailto:x@y\\, Schulstraße 1');
+        expect(ics.replace(/\r\n/g, '')).not.toMatch(/\p{Cc}/u);
+      }
+    } finally { halle('Sporthalle Heimerzheim'); }
   });
 
   describe('Seitenfunktionen: Mini-Kopf, Kalender, Steckbrief, Tagesansicht', () => {
@@ -1269,7 +1308,7 @@ describe('Handball-Microsite', () => {
     });
 
     it('übernimmt das Farbschema der Vereinsseite aus ?farbe= und reicht es an Verweise weiter (UXA-2)', async () => {
-      const { SITE_THEME_JS } = await import('../lib/handballSite');
+      const { SITE_THEME_JS } = await import('../lib/handballSiteAssets');
       const lauf = (suche: string, gespeichert: string | null) => {
         const attr: Record<string, string> = {};
         const wurzel = { className: '', setAttribute: (k: string, v: string) => { attr[k] = v; } };
@@ -1340,7 +1379,7 @@ describe('Handball-Microsite', () => {
         db.insert(schema.handball_team_match).values(heuteSpiel('lw1', samstagVorWoche, 'finished', 27, 27) as never).run();
         // Ab Freitag zeigt der Kasten das laufende Wochenende, sobald dort ein Ergebnis steht — die Vorlage hat
         // je nach Wochentag eins. Die Uhr steht deshalb auf dem Donnerstag davor, dann ist es sicher das letzte.
-        const { naechstesWochenende, verschiebeTag } = await import('../lib/handballSite');
+        const { naechstesWochenende, verschiebeTag } = await import('../lib/handballSiteBasis');
         vi.setSystemTime(new Date(`${verschiebeTag(naechstesWochenende(jetzt).fr, -1)}T10:00:00+01:00`));
         const mitLetztem = (await get('/')).body;
         expect(mitLetztem).toContain('id="letztes-wochenende"');

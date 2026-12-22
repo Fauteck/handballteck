@@ -8,7 +8,7 @@
  * können.
  */
 import { siteEnabled, siteUrl, publicUrl as configPublicUrl } from '../config';
-import { logoVersion } from './handballTeam';
+import { logoVersion } from './handballLogos';
 import { type HandballTeamView, type HandballMatchView } from './handballSicht';
 import type { HandballStandingRow } from './handballNetClient';
 
@@ -19,13 +19,13 @@ export interface HandballSiteConfig {
   baseUrl: string;
 }
 
+/** Der Name der Startseite — Titel, App-Name und Teilen-Titel. */
+export const SITE_TITEL = 'Wölfe live - Handball im Revier';
+
 /**
  * Die Wurzel, unter der die Seiten liegen: `SITE_URL` (eigene Domain vor dem
  * Proxy), sonst `PUBLIC_URL`. Die Mannschaftsseite ist `<Wurzel>/<Team-ID>/`.
  */
-/** Der Name der Startseite — Titel, App-Name und Teilen-Titel. */
-export const SITE_TITEL = 'Wölfe live - Handball im Revier';
-
 export function siteRootUrl(): string {
   return siteUrl() ?? configPublicUrl();
 }
@@ -291,6 +291,19 @@ export function ico(name: keyof typeof ICON): string {
  */
 export function teilenHtml(o: { url: string; titel: string; text: string; bild?: string | null }): string {
   return `<button type="button" class="btn teilen" data-teilen data-url="${h(o.url)}" data-titel="${h(o.titel)}" data-text="${h(o.text)}"${o.bild ? ` data-bild="${h(o.bild)}"` : ''} hidden>${ICON.share} Teilen</button>`;
+}
+
+/** Die Breiten, in denen die Seite ihre Bilder anbietet. */
+export const BILD_BREITEN = [800, 1200, 1600] as const;
+export type BildBreite = typeof BILD_BREITEN[number];
+
+/**
+ * Ein berechnetes Bild zum Ansehen (PRF-3-103): WebP, und der Browser nimmt die Breite, die er
+ * braucht. `pfad` ist die Adresse ohne Endung (`./bild/spiel`), `match` das Spiel dazu.
+ */
+export function bildHtml(o: { pfad: string; match?: string; alt: string; hoehe?: number; klasse?: string; sofort?: boolean }): string {
+  const adresse = (b: BildBreite) => `${o.pfad}.webp?${o.match ? `match=${encodeURIComponent(o.match)}&` : ''}b=${b}`;
+  return `<img class="bild${o.klasse ? ` ${o.klasse}` : ''}" src="${h(adresse(800))}" srcset="${h(BILD_BREITEN.map(b => `${adresse(b)} ${b}w`).join(', '))}" sizes="(min-width:960px) 690px, calc(100vw - 64px)" width="800"${o.hoehe ? ` height="${o.hoehe}"` : ''} alt="${h(o.alt)}" loading="${o.sofort ? 'eager' : 'lazy'}">`;
 }
 
 /** Der Kalendertag in deutscher Ortszeit als Zahl — für „heute", „morgen", „in 6 Tagen". */

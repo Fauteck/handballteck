@@ -270,6 +270,9 @@ export function positionHistory(standings: HandballStandingsView, teamId: string
 export function tendenzReferenz(standings: HandballStandingsView): HandballStandingRow[] | null {
   const spieltag = standings.rows[0]?.round ?? 0;
   if (spieltag < 2) return null;
-  const vorig = standings.history_rows.filter(r => r.round === spieltag - 1);
-  return vorig.length > 0 ? vorig : null;
+  // Der Verlauf muss bis zu diesem Spieltag reichen, sonst ist er älter als die Tabelle. Der vorige
+  // ist der vorige gespielte, nicht die Nummer davor: Eine Runde kann ganz ausfallen.
+  const runden = [...new Set(standings.history_rows.map(r => r.round))].sort((a, b) => a - b);
+  const stelle = runden.indexOf(spieltag);
+  return stelle > 0 ? standings.history_rows.filter(r => r.round === runden[stelle - 1]) : null;
 }

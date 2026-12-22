@@ -7,7 +7,7 @@
  * Spielseite (`handballSitePages.ts`).
  */
 import { clubName } from '../config';
-import { playerNames } from './handballTeam';
+import { playerNames } from './handballStatistik';
 import { type HandballTeamView, type HandballMatchView, type HandballLiveView } from './handballSicht';
 import type { HandballLiveSpieler, HandballMatchEventItem } from './handballNetClient';
 import { h, DATUM_LANG, ZEIT, gegnerVon, routenLinks, ico } from './handballSiteBasis';
@@ -390,9 +390,10 @@ function reiterHtml(m: HandballMatchView, felder: Array<{ art: string; titel: st
  * links, Gast rechts), Spieluhr, Über-/Unterzahl und drei Reiter — Ticker,
  * Aufstellung, Spielinfo. Liest nur, was der Live-Takt gespeichert hat; fehlt
  * es (der Takt ist aus oder die Quelle meldet noch nichts), bleibt es beim
- * Spielstand der Spielliste und einem Hinweis.
+ * Spielstand der Spielliste und einem Hinweis. `knoepfe`: was die Spielseite
+ * unter dem Spiel zusätzlich anbietet.
  */
-export function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now: Date): string {
+export function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now: Date, knoepfe = ''): string {
   const live = m.live;
   const start = new Date(m.starts_at);
   const mitLive = live !== null && live.home !== null && live.away !== null;
@@ -458,7 +459,7 @@ export function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now:
   ])}
   <p class="muted small abs-25">${vorMin !== null ? (vorMin < 1 ? 'Stand gerade eben' : `Stand vor ${vorMin} Min.`) : 'Der Zwischenstand kommt, sobald handball.net ihn liefert'} · die Seite aktualisiert sich selbst · Quelle: <a href="${h(m.url)}" target="_blank" rel="noopener noreferrer">handball.net</a></p>
   <div class="row mt-14">
-    ${VIBRATION_KNOPF}
+    ${VIBRATION_KNOPF}${knoepfe}
   </div>
 </section>`;
 }
@@ -473,15 +474,19 @@ export function vorabKaderHtml(spieler: HandballLiveSpieler[], namen: Map<string
 /**
  * Das Fazit nach dem Abpfiff bis Montagabend anstelle von „Nächstes Spiel“:
  * Endstand, Halbzeit, beste Werfer, das Spiel in Sätzen und der ganze
- * Ticker zum Aufklappen. Liest den letzten Stand des Live-Takts.
+ * Ticker zum Aufklappen. Liest den letzten Stand des Live-Takts. `fuss`: was
+ * die Spielseite darunter zusätzlich zeigt.
  */
-export function fazitHtml(team: HandballTeamView, m: HandballMatchView, live: HandballLiveView, naechstes: HandballMatchView | null): string {
+export function fazitHtml(team: HandballTeamView, m: HandballMatchView, live: HandballLiveView, naechstes: HandballMatchView | null, fuss = ''): string {
   const namen = playerNames(team.team_id);
   const ereignisse = tickerEreignisse(m, live.items);
   const heim = m.score_home ?? live.home;
   const gast = m.score_away ?? live.away;
   const hz = m.halftime_home !== null && m.halftime_away !== null ? `${m.halftime_home}:${m.halftime_away}` : live.halftime ? `${live.halftime.home}:${live.halftime.away}` : '';
-  const ausgang = m.won === true ? 'Sieg' : m.won === false ? 'Niederlage' : 'Unentschieden';
+  // Solange die Quelle kein Ergebnis nennt, entscheidet der letzte Live-Stand.
+  const vorsprung = heim === null || gast === null ? null : m.is_home ? heim - gast : gast - heim;
+  const ausgang = m.won === true ? 'Sieg' : m.won === false ? 'Niederlage'
+    : vorsprung === null ? null : vorsprung > 0 ? 'Sieg' : vorsprung < 0 ? 'Niederlage' : 'Unentschieden';
   // Beste Werfer der eigenen Mannschaft: aus der Aufstellung, ergänzt um die Tore im Ticker.
   const imTicker = new Map<string, number>();
   for (const e of ereignisse) if (e.art === 'tor' && e.eigenes && e.playerId) imTicker.set(e.playerId, (imTicker.get(e.playerId) ?? 0) + 1);
@@ -496,7 +501,7 @@ export function fazitHtml(team: HandballTeamView, m: HandballMatchView, live: Ha
   const zeilen = ereignisse.map(e => tickerZeile(m, e, namen)).reverse();
   const naechstesZeile = naechstes ? `<p class="muted small abs-3">Nächstes Spiel: ${h(DATUM_LANG.format(new Date(naechstes.starts_at)))}, ${h(ZEIT.format(new Date(naechstes.starts_at)))} Uhr ${naechstes.is_home ? 'gegen' : 'bei'} ${h(gegnerVon(naechstes))}</p>` : '';
   return `<section class="card dark next s-next fazit" id="naechstes">
-  <h2>Abpfiff <span class="badge">${h(ausgang)}</span></h2>
+  <h2>Abpfiff${ausgang ? ` <span class="badge">${h(ausgang)}</span>` : ''}</h2>
   <div class="livestand" aria-label="Endstand">
     <span class="seite">${h(m.home_name)}</span>
     <b class="tore-gross">${heim ?? '–'}:${gast ?? '–'}</b>
@@ -506,6 +511,6 @@ export function fazitHtml(team: HandballTeamView, m: HandballMatchView, live: Ha
   ${beste.length > 0 ? `<p class="beste"><span class="lbl">Beste Werfer</span> ${beste.map(b => h(b)).join(' · ')}</p>` : ''}
   ${saetze.length > 0 ? `<ul class="lines geschichte">${saetze.map(t => `<li>${h(t)}</li>`).join('')}</ul>` : ''}
   ${zeilen.length > 0 ? `<details class="more ticker"><summary>Ticker zum Nachlesen (${zeilen.length})</summary><ol class="livetore">${zeilen.join('')}</ol></details>` : ''}
-  ${naechstesZeile}
+  ${naechstesZeile}${fuss}
 </section>`;
 }

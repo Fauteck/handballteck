@@ -62,6 +62,9 @@ export function sendeNichtGefunden(request: FastifyRequest, reply: FastifyReply)
   return reply.send({ error: 'not_found', message: 'Diese Seite gibt es nicht.' });
 }
 
+/** Anfragen, deren Fehler schon mit Ursache im Log steht — das Zugriffsprotokoll schreibt dafür keine zweite Zeile. */
+export const fehlerProtokolliert = new WeakSet<FastifyRequest>();
+
 /**
  * Der Fehler-Handler des Servers. Was der Aufrufer falsch gemacht hat (4xx: Drosselung,
  * zu großer oder unlesbarer Inhalt), geht mit Fastifys eigener Antwort zurück. Alles
@@ -73,7 +76,8 @@ export function fehlerAntwort(error: FastifyError, request: FastifyRequest, repl
   if (status < 500) {
     return reply.code(status).send(error);
   }
-  request.log.error({ err: error instanceof Error ? (error.stack ?? error.message) : String(error) }, 'Unbehandelter Fehler in einer Route');
+  fehlerProtokolliert.add(request);
+  request.log.error({ req: request, err: error instanceof Error ? (error.stack ?? error.message) : String(error) }, 'Unbehandelter Fehler in einer Route');
   reply.code(status).header('Cache-Control', 'no-store');
   if (willSeite(request)) return reply.header('Content-Type', 'text/html; charset=utf-8').send(SEITE_500);
   return reply.send({ error: 'internal', message: 'Das hat nicht geklappt — bitte gleich noch einmal versuchen.' });

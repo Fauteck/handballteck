@@ -12,9 +12,8 @@ import { handball_team_match, handball_standings } from '../db/schema';
 import { teamLabelAusConfig, konfigurationsStand, teamGroups } from '../config';
 import { sourceTimeToUtc, type HandballLiveState, type HandballMatchEventItem, type HandballStandingRow } from './handballNetClient';
 import { laufendeSaison, ohneTestspiele } from './handballSaison';
-import { ausTeamSicht, laeuftGerade, anzeigeName, torfolgeAusZeile, readTeamIds, NACHFASSEN_BIS_MS, gewerteteSpiele } from './handballTeam';
-
-export { istTestspiel, ohneTestspiele } from './handballSaison';
+import { ausTeamSicht, laeuftGerade, torfolgeAusZeile, readTeamIds, NACHFASSEN_BIS_MS, gewerteteSpiele } from './handballTeam';
+import { anzeigeName } from './handballNamen';
 
 // ---------------------------------------------------------------------------
 // Sicht für den Tab
@@ -189,6 +188,19 @@ export function normalisiereTabelle(rows: HandballStandingRow[]): HandballStandi
   // 27.09.2026 trugen hier den letzten Spieltag der Saison (18).
   const spieltag = Math.max(0, ...ergebnis.map(r => r.played));
   return ergebnis.map(r => ({ ...r, round: spieltag })).sort((a, b) => a.position - b.position);
+}
+
+/**
+ * Der Spieltag der Tabelle aus ihrem Verlauf (ARC-3-104). Wo jeder einmal spielfrei hat, liegt die
+ * Zahl der gespielten Spiele unter der Nummer des Spieltags. Gilt nur, wenn der Verlauf zu dieser
+ * Tabelle passt: Höchstens ein paar vorgezogene Spiele dürfen ihm fehlen.
+ */
+export function spieltagAusVerlauf(rows: HandballStandingRow[], history: readonly HandballStandingRow[]): HandballStandingRow[] {
+  if (rows.length === 0 || history.length === 0) return rows;
+  const letzter = Math.max(...history.map(r => r.round));
+  const spiele = (zeilen: readonly HandballStandingRow[]) => zeilen.reduce((n, r) => n + r.played, 0);
+  const fehlt = spiele(rows) - spiele(history.filter(r => r.round === letzter));
+  return fehlt >= 0 && fehlt * 2 < rows.length ? rows.map(r => ({ ...r, round: letzter })) : rows;
 }
 
 /**
@@ -461,7 +473,7 @@ function baueUebersicht(): HandballOverview {
           try { history = JSON.parse(t.history_payload) as HandballStandingRow[]; } catch { history = []; }
         }
         const benannt = (zeilen: HandballStandingRow[]) => zeilen.map(z => ({ ...z, teamName: anzeigeName(z.teamId, z.teamName) }));
-        return { phase_id: t.phase_id, competition_name: t.competition_name, fetched_at: t.fetched_at, rows: benannt(rows), previous_rows: previous ? benannt(previous) : null, history_rows: benannt(history) };
+        return { phase_id: t.phase_id, competition_name: t.competition_name, fetched_at: t.fetched_at, rows: benannt(spieltagAusVerlauf(rows, history)), previous_rows: previous ? benannt(previous) : null, history_rows: benannt(history) };
       });
     const gewertet = gewerteteSpiele(teamId, meine, standings, jetzt);
     const zuletzt = meine.filter(r => r.status === 'finished' || gewertet.has(r.match_id));

@@ -28,7 +28,7 @@ const TEAM = '96254';
 let dbRef: typeof import('../db')['db'];
 let schemaRef: typeof import('../db/schema');
 /** Der Bot samt den aus ihm gelösten Modulen (ARC-3-001) — die Tests sprechen ihn als ein Ganzes an. */
-let bot: typeof import('../lib/handballBot') & typeof import('../lib/handballBotPush') & typeof import('../lib/handballBotBeschreibung') & typeof import('../lib/handballBotBasis');
+let bot: typeof import('../lib/handballBot') & typeof import('../lib/handballBotInline') & typeof import('../lib/handballBotZustellung') & typeof import('../lib/handballBotSenden') & typeof import('../lib/handballBotTexts') & typeof import('../lib/handballBotImages') & typeof import('../lib/handballBotPush') & typeof import('../lib/handballBotBeschreibung') & typeof import('../lib/handballBotBasis');
 let TelegramApiError: typeof import('../lib/telegramClient')['TelegramApiError'];
 const ORIGINAL_FETCH = global.fetch;
 
@@ -170,7 +170,7 @@ beforeAll(async () => {
   const { db } = await import('../db');
   const schema = await import('../db/schema');
   ({ TelegramApiError } = await import('../lib/telegramClient'));
-  bot = { ...(await import('../lib/handballBot')), ...(await import('../lib/handballBotPush')), ...(await import('../lib/handballBotBeschreibung')), ...(await import('../lib/handballBotBasis')) };
+  bot = { ...(await import('../lib/handballBot')), ...(await import('../lib/handballBotInline')), ...(await import('../lib/handballBotZustellung')), ...(await import('../lib/handballBotSenden')), ...(await import('../lib/handballBotTexts')), ...(await import('../lib/handballBotImages')), ...(await import('../lib/handballBotPush')), ...(await import('../lib/handballBotBeschreibung')), ...(await import('../lib/handballBotBasis')) };
   runMigrations();
   dbRef = db;
   schemaRef = schema;
@@ -846,7 +846,7 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
       ]),
       previous_fetched_at: now,
     }).run();
-    const { playerStats } = await import('../lib/handballTeam');
+    const { playerStats } = await import('../lib/handballStatistik');
     const { handballOverview } = await import('../lib/handballSicht');
     const team = handballOverview().teams[0];
     const m = team.matches.find(x => x.match_id === 'm1')!;
@@ -905,7 +905,7 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
     expect(fotos[0].caption).toContain('Schnitt 27,7 : 23,3');
     expect(gesendet).toHaveLength(0);
     // Der Verlauf aus der Historie: Platz 2, 1, 1.
-    const teamMod = { ...(await import('../lib/handballTeam')), ...(await import('../lib/handballSicht')) };
+    const teamMod = { ...(await import('../lib/handballTeam')), ...(await import('../lib/handballStatistik')), ...(await import('../lib/handballSicht')) };
     const verlauf = teamMod.positionHistory(teamMod.handballOverview().teams[0].standings[0], TEAM);
     expect(verlauf.map(p => `${p.round}:${p.position}:${p.points}:${p.teams}`)).toEqual(['1:2:2:2', '2:1:4:2', '3:1:6:2']);
     // Mitten in der Saison (Spiel d steht noch aus): kein Album und keine Karte
@@ -979,6 +979,30 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
     await bot.handleHandballUpdate(update('/live'), deps);
     expect(gesendet[1].text).toContain('HSG Wölfe Voreifel – HV Erftstadt 9:8');
     expect(gesendet[1].text).toContain('19. Minute, 1. Halbzeit');
+  });
+
+  it('/live fragt die Quelle je Spiel höchstens alle 30 Sekunden, und ein Chat bekommt 20 Antworten je Minute (SEC-3-102)', async () => {
+    abonniere();
+    const { deps, gesendet } = sammler();
+    legeSpiel({ starts_at: new Date(Date.now() - 20 * 60 * 1000).toISOString() });
+    const f = quelle({ '/events': { data: [{ minute: '19:30', block: ' 1. Halbzeit', event_type: { name: 'Tor' }, score: { local: 9, visitor: 8 } }] } });
+    const abrufe = () => f.mock.calls.filter((c: unknown[]) => String(c[0]).includes('/events')).length;
+    for (let i = 0; i < 30; i++) await bot.handleHandballUpdate(update('/live'), deps);
+    expect(abrufe()).toBe(1);
+    expect(gesendet).toHaveLength(21);
+    expect(gesendet[19].text).toContain('9:8');
+    expect(gesendet[20].text).toContain('viele Befehle');
+    // Eine Minute später antwortet er wieder, mit frischem Stand; Abmelden ging auch dazwischen.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(Date.now() + 61_000);
+      await bot.handleHandballUpdate(update('/live'), deps);
+      expect(gesendet).toHaveLength(22);
+      expect(abrufe()).toBe(2);
+      for (let i = 0; i < 25; i++) await bot.handleHandballUpdate(update('/live'), deps);
+      await bot.handleHandballUpdate(update('/stop'), deps);
+      expect(gesendet.at(-1)!.text).toContain('keine Meldungen mehr');
+    } finally { vi.useRealTimers(); }
   });
 
   it('Knöpfe lösen Befehle aus — Callback wird quittiert', async () => {
@@ -1264,7 +1288,7 @@ describe('Matchday-Optik', () => {
     expect(fotos).toEqual([{ chatId: '4712', filename: 'endstand.png' }]);
     expect(dbRef.select().from(schemaRef.handball_bot_delivery).all().filter(z => z.kind === 'endstand' && z.ok === 1)).toHaveLength(2);
     // Der Kapitän aus der Aufstellung steht im Kader.
-    const teamMod = { ...(await import('../lib/handballTeam')), ...(await import('../lib/handballSicht')) };
+    const teamMod = { ...(await import('../lib/handballTeam')), ...(await import('../lib/handballStatistik')), ...(await import('../lib/handballSicht')) };
     expect(teamMod.rosterFor(TEAM).find(r => r.playerId === 'p-lieck')?.captain).toBe(true);
     expect(teamMod.rosterFor(TEAM).find(r => r.playerId === 'p-raab')?.captain).toBe(false);
   });

@@ -8,6 +8,10 @@ import { defineConfig } from 'vitest/config';
  */
 export default defineConfig({
   test: {
+    // Die Tests brauchen einzeln höchstens gut 2 s; unter Last (paralleler Build, Bilder in mehreren
+    // Workern) reichten die üblichen 5 s nicht immer.
+    testTimeout: 20_000,
+    hookTimeout: 20_000,
     coverage: {
       provider: 'v8',
       include: ['src/**/*.ts'],
