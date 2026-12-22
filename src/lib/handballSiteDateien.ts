@@ -9,12 +9,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
 import { clubName } from '../config';
-import { logoDataUri, logoVersion, matchPlayers, readPalette } from './handballTeam';
+import { logoDataUri, logoVersion } from './handballLogos';
+import { matchPlayers } from './handballStatistik';
+import { readPalette } from './handballTeam';
 import { type HandballTeamView } from './handballSicht';
 import { vervollstaendigePalette, renderWeekendSvg, type FullPalette } from './handballTableImage';
-import { bildMitKurzweg, zwischengespeichert, standVon, leereBildCache, type Format } from './bildCache';
-import { bildMarke } from './handballBotImages';
-import { bildTabelle, bildKader, bildSpiel, bildVerlauf, bildTorjaeger, bildSaison, endstandBild } from './handballBot';
+import { bildMitKurzweg, zwischengespeichert, standVon, type Format } from './bildCache';
+import { bildMarke, bildTabelle, bildKader, bildSpiel, bildVerlauf, bildTorjaeger, bildSaison, endstandBild } from './handballBotImages';
 import { siteCss, inhaltsHash } from './handballSiteAssets';
 import { h, ZEIT, gegnerVon, naechstesWochenende, spielWochenende, tagMonat, TAG_ISO, BILD_BREITEN, type BildBreite } from './handballSiteBasis';
 
@@ -29,11 +30,6 @@ export function istBildArt(art: string): art is SiteImageArt {
 
 // Die Bilder liegen im gemeinsamen Zwischenspeicher (`bildCache.ts`), gedeckelt nach Bytes.
 const LOGO_FRIST_MS = 6 * 60 * 60 * 1000;
-
-/** Nur für Tests. */
-export function resetSiteImageCache(): void {
-  leereBildCache();
-}
 
 async function bildSvg(team: HandballTeamView, art: SiteImageArt, matchId: string | null): Promise<string | null> {
   switch (art) {

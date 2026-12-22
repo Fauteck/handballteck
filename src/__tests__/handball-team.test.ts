@@ -31,7 +31,7 @@ const TEAM = '96254';
 
 let dbRef: typeof import('../db')['db'];
 let schemaRef: typeof import('../db/schema');
-let mod: typeof import('../lib/handballTeam') & typeof import('../lib/handballSicht');
+let mod: typeof import('../lib/handballTeam') & typeof import('../lib/handballStatistik') & typeof import('../lib/handballLogos') & typeof import('../lib/handballZeitzone') & typeof import('../lib/handballNamen') & typeof import('../lib/handballSicht');
 let alerts: typeof import('../lib/alerts');
 let resetToken: () => void;
 const ORIGINAL_FETCH = global.fetch;
@@ -125,7 +125,7 @@ beforeAll(async () => {
   const { db } = await import('../db');
   const schema = await import('../db/schema');
   const { __resetHandballTokenForTests } = await import('../lib/handballNetClient');
-  mod = { ...(await import('../lib/handballTeam')), ...(await import('../lib/handballSicht')) };
+  mod = { ...(await import('../lib/handballTeam')), ...(await import('../lib/handballStatistik')), ...(await import('../lib/handballLogos')), ...(await import('../lib/handballZeitzone')), ...(await import('../lib/handballNamen')), ...(await import('../lib/handballSicht')) };
   alerts = await import('../lib/alerts');
   runMigrations();
   dbRef = db;
@@ -158,11 +158,12 @@ beforeEach(() => {
 });
 
 describe('Konfiguration', () => {
-  it('liest Team-IDs in jeder üblichen Schreibweise', () => {
-    expect(mod.parseTeamIds('96254')).toEqual(['96254']);
-    expect(mod.parseTeamIds('96254, 96301\n96254')).toEqual(['96254', '96301']);
-    expect(mod.parseTeamIds('/team/96254')).toEqual([]);
-    expect(mod.parseTeamIds(undefined)).toEqual([]);
+  it('liest Team-IDs in jeder üblichen Schreibweise', async () => {
+    const { parseTeamIds } = await import('../config');
+    expect(parseTeamIds('96254')).toEqual(['96254']);
+    expect(parseTeamIds('96254, 96301\n96254')).toEqual(['96254', '96301']);
+    expect(parseTeamIds('/team/96254')).toEqual([]);
+    expect(parseTeamIds(undefined)).toEqual([]);
   });
 
   it('ruft ohne Mannschaft gar nichts ab', async () => {

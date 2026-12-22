@@ -150,9 +150,6 @@ function vapidHerkunft(): string | null {
 interface TeamAuskunft { ok: boolean; name?: string; liga?: string; klasse?: string | null; message?: string }
 const teamCache = new Map<string, { bis: number; antwort: TeamAuskunft }>();
 
-/** Nur für Tests. */
-export function __resetTeamCacheForTests(): void { teamCache.clear(); }
-
 /**
  * Name und Liga einer Team-ID von handball.net — für die Mannschaftszeile, damit
  * ein Tippfehler auffällt, bevor er gespeichert ist. Eine Stunde zwischengespeichert,

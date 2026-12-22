@@ -5,11 +5,11 @@
  * Aus `handballSite.ts` gelöst.
  */
 import { clubName } from '../config';
-import { vereinsName, readPalette, changesFor } from './handballTeam';
+import { vereinsName } from './handballNamen';
+import { readPalette, changesFor } from './handballTeam';
 import { type HandballTeamView } from './handballSicht';
 import { vervollstaendigePalette } from './handballTableImage';
-import { icsKalender } from './handballBot';
-import { paarungMitStand, ausgangWort } from './handballBotTexts';
+import { icsKalender, paarungMitStand, ausgangWort } from './handballBotTexts';
 import { SITE_TITEL, h, DATUM_LANG, ZEIT, gegnerVon, gespielt } from './handballSiteBasis';
 
 export function renderManifest(team: HandballTeamView): Record<string, unknown> {

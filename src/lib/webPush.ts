@@ -102,12 +102,6 @@ export function getVapidPublicKey(): string | null {
   return isPushConfigured() ? activePublicKey : null;
 }
 
-/** Nur für Tests. */
-export function resetPushConfigCache(): void {
-  configured = null;
-  activePublicKey = null;
-}
-
 export const PUSH_TIMEOUT_MS = 10_000;
 
 /** Ob sich mit den Schlüsseln einer Anmeldung überhaupt verschlüsseln lässt (P-256-Punkt, Auth-Geheimnis ab 16 Bytes). */

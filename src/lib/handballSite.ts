@@ -38,24 +38,21 @@
  */
 
 import { sitePhotos, siteImprintUrl, sitePrivacyUrl, clubName } from '../config';
-import { vereinsName, playerNames, playerStats, playerMatchLog, readPalette, tendenzReferenz, opponentFormFor } from './handballTeam';
-import { seitenUebersicht, aktuellesSpiel, ohneTestspiele, HANDBALL_GROUPS, NACHLAUF_FEST_MS, type HandballGroup, type HandballTeamView, type HandballMatchView } from './handballSicht';
+import { vereinsName } from './handballNamen';
+import { playerNames, playerStats, playerMatchLog, tendenzReferenz } from './handballStatistik';
+import { readPalette, opponentFormFor } from './handballTeam';
+import { seitenUebersicht, aktuellesSpiel, HANDBALL_GROUPS, NACHLAUF_FEST_MS, type HandballGroup, type HandballTeamView, type HandballMatchView } from './handballSicht';
+import { ohneTestspiele } from './handballSaison';
 import { vervollstaendigePalette } from './handballTableImage';
-import { bildKader, bildVerlauf, bildSaison, textSaison, alsKlartext } from './handballBot';
+import { bildKader, bildVerlauf, bildSaison } from './handballBotImages';
+import { textSaison, alsKlartext } from './handballBotTexts';
 import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
 import type { HandballStandingRow } from './handballNetClient';
-import { inhaltsHash, SITE_SW_JS, SITE_APP_JS, SITE_THEME_JS } from './handballSiteAssets';
+import { inhaltsHash, SITE_APP_JS, SITE_THEME_JS } from './handballSiteAssets';
 import { hatGruppenbild, portraits } from './clubdesk';
 import { SITE_TITEL, bildHtml, logoPfad, h, DATUM_LANG, DATUM_KURZ, ZEIT, STAND, datumKurz, saisonLabel, gegnerVon, punkteText, standHeimGast, statusWort, routenLinks, eigeneZeile, gespielt, sprungleisteHtml, klappe, liveAttribute, ICON, ico, teilenHtml, TAG_ISO, tageBis, inTagen } from './handballSiteBasis';
 import { siteCssText } from './handballSiteDateien';
 import { spielDetailsHtml, liveSpielHtml, vorabKaderHtml, fazitHtml } from './handballSiteLive';
-// Aus dieser Datei gelöst (2026-11-30); weiter von hier exportiert, damit Aufrufer bleiben, wie sie sind.
-export * from './handballSiteFeeds';
-export * from './handballSiteLive';
-export * from './handballSiteDateien';
-export * from './handballSiteBasis';
-
-export { SITE_SW_JS, SITE_APP_JS, SITE_THEME_JS };
 
 // ---------------------------------------------------------------------------
 // Konfiguration

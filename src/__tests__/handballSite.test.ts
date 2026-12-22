@@ -472,7 +472,7 @@ describe('Handball-Microsite', () => {
 
   it('verweist auf Logos statt sie einzubetten, und liefert sie verkleinert und dauerhaft zwischenspeicherbar (PRF-1-001)', async () => {
     const sharp = (await import('sharp')).default;
-    const { logoVerkleinern } = await import('../lib/handballTeam');
+    const { logoVerkleinern } = await import('../lib/handballLogos');
     // Ein Logo in Originalgröße, wie es die Quelle liefert: 1000 px.
     const gross = await sharp({ create: { width: 1000, height: 800, channels: 4, background: { r: 200, g: 20, b: 20, alpha: 1 } } }).png().toBuffer();
     const gespeichert = await logoVerkleinern(gross, 'image/png');
@@ -869,7 +869,7 @@ describe('Handball-Microsite', () => {
   });
 
   it('bestimmt das Wochenende (Fr–So): Montag bis Freitag das kommende, Samstag und Sonntag das laufende', async () => {
-    const { naechstesWochenende } = await import('../lib/handballSite');
+    const { naechstesWochenende } = await import('../lib/handballSiteBasis');
     const erwartet = { fr: '2026-10-16', sa: '2026-10-17', so: '2026-10-18' };
     for (const tag of ['2026-10-12', '2026-10-14', '2026-10-16', '2026-10-17', '2026-10-18']) {
       expect(naechstesWochenende(new Date(`${tag}T10:00:00+02:00`)), tag).toEqual(erwartet);
@@ -878,7 +878,7 @@ describe('Handball-Microsite', () => {
   });
 
   it('springt in den Ferien zum nächsten Spieltag und zeigt danach das letzte gespielte Wochenende', async () => {
-    const { spielWochenende, letztesSpielWochenende } = await import('../lib/handballSite');
+    const { spielWochenende, letztesSpielWochenende } = await import('../lib/handballSiteBasis');
     const { handballOverview } = await import('../lib/handballSicht');
     const vorlage = handballOverview().teams[0].matches[0];
     const spiel = (start: string, status: string, a: number | null = null, b: number | null = null) =>
@@ -896,7 +896,7 @@ describe('Handball-Microsite', () => {
   });
 
   it('zeigt ab Freitag die Ergebnisse des laufenden Wochenendes, sobald eins steht', async () => {
-    const { ergebnisWochenende } = await import('../lib/handballSite');
+    const { ergebnisWochenende } = await import('../lib/handballSiteBasis');
     const { handballOverview } = await import('../lib/handballSicht');
     const vorlage = handballOverview().teams[0].matches[0];
     const spiel = (start: string, status: string, a: number | null = null, b: number | null = null) =>
@@ -959,7 +959,7 @@ describe('Handball-Microsite', () => {
   });
 
   it('bietet Teilen an: Knöpfe mit absoluter Adresse und Bild, Vorschaubild für jeden geteilten Link, gültiges Skript', async () => {
-    const { SITE_APP_JS } = await import('../lib/handballSite');
+    const { SITE_APP_JS } = await import('../lib/handballSiteAssets');
     expect(() => new Function(SITE_APP_JS)).not.toThrow();
     const team = (await get(`/${TEAM}/`)).body;
     // Beide Spiele führen zu ihrer Spielseite: Der Link gilt vor, während und nach dem Spiel (FEA-3-103).
@@ -1072,7 +1072,7 @@ describe('Handball-Microsite', () => {
   });
 
   it('rechnet Ausgleich, Führung, Läufe und Über-/Unterzahl aus dem Ticker; der Kurzname ist „Wölfe“', async () => {
-    const site = await import('../lib/handballSite');
+    const site = { ...(await import('../lib/handballSite')), ...(await import('../lib/handballSiteLive')) };
     expect(site.vereinsKurzname('HSG Wölfe Voreifel')).toBe('Wölfe');
     expect(site.vereinsKurzname('TV Palmersheim')).toBe('Palmersheim');
     const m = { is_home: true } as never;
@@ -1308,7 +1308,7 @@ describe('Handball-Microsite', () => {
     });
 
     it('übernimmt das Farbschema der Vereinsseite aus ?farbe= und reicht es an Verweise weiter (UXA-2)', async () => {
-      const { SITE_THEME_JS } = await import('../lib/handballSite');
+      const { SITE_THEME_JS } = await import('../lib/handballSiteAssets');
       const lauf = (suche: string, gespeichert: string | null) => {
         const attr: Record<string, string> = {};
         const wurzel = { className: '', setAttribute: (k: string, v: string) => { attr[k] = v; } };
@@ -1379,7 +1379,7 @@ describe('Handball-Microsite', () => {
         db.insert(schema.handball_team_match).values(heuteSpiel('lw1', samstagVorWoche, 'finished', 27, 27) as never).run();
         // Ab Freitag zeigt der Kasten das laufende Wochenende, sobald dort ein Ergebnis steht — die Vorlage hat
         // je nach Wochentag eins. Die Uhr steht deshalb auf dem Donnerstag davor, dann ist es sicher das letzte.
-        const { naechstesWochenende, verschiebeTag } = await import('../lib/handballSite');
+        const { naechstesWochenende, verschiebeTag } = await import('../lib/handballSiteBasis');
         vi.setSystemTime(new Date(`${verschiebeTag(naechstesWochenende(jetzt).fr, -1)}T10:00:00+01:00`));
         const mitLetztem = (await get('/')).body;
         expect(mitLetztem).toContain('id="letztes-wochenende"');

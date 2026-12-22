@@ -10,7 +10,6 @@
  */
 
 export const AUTH_BACKOFF_MS = 30 * 60 * 1000;
-export const TRANSIENT_BACKOFF_MS = 10 * 60 * 1000;
 /**
  * Die Pause nach einem vorübergehenden Fehler wächst mit der Serie: 1, 2, 5, dann
  * 10 Minuten. Ein einzelnes Zucken der Leitung kostet so eine Minute statt zehn —

@@ -6,10 +6,16 @@
  * sie braucht.
  */
 
-import { type HandballBotDeps, DEFAULT_DEPS, protokollAufraeumen, rundsenden, fuerTeam, ALLE, ankuendigungFaelligAb, protokolliere, zustellungGescheitert, NUR_ALLES, halbzeitTastatur, KONFETTI_EFFECT_ID, rundsendenBild, anAlle, mitEffekt, merke as merkeInDb, merkerLaden } from './handballBot';
+import { type HandballBotDeps, DEFAULT_DEPS } from './handballBotSenden';
+import { protokollAufraeumen, rundsenden, fuerTeam, ALLE, protokolliere, zustellungGescheitert, NUR_ALLES, KONFETTI_EFFECT_ID, rundsendenBild, anAlle, mitEffekt, merke as merkeInDb, merkerLaden } from './handballBotZustellung';
+import { ankuendigungFaelligAb } from './handballBot';
+import { halbzeitTastatur } from './handballBotAntworten';
 import { isHandballBotEnabled, listSubscribers, CHANGE_MAX_AGE_MS, verfolgt, GRUSS_ABSTAND_ZUR_ANKUENDIGUNG_MS, LINEUP_FROM_MS, LINEUP_UNTIL_MS, HALFTIME_FROM_MS, HALFTIME_UNTIL_MS, RATED_MAX_AGE_MS, RESULT_MAX_AGE_MS } from './handballBotBasis';
-import { handballOverview, aktuellesSpiel, istTestspiel } from './handballSicht';
-import { changesFor, opponentFormFor, merkeAnwurfSchaetzung, setzeHalbzeit, playerStats, storeLineup, saisonVorbei } from './handballTeam';
+import { handballOverview, aktuellesSpiel } from './handballSicht';
+import { istTestspiel } from './handballSaison';
+import { changesFor, opponentFormFor, setzeHalbzeit, storeLineup, saisonVorbei } from './handballTeam';
+import { merkeAnwurfSchaetzung } from './handballZeitzone';
+import { playerStats } from './handballStatistik';
 import { textAenderung, routenTastatur, gegnerId, textAnkuendigung, ankuendigungTastatur, spielTastatur, spieltagsGrussFaellig, textSpieltag, eigeneSeite, textAufstellung, textHalbzeit, textEndstand, endstandTastatur, namenAus, tabellenBewegung, textSaison } from './handballBotTexts';
 import { type HandballMatch, fetchTeamMatches, fetchLineups, fetchMatchEvents, type HandballLineupSide } from './handballNetClient';
 import { serviceLog } from './serviceLogger';

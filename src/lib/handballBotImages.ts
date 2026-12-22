@@ -10,9 +10,11 @@ import {
   renderSeasonSummarySvg, renderGif, logoAccentColor, type ImageBrand,
 } from './handballTableImage';
 import { siteUrl, publicUrl } from '../config';
-import { rosterFor, playerStats, logoDataUri, playerMatchLog, playerGames, positionHistory, tendenzReferenz, readPalette, saisonVorbei, type HandballPlayerStats } from './handballTeam';
-import { type HandballMatchView, type HandballTeamView, type HandballStandingsView } from './handballSicht';
-import { aktuellesSpiel, ohneTestspiele } from './handballSicht';
+import { rosterFor, playerStats, playerMatchLog, playerGames, positionHistory, tendenzReferenz, type HandballPlayerStats } from './handballStatistik';
+import { logoDataUri } from './handballLogos';
+import { readPalette, saisonVorbei } from './handballTeam';
+import { type HandballMatchView, type HandballTeamView, type HandballStandingsView, aktuellesSpiel } from './handballSicht';
+import { ohneTestspiele } from './handballSaison';
 import { DATUM, DATUM_KURZ, ZEIT, datum, gegnerId, gegnerVon } from './handballBotTexts';
 
 /**

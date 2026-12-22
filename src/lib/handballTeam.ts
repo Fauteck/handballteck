@@ -40,13 +40,6 @@ import type { HandballTeamView, HandballMatchView } from './handballSicht';
 import { anzeigeName } from './handballNamen';
 import { bewerteZeitzone } from './handballZeitzone';
 import { alteLogosVerkleinern, logoGescheitert, logosNachholen } from './handballLogos';
-// Aus dieser Datei gelöst (2026-11-30); weiter von hier exportiert, damit Aufrufer bleiben, wie sie sind.
-export * from './handballStatistik';
-export * from './handballLogos';
-export * from './handballZeitzone';
-export * from './handballNamen';
-
-export { HANDBALL_LABEL } from './handballNetClient';
 
 /** Ab wann nach dem Anwurf nachgefasst wird: 2 × 25 Minuten plus Pause, minus etwas Luft. */
 const NACHFASSEN_AB_MS = 45 * 60 * 1000;
@@ -201,9 +194,6 @@ function berlinDay(now = new Date()): string {
     timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(now);
 }
-
-/** Die Team-IDs aus der Konfiguration (`TEAM_IDS`) — siehe `config.ts`. */
-export { parseTeamIds } from '../config';
 
 export function readTeamIds(): string[] {
   return configTeamIds();

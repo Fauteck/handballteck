@@ -8,7 +8,7 @@
  * können.
  */
 import { siteEnabled, siteUrl, publicUrl as configPublicUrl } from '../config';
-import { logoVersion } from './handballTeam';
+import { logoVersion } from './handballLogos';
 import { type HandballTeamView, type HandballMatchView } from './handballSicht';
 import type { HandballStandingRow } from './handballNetClient';
 
@@ -19,13 +19,13 @@ export interface HandballSiteConfig {
   baseUrl: string;
 }
 
+/** Der Name der Startseite — Titel, App-Name und Teilen-Titel. */
+export const SITE_TITEL = 'Wölfe live - Handball im Revier';
+
 /**
  * Die Wurzel, unter der die Seiten liegen: `SITE_URL` (eigene Domain vor dem
  * Proxy), sonst `PUBLIC_URL`. Die Mannschaftsseite ist `<Wurzel>/<Team-ID>/`.
  */
-/** Der Name der Startseite — Titel, App-Name und Teilen-Titel. */
-export const SITE_TITEL = 'Wölfe live - Handball im Revier';
-
 export function siteRootUrl(): string {
   return siteUrl() ?? configPublicUrl();
 }

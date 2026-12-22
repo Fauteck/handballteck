@@ -8,7 +8,8 @@
  */
 import { escapeHtml, TelegramApiError, type InlineKeyboard } from './telegramClient';
 import { svgAlsPng } from './bildCache';
-import { rosterFor, playerStats, saisonVorbei } from './handballTeam';
+import { rosterFor, playerStats } from './handballStatistik';
+import { saisonVorbei } from './handballTeam';
 import { type HandballMatchView, type HandballTeamView, type HandballStandingsView } from './handballSicht';
 import { serviceLog } from './serviceLogger';
 import { DATUM, ZEIT, gegnerVon, halleAlsOrt, knopf, routenTastatur, spielTastatur, spielerTastatur, spielerTreffer, textKader, textSaison, textSpiele, textSpieler, textTabelle } from './handballBotTexts';

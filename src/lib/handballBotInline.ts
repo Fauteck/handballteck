@@ -7,9 +7,8 @@
  */
 import crypto from 'node:crypto';
 import { getMe, escapeHtml, type TelegramInlineQuery, type InlineQueryResultPhoto, type AnswerInlineQueryOptions } from './telegramClient';
-import { playerStats, matchPlayers } from './handballTeam';
-import { type HandballTeamView } from './handballSicht';
-import { handballOverview } from './handballSicht';
+import { playerStats, matchPlayers } from './handballStatistik';
+import { type HandballTeamView, handballOverview } from './handballSicht';
 import { DATUM, ZEIT, botIdentity, gegnerVon } from './handballBotTexts';
 import { bildKader, bildSpiel, bildTabelle, bildTorjaeger, endstandBild, wettbewerbVon } from './handballBotImages';
 import { inlineAn, getHandballBotToken, istAbonnent, meineTeams, ensureHandballBotSecrets, publicUrl, setzeInlineAn } from './handballBotBasis';

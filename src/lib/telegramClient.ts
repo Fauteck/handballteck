@@ -1,17 +1,15 @@
 /**
- * Minimaler Client fuer die Telegram-Bot-API (siehe
- * docs/telegram-bot-strategy.md). Deckt genau die Methoden ab, die der Bot
- * braucht: antworten, Inline-Tastaturen bedienen, Sprachnachrichten holen und
- * den Webhook registrieren.
+ * Minimaler Client fuer die Telegram-Bot-API. Deckt genau die Methoden ab, die
+ * der Bot braucht: Texte, Bilder und Dateien senden, Inline-Tastaturen bedienen
+ * und den Webhook registrieren.
  *
  * Zwei bewusste Festlegungen:
  *  - **Parse-Mode HTML statt MarkdownV2.** MarkdownV2 escapet aggressiv (jedes
  *    `.`, `-`, `!` …) — bei deutschen Freitexten aus Transkripten ist das eine
- *    Fehlerquelle ohne Gewinn. HTML braucht nur `escapeHtml` fuer drei Zeichen
- *    (§11.9).
+ *    Fehlerquelle ohne Gewinn. HTML braucht nur `escapeHtml` fuer drei Zeichen.
  *  - **Retry nur fuer die Antwort, nie fuer die Aktion.** `sendMessage` und
  *    Freunde wiederholen transiente Fehler selbst mit Backoff; der Aufrufer
- *    darf daraus niemals ableiten, die Schreibaktion zu wiederholen (§11.6).
+ *    darf daraus niemals ableiten, die Schreibaktion zu wiederholen.
  *
  * Der Bot-Token ist ein globales Betreiber-Secret aus `TELEGRAM_BOT_TOKEN`
  * und steckt in der URL — deshalb taucht er in keiner Log-Zeile dieses Moduls
@@ -439,29 +437,6 @@ export async function setMessageReaction(token: string, chatId: string | number,
 }
 
 /**
- * Heftet eine Nachricht oben im Chat an. `silent` unterdrückt die
- * Systemmeldung „… hat eine Nachricht angeheftet" als Benachrichtigung — wer
- * gerade selbst auf „Anheften" getippt hat, braucht keinen Hinweis darauf.
- */
-export async function pinChatMessage(
-  token: string,
-  chatId: string | number,
-  messageId: number,
-  opts: { silent?: boolean } = {},
-): Promise<void> {
-  await callTelegram(token, 'pinChatMessage', {
-    chat_id: chatId,
-    message_id: messageId,
-    ...(opts.silent ? { disable_notification: true } : {}),
-  });
-}
-
-/** Löst genau diese angeheftete Nachricht — andere angeheftete bleiben. */
-export async function unpinChatMessage(token: string, chatId: string | number, messageId: number): Promise<void> {
-  await callTelegram(token, 'unpinChatMessage', { chat_id: chatId, message_id: messageId });
-}
-
-/**
  * Quittiert einen Button-Druck. Ohne diesen Call zeigt Telegram beim Nutzer
  * minutenlang einen Ladekreis auf dem Button.
  */
@@ -477,103 +452,9 @@ export async function answerCallbackQuery(
 }
 
 /**
- * Entfernt die Inline-Tastatur einer bereits gesendeten Nachricht — damit ein
- * schon bestaetigter Entwurf nicht ein zweites Mal bestaetigt werden kann.
- * Fehler sind hier folgenlos (die Aktion ist gelaufen), der Aufrufer faengt.
- */
-export async function clearInlineKeyboard(
-  token: string,
-  chatId: string | number,
-  messageId: number,
-): Promise<void> {
-  await callTelegram(token, 'editMessageReplyMarkup', {
-    chat_id: chatId,
-    message_id: messageId,
-    reply_markup: { inline_keyboard: [] },
-  });
-}
-
-/**
- * Ersetzt Text und Tastatur einer bereits gesendeten Nachricht.
- *
- * Fuer Listen, die man mehrfach antippt (Einkaufsliste abhaken): eine neue
- * Nachricht je Haken wuerde den Chat fluten und die Liste nach unten schieben.
- * Telegram antwortet mit `400 message is not modified`, wenn sich nichts
- * aendert — das ist kein Fehler, sondern ein Doppelklick, und der Aufrufer
- * darf es ignorieren.
- */
-export async function editMessageText(
-  token: string,
-  chatId: string | number,
-  messageId: number,
-  text: string,
-  keyboard?: InlineKeyboard | null,
-): Promise<void> {
-  await callTelegram(token, 'editMessageText', {
-    chat_id: chatId,
-    message_id: messageId,
-    text,
-    parse_mode: 'HTML',
-    disable_web_page_preview: true,
-    reply_markup: keyboard ?? { inline_keyboard: [] },
-  });
-}
-
-/**
- * Laedt eine Sprachnachricht herunter. Zweistufig, wie von Telegram
- * vorgegeben: `getFile` liefert den Pfad, der eigentliche Download laeuft
- * ueber `/file/bot<token>/<pfad>`. `maxBytes` deckelt, was in den Speicher
- * gezogen wird — das Audio wird ohnehin nie persistiert (§3.3).
- */
-export async function downloadFile(
-  token: string,
-  fileId: string,
-  opts: { maxBytes?: number; timeoutMs?: number } = {},
-): Promise<{ buffer: Buffer; filePath: string }> {
-  const maxBytes = opts.maxBytes ?? 20 * 1024 * 1024;
-  const timeoutMs = opts.timeoutMs ?? 20_000;
-
-  const file = await callTelegram<{ file_path?: string; file_size?: number }>(
-    token,
-    'getFile',
-    { file_id: fileId },
-  );
-  if (!file.file_path) {
-    throw new TelegramApiError('getFile', null, 'Antwort ohne file_path');
-  }
-  if (typeof file.file_size === 'number' && file.file_size > maxBytes) {
-    throw new TelegramApiError('getFile', null, `Datei zu gross (${file.file_size} Byte)`);
-  }
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeoutMs);
-  try {
-    const res = await fetch(`${API_BASE}/file/bot${token}/${file.file_path}`, {
-      signal: controller.signal,
-    });
-    if (!res.ok) {
-      throw new TelegramApiError('getFile', res.status, `Download fehlgeschlagen (HTTP ${res.status})`);
-    }
-    const arrayBuffer = await res.arrayBuffer();
-    if (arrayBuffer.byteLength > maxBytes) {
-      throw new TelegramApiError('getFile', null, `Datei zu gross (${arrayBuffer.byteLength} Byte)`);
-    }
-    return { buffer: Buffer.from(arrayBuffer), filePath: file.file_path };
-  } catch (err) {
-    if (err instanceof TelegramApiError) throw err;
-    if (controller.signal.aborted) {
-      throw new TelegramApiError('getFile', null, `Download-Zeitueberschreitung nach ${timeoutMs} ms`);
-    }
-    throw new TelegramApiError('getFile', null, err instanceof Error ? err.message : 'Netzwerkfehler');
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/**
  * Registriert den Webhook. `secretToken` landet bei jedem Update im Header
  * `X-Telegram-Bot-Api-Secret-Token` und ist die eigentliche Authentifizierung
- * des Endpoints (§3.2) — der Zufallspfad ist nur die zweite Schicht.
+ * des Endpoints — der Zufallspfad ist nur die zweite Schicht.
  *
  * `allowed_updates` haelt bewusst nur `message` und `callback_query`: alles
  * andere (edited_message, channel_post, …) wertet der Bot nicht aus und

@@ -34,7 +34,7 @@ function spiel(events: HandballMatchEventItem[] | null, isHome = true): Handball
 
 describe('Spielgeschichte aus der Torfolge', () => {
   it('nennt den längsten Lauf, die haltende Führung und die Schlussphase', async () => {
-    const { spielGeschichte } = await import('../lib/handballSite');
+    const { spielGeschichte } = await import('../lib/handballSiteLive');
     // 0:2, dann fünf Heimtore in Folge (5:2), danach abwechselnd bis 10:5; am Ende trifft der Gast dreimal.
     const saetze = spielGeschichte(spiel(torfolge('aahhhhhahahahhhaaa')));
     expect(saetze).toEqual([
@@ -45,14 +45,14 @@ describe('Spielgeschichte aus der Torfolge', () => {
   });
 
   it('erzählt aus Sicht der eigenen Mannschaft, auch auswärts, und kennt den Start-Ziel-Sieg', async () => {
-    const { spielGeschichte } = await import('../lib/handballSite');
+    const { spielGeschichte } = await import('../lib/handballSiteLive');
     const saetze = spielGeschichte(spiel(torfolge('aaaahahahaha', 50), false));
     expect(saetze[0]).toBe('Längster Lauf: 4 Tore in Folge für Wölfe I zwischen der 5. und 17. Minute, von 0:0 auf 0:4.');
     expect(saetze[1]).toBe('Wölfe I lag vom ersten Tor an vorn.');
   });
 
   it('nennt bei einem Unentschieden den Ausgleich und lässt ohne brauchbare Torfolge alles weg', async () => {
-    const { spielGeschichte, spielGeschichteHtml } = await import('../lib/handballSite');
+    const { spielGeschichte, spielGeschichteHtml } = await import('../lib/handballSiteLive');
     expect(spielGeschichte(spiel(torfolge('hahahaha')))).toContain('Der Ausgleich zum 4:4 fiel in der 60. Minute.');
     expect(spielGeschichte(spiel(torfolge('haha')))).toEqual([]);
     expect(spielGeschichte(spiel(null))).toEqual([]);

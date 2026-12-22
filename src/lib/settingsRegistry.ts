@@ -7,9 +7,9 @@
  *
  * Nicht im Register stehen Variablen, die vor der Datenbank gebraucht werden
  * (`PORT`, `DATA_DIR`, `DATABASE_PATH`, `SQLITE_JOURNAL_MODE`, `TRUST_PROXY`,
- * `PUBLIC_URL`, `LOG_LEVEL`), dazu das Konto der Seite selbst (`ADMIN_*`). Sie bleiben Umgebung.
+ * `PUBLIC_URL`, `LOG_LEVEL`) oder beim Start gelten (`SITE_FRAME_ANCESTORS`), dazu das Konto der Seite selbst (`ADMIN_*`). Sie bleiben Umgebung.
  */
-import { parseTeamEntries, ADMIN_PASSWORD_MIN, TEAM_GROUP_IDS, CLUBDESK_VERWEIS } from '../config';
+import { parseTeamEntries, TEAM_GROUP_IDS, CLUBDESK_VERWEIS } from '../config';
 
 export type Gruppe = 'mannschaften' | 'aussehen' | 'abruf' | 'telegram' | 'microsite';
 export type Art = 'text' | 'schalter' | 'zahl' | 'farbe' | 'liste' | 'geheim';
@@ -219,5 +219,3 @@ export function findeEinstellung(key: string): Einstellung | undefined {
   return EINSTELLUNGEN.find(e => e.key === key);
 }
 
-/** Das Mindestmaß des Admin-Passworts, für Meldungen der Seite. */
-export const PASSWORT_MIN = ADMIN_PASSWORD_MIN;

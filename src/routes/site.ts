@@ -27,15 +27,19 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import fs from 'node:fs';
 import { z } from 'zod';
-import { siteConfig, siteTeam, siteRootUrl, renderSiteHtml, renderStartManifest, renderFeedXml, renderSiteIcs, renderManifest, siteImagePng, siteImageWebp, bildBreite, wochenendePng, siteLogoPng, siteFontPath, istBildArt, siteCssText, fotoFreigegeben, istLiveFenster, SITE_SW_JS, SITE_APP_JS, SITE_THEME_JS, type SiteTeamLink } from '../lib/handballSite';
+import { siteConfig, siteRootUrl, istLiveFenster } from '../lib/handballSiteBasis';
+import { siteTeam, renderSiteHtml, fotoFreigegeben, type SiteTeamLink } from '../lib/handballSite';
+import { renderStartManifest, renderFeedXml, renderSiteIcs, renderManifest } from '../lib/handballSiteFeeds';
+import { siteImagePng, siteImageWebp, bildBreite, wochenendePng, siteLogoPng, siteFontPath, istBildArt, siteCssText } from '../lib/handballSiteDateien';
+import { SITE_SW_JS, SITE_APP_JS, SITE_THEME_JS, inhaltsHash } from '../lib/handballSiteAssets';
 import { renderSpielHtml, renderStartHtml, renderTafelHtml } from '../lib/handballSitePages';
 import { fotoJpeg } from '../lib/clubdesk';
 import { timingSafeEqual } from 'node:crypto';
-import { inhaltsHash } from '../lib/handballSiteAssets';
 import {
   sitePushConfig, saveSiteSubscription, deleteSiteSubscription, siteSubscriptionExists, countSiteSubscribers, sendSiteWelcome, istLead, istMode, bereinigeThemen, CLUB, type SiteSubscriber,
 } from '../lib/handballSitePush';
-import { readPalette, readTeamIds, logoDataUri, logoVersion } from '../lib/handballTeam';
+import { readPalette, readTeamIds } from '../lib/handballTeam';
+import { logoDataUri, logoVersion } from '../lib/handballLogos';
 import { zwischengespeichert } from '../lib/bildCache';
 import sharp from 'sharp';
 import { handballOverview, seitenUebersicht } from '../lib/handballSicht';

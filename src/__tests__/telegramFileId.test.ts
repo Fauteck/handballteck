@@ -13,7 +13,7 @@ process.env.PUBLIC_URL = 'https://todo.test.local';
 process.env.TELEGRAM_BOT_TOKEN = '123:test';
 
 const ORIGINAL_FETCH = global.fetch;
-let senders: typeof import('../lib/handballBot')['__defaultSendersForTests'];
+let senders: typeof import('../lib/handballBotSenden')['__defaultSendersForTests'];
 
 type Aufruf = { method: string; multipart: boolean; body: Record<string, unknown> | null };
 const aufrufe: Aufruf[] = [];
@@ -22,7 +22,7 @@ let lehneFileIdAb = false;
 beforeAll(async () => {
   const { runMigrations } = await import('../db/migrate');
   runMigrations();
-  ({ __defaultSendersForTests: senders } = await import('../lib/handballBot'));
+  ({ __defaultSendersForTests: senders } = await import('../lib/handballBotSenden'));
 });
 
 afterAll(() => {

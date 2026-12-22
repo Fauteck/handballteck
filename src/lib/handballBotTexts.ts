@@ -8,9 +8,11 @@
 import { escapeHtml, type InlineKeyboard } from './telegramClient';
 import { siteEnabled, siteUrl, publicUrl } from '../config';
 import { type HandballLineup, type HandballLineupSide, type HandballMatch, type HandballMatchEvents } from './handballNetClient';
-import { rosterFor, playerNames, matchTopScorers, playerMatchLog, tendenzReferenz, type HandballChangeView, type HandballPlayerStats, type HandballRosterName, type HandballPlayerGame } from './handballTeam';
-import { ohneTestspiele, type HandballMatchView, type HandballTeamView, type HandballStandingsView } from './handballSicht';
-import type { HandballVenue } from './handballBot';
+import { rosterFor, playerNames, matchTopScorers, playerMatchLog, tendenzReferenz, type HandballPlayerStats, type HandballRosterName, type HandballPlayerGame } from './handballStatistik';
+import { type HandballChangeView } from './handballTeam';
+import { type HandballMatchView, type HandballTeamView, type HandballStandingsView } from './handballSicht';
+import { ohneTestspiele } from './handballSaison';
+import type { HandballVenue } from './handballBotSenden';
 
 // ---------------------------------------------------------------------------
 // Texte — exportiert, weil sie das sind, was man testet

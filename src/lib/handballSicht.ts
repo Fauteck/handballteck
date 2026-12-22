@@ -12,9 +12,8 @@ import { handball_team_match, handball_standings } from '../db/schema';
 import { teamLabelAusConfig, konfigurationsStand, teamGroups } from '../config';
 import { sourceTimeToUtc, type HandballLiveState, type HandballMatchEventItem, type HandballStandingRow } from './handballNetClient';
 import { laufendeSaison, ohneTestspiele } from './handballSaison';
-import { ausTeamSicht, laeuftGerade, anzeigeName, torfolgeAusZeile, readTeamIds, NACHFASSEN_BIS_MS, gewerteteSpiele } from './handballTeam';
-
-export { istTestspiel, ohneTestspiele } from './handballSaison';
+import { ausTeamSicht, laeuftGerade, torfolgeAusZeile, readTeamIds, NACHFASSEN_BIS_MS, gewerteteSpiele } from './handballTeam';
+import { anzeigeName } from './handballNamen';
 
 // ---------------------------------------------------------------------------
 // Sicht für den Tab

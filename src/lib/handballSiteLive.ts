@@ -7,7 +7,7 @@
  * Spielseite (`handballSitePages.ts`).
  */
 import { clubName } from '../config';
-import { playerNames } from './handballTeam';
+import { playerNames } from './handballStatistik';
 import { type HandballTeamView, type HandballMatchView, type HandballLiveView } from './handballSicht';
 import type { HandballLiveSpieler, HandballMatchEventItem } from './handballNetClient';
 import { h, DATUM_LANG, ZEIT, gegnerVon, routenLinks, ico } from './handballSiteBasis';
