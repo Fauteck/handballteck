@@ -824,6 +824,20 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
     expect(kb.inline_keyboard.flat().map(b => b.text)).not.toContain('📰 Bericht');
   });
 
+  it('führt mit „Spielseite“ auf die eigene Seite, mit „handball.net“ zur Quelle (UXA-4-217)', async () => {
+    const { handballOverview } = await import('../lib/handballSicht');
+    legeSpiel({ status: 'finished', score_home: 30, score_away: 22 });
+    const m = handballOverview().teams[0]!.matches[0]!;
+    const ziele = () => Object.fromEntries(bot.endstandTastatur(TEAM, m).inline_keyboard.flat().filter(k => 'url' in k).map(k => [k.text, (k as { url: string }).url]));
+    expect(ziele()).toEqual({ Spielseite: `https://todo.test.local/${TEAM}/spiel/m1`, 'handball.net': m.url });
+    expect(m.url).toMatch(/^https:\/\/www\.handball\.net\//);
+    // Auch der Verweis im Text nennt die fremde Seite beim Namen.
+    expect(bot.textEndstand(handballOverview().teams[0]!, m, null)).toContain(`<a href="${m.url}">handball.net</a>`);
+    // Ohne Microsite gibt es keine eigene Seite, also auch keinen Knopf mit diesem Namen.
+    process.env.SITE_ENABLED = 'false';
+    try { expect(ziele()).toEqual({ 'handball.net': m.url }); } finally { delete process.env.SITE_ENABLED; }
+  });
+
   it('nennt im Endstand Spieler des Spiels, erstes Saisontor und die Tabellenbewegung', async () => {
     legeKader();
     const now = new Date().toISOString();
@@ -1258,7 +1272,7 @@ describe('Matchday-Optik', () => {
     expect(hilfe).toContain('cmd:torjaeger');
     expect(hilfe).not.toContain('Torschützen');
     expect(hilfe).not.toContain('"cmd:spieler"');
-    const endstand = JSON.stringify(bot.endstandTastatur({ url: 'https://x', report_url: null } as never));
+    const endstand = JSON.stringify(bot.endstandTastatur(TEAM, { match_id: 'm1', url: 'https://x', report_url: null } as never));
     expect(endstand).toContain('Torjäger');
     expect(endstand).not.toContain('Torschützen');
   });

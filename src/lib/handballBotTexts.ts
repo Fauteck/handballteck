@@ -171,9 +171,18 @@ function routenKnopf(m: HandballMatchView): { text: string; url: string } | null
  * solange die Microsite nicht freigegeben ist.
  */
 export function liveSeiteUrl(teamId: string): string | null {
-  if (!siteEnabled()) return null;
-  const wurzel = siteUrl() ?? publicUrl();
-  return `${wurzel}/${encodeURIComponent(teamId)}/#naechstes`;
+  const seite = teamSeiteUrl(teamId);
+  return seite && `${seite}#naechstes`;
+}
+
+/** Die eigene Seite eines Spiels auf der Microsite, mit Verlauf und Torschützen; null, solange sie nicht freigegeben ist. */
+export function spielSeiteUrl(teamId: string, matchId: string): string | null {
+  const seite = teamSeiteUrl(teamId);
+  return seite && `${seite}spiel/${encodeURIComponent(matchId)}`;
+}
+
+function teamSeiteUrl(teamId: string): string | null {
+  return siteEnabled() ? `${siteUrl() ?? publicUrl()}/${encodeURIComponent(teamId)}/` : null;
 }
 
 /** Route und Live-Seite in einer Zeile — was davon da ist. */
@@ -373,7 +382,7 @@ export function textEndstand(team: HandballTeamView, m: HandballMatchView, seite
   }
   if (extras.bewegung) zeilen.push(`📊 ${escapeHtml(extras.bewegung)}`);
   zeilen.push(escapeHtml(wo(m)));
-  zeilen.push(`<a href="${m.url}">Spielseite auf handball.net</a>`);
+  zeilen.push(`<a href="${m.url}">handball.net</a>`);
   return zeilen.join('\n');
 }
 
@@ -679,10 +688,12 @@ export function modusTastatur(): InlineKeyboard {
   return { inline_keyboard: [[knopf('Alles', 'modus', 'alles'), knopf('Nur Ergebnisse', 'modus', 'ergebnisse')]] };
 }
 
-export function endstandTastatur(m: HandballMatchView): InlineKeyboard {
+/** Unter dem Endstand. „Spielseite“ ist wie auf der Microsite immer die eigene Seite, die fremde heißt „handball.net“ (UXA-4-217). */
+export function endstandTastatur(teamId: string, m: HandballMatchView): InlineKeyboard {
   const zeilen: InlineKeyboard['inline_keyboard'] = [[knopf('📊 Tabelle', 'tabelle'), knopf('🥇 Torjäger', 'torjaeger')]];
-  const links = [{ text: 'Spielseite', url: m.url }, ...(m.report_url ? [{ text: 'Bogen (PDF)', url: m.report_url }] : [])];
-  zeilen.push(links);
+  const eigene = spielSeiteUrl(teamId, m.match_id);
+  if (eigene) zeilen.push([{ text: 'Spielseite', url: eigene }]);
+  zeilen.push([{ text: 'handball.net', url: m.url }, ...(m.report_url ? [{ text: 'Bogen (PDF)', url: m.report_url }] : [])]);
   return { inline_keyboard: zeilen };
 }
 

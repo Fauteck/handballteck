@@ -940,6 +940,9 @@ describe('Handball-Microsite', () => {
     // Im Abschnitt führt nichts mehr aus der Seite hinaus, auch nicht im Kalender.
     expect(plan).not.toMatch(/target="_blank"|href="https?:/);
     expect(plan).toMatch(/<a class="tag(?: heute)? mit" href="\.\/spiel\/m3"[^>]*aria-label="[^"]*Heimspiel gegen HV Erftstadt, \d\d:\d\d Uhr">/);
+    // „Spielseite“ heißt nur die eigene Seite, wie im Bot (UXA-4-217).
+    for (const [, ziel] of html.matchAll(/<a [^>]*href="([^"]*)"[^>]*>Spielseite[^<]*<\/a>/g)) expect(ziel).toMatch(/^\.\/spiel\//);
+    expect(html).not.toContain('Spielseite auf handball.net');
     // Wer weiter zur Quelle will, findet sie auf der Spielseite, mit Namen.
     expect((await get(`/${TEAM}/spiel/m3`)).body).toMatch(/target="_blank" rel="noopener noreferrer">Auf handball\.net<\/a>/);
   });

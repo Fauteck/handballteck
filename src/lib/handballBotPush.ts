@@ -237,7 +237,7 @@ async function faelligeVerschicken(out: HandballBotPushResult, sicht: HandballOv
         // Gewertet ohne Stand (nur die Tabelle zählt es): ein Satz, keine Karte.
         if (m.rated && !mitStand) {
           if (jetzt - start > RATED_MAX_AGE_MS) continue;
-          const n = await rundsenden(textEndstand(team, m, null), deps, endstandTastatur(m), fuerTeam(team.team_id, ALLE), 'endstand');
+          const n = await rundsenden(textEndstand(team, m, null), deps, endstandTastatur(team.team_id, m), fuerTeam(team.team_id, ALLE), 'endstand');
           out.messages++; out.recipients += n;
           continue;
         }
@@ -279,8 +279,8 @@ async function faelligeVerschicken(out: HandballBotPushResult, sicht: HandballOv
         // Zum Sieg Konfetti — nur in privaten Chats, siehe `mitEffekt`.
         const effekt = m.won === true ? KONFETTI_EFFECT_ID : null;
         const zustellung = png
-          ? await rundsendenBild(png, text, 'endstand.png', deps, endstandTastatur(m), fuerTeam(team.team_id, ALLE), 'endstand', gif, effekt)
-          : await anAlle(chatId => mitEffekt(chatId, effekt, x => deps.send(chatId, text, endstandTastatur(m), x)), fuerTeam(team.team_id, ALLE), 'endstand', runde);
+          ? await rundsendenBild(png, text, 'endstand.png', deps, endstandTastatur(team.team_id, m), fuerTeam(team.team_id, ALLE), 'endstand', gif, effekt)
+          : await anAlle(chatId => mitEffekt(chatId, effekt, x => deps.send(chatId, text, endstandTastatur(team.team_id, m), x)), fuerTeam(team.team_id, ALLE), 'endstand', runde);
         out.messages++; out.recipients += zustellung.count;
         // Ein Sieg bekommt eine Reaktion auf die eigene Nachricht — Beiwerk, das lebendig wirkt.
         if (m.won === true && deps.react) {

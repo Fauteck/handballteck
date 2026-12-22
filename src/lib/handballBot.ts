@@ -24,8 +24,8 @@
  *   `fetchRoster`). Die Liste erscheint rund zwei Minuten vor dem Anwurf,
  *   deshalb wird ab fünf Minuten davor bis eine halbe Stunde danach je Takt
  *   einmal nachgesehen.
- * - **Endstand** nach dem Abpfiff — mit Torschützen und dem Link zur
- *   Spielseite.
+ * - **Endstand** nach dem Abpfiff — mit Torschützen und den Knöpfen zur
+ *   eigenen Spielseite und zu handball.net.
  * - Seit dem 27.09.2026 dazu: **Halbzeitstand** (aus der Torfolge, ein Blick
  *   ab Anwurf plus 27 Minuten), **Verlegungen und Absagen**
  *   (was der Abruf an einem gespeicherten Spiel geändert vorfindet), ein
