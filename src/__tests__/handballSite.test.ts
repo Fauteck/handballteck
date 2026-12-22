@@ -657,6 +657,40 @@ describe('Handball-Microsite', () => {
     expect(ruhig.headers['cache-control']).toBe('public, max-age=60');
   });
 
+  it('nennt den Kader und die Torschützen auch als Text (UXA-2-205)', async () => {
+    const jetzt = new Date().toISOString();
+    const person = (id: string, vorname: string, nachname: string, nummer: number | null, role = 'player') => ({ id: `${TEAM}:${id}`, team_id: TEAM, player_id: id, first_name: vorname, last_name: nachname, number: nummer, role, season_id: 2627, updated_at: jetzt });
+    db.insert(schema.handball_roster).values([
+      person('p1', 'Erika', 'Muster', 7), person('p2', 'Mia', 'Beispiel & Co', null), person('p3', 'Ida', 'Ohne', null), person('s1', 'Tom', 'Trainer', null, 'staff'),
+      ...Array.from({ length: 13 }, (_, i) => person(`q${i}`, 'Werferin', `Nummer${i + 20}`, i + 20)),
+    ]).run();
+    const tore = (playerId: string, number: number, goals: number, mehr = {}) => ({ id: `${TEAM}:m1:${playerId}`, team_id: TEAM, match_id: 'm1', player_id: playerId, number, goals, updated_at: jetzt, ...mehr });
+    db.insert(schema.handball_match_player).values([
+      tore('p1', 7, 30, { seven_meter_goals: 2 }), tore('p2', 11, 0, { is_goalkeeper: true }), ...Array.from({ length: 13 }, (_, i) => tore(`q${i}`, i + 20, 14 - i)),
+    ] as never).run();
+    try {
+      const html = (await get(`/${TEAM}/`)).body;
+      const abschnitt = (id: string) => { const ab = html.slice(html.indexOf(`id="${id}"`)); return ab.slice(0, ab.indexOf('</section>')); };
+      const team = abschnitt('team');
+      expect(team).toContain('bild/kader.');
+      expect(team).toContain('<li><span class="nr">7</span><span>Erika Muster</span></li>');
+      expect(team).toMatch(/<span class="nr">11\*<\/span><span>Mia Beispiel &amp; Co <span class="muted small">Tor<\/span>/);
+      expect(team).toContain('* Nummer aus der letzten Aufstellung');
+      expect(team).toMatch(/ohne Nummer<\/span><\/span><span>Ida Ohne/);
+      expect(team).toContain('<b>Trainer:</b> Tom Trainer');
+      expect(team.match(/<li>/g)).toHaveLength(16);
+      const statistiken = abschnitt('statistiken');
+      const liste = statistiken.slice(statistiken.indexOf('<ol class="schuetzen">'));
+      expect(liste).toContain('<span class="nr">7</span><span>Erika Muster</span></span><b>30 Tore <span class="muted small">2× 7m · 1 Sp.</span></b>');
+      // Nur, wer auch im Bild steht: zwölf Zeilen.
+      expect(liste.match(/<li>/g)).toHaveLength(12);
+      expect(liste).not.toContain('Nummer32');
+    } finally {
+      db.delete(schema.handball_match_player).run();
+      db.delete(schema.handball_roster).run();
+    }
+  });
+
   it('zeigt die Kadergrafik im Abschnitt „Team" — nur mit Spielernamen', async () => {
     db.insert(schema.handball_roster).values({ id: `${TEAM}:p1`, team_id: TEAM, player_id: 'p1', first_name: 'Erika', last_name: 'Muster', number: 7, role: 'player', season_id: 2627, updated_at: new Date().toISOString() }).run();
     try {

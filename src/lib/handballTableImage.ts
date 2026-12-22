@@ -1151,7 +1151,7 @@ export interface ScorersImageInput {
 }
 
 const SCORER_ROW_H = 36;
-const SCORER_MAX = 12;
+export const SCORER_MAX = 12;
 /**
  * Die Namensspalte: mindestens 190 px, sonst so breit, wie der längste Name
  * braucht — bis zu 300 px, dann bleibt dem Balken noch die Hälfte des Bilds.

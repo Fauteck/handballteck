@@ -39,11 +39,11 @@
 
 import { sitePhotos, siteImprintUrl, sitePrivacyUrl, clubName } from '../config';
 import { vereinsName } from './handballNamen';
-import { playerNames, playerStats, playerMatchLog, tendenzReferenz } from './handballStatistik';
+import { playerNames, playerStats, playerMatchLog, rosterFor, tendenzReferenz, type HandballPlayerStats } from './handballStatistik';
 import { readPalette, opponentFormFor } from './handballTeam';
 import { seitenUebersicht, aktuellesSpiel, HANDBALL_GROUPS, NACHLAUF_FEST_MS, type HandballGroup, type HandballTeamView, type HandballMatchView } from './handballSicht';
 import { ohneTestspiele } from './handballSaison';
-import { vervollstaendigePalette } from './handballTableImage';
+import { vervollstaendigePalette, SCORER_MAX } from './handballTableImage';
 import { bildKader, bildVerlauf, bildSaison } from './handballBotImages';
 import { textSaison, alsKlartext } from './handballBotTexts';
 import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
@@ -525,7 +525,29 @@ export function fotoFreigegeben(team: HandballTeamView, wer: string, vorschau: b
 }
 
 /**
- * „Team": wer spielt — Gruppenbild, Kadergrafik und
+ * UXA-2-205: Der Kader als Text — dieselben Namen und Nummern, die `bildKader` zeichnet (dieselbe
+ * Quelle, `rosterFor`), damit man sie am Telefon ohne Vergrößern liest und ein Screenreader sie nennt.
+ */
+function kaderListeHtml(teamId: string): string {
+  const kader = rosterFor(teamId);
+  const spieler = kader.filter(r => r.role === 'player');
+  const stab = kader.filter(r => r.role === 'staff');
+  const zeilen = spieler.map(p => {
+    const rolle = [p.goalkeeper ? 'Tor' : '', p.captain ? 'Kapitän' : ''].filter(Boolean).join(', ');
+    return `<li><span class="nr">${p.number === null ? '<span aria-hidden="true">–</span><span class="sr-only">ohne Nummer</span>' : `${p.number}${p.numberSource === 'lineup' ? '*' : ''}`}</span><span>${h(p.name)}${rolle ? ` <span class="muted small">${rolle}</span>` : ''}</span></li>`;
+  }).join('');
+  return `<ul class="kaderliste" aria-label="Kader mit Rückennummern">${zeilen}</ul>
+  ${spieler.some(p => p.numberSource === 'lineup') ? '<p class="muted small abs-1">* Nummer aus der letzten Aufstellung</p>' : ''}
+  ${stab.length > 0 ? `<p class="abs-25"><b>${stab.length === 1 ? 'Trainer' : 'Trainer und Betreuer'}:</b> ${stab.map(s => h(s.name)).join(', ')}</p>` : ''}`;
+}
+
+/** Die Torschützen als Text: dieselben Zeilen wie im Bild (`renderScorersSvg`), also höchstens `SCORER_MAX`. */
+function torschuetzenListeHtml(stats: readonly HandballPlayerStats[]): string {
+  return `<ol class="schuetzen">${stats.filter(p => p.goals > 0).slice(0, SCORER_MAX).map(p => `<li><span class="wer"><span class="nr">${p.number}</span><span>${h(p.name)}</span></span><b>${p.goals} Tor${p.goals === 1 ? '' : 'e'} <span class="muted small">${p.sevenMeterGoals > 0 ? `${p.sevenMeterGoals}× 7m · ` : ''}${p.games} Sp.</span></b></li>`).join('')}</ol>`;
+}
+
+/**
+ * „Team": wer spielt — Gruppenbild, Kader als Grafik (zum Teilen) und als Liste und
  * die Porträts der Vereinsseite. Fotos in der Vorschau alle, öffentlich nach
  * Freigabe. Leer, wenn nichts davon da ist.
  */
@@ -543,7 +565,8 @@ function teamHtml(team: HandballTeamView, anhang: string, vorschau: boolean): st
   <h2>Team${vorschau && fotos ? ' <span class="badge">Vorschau</span>' : ''}</h2>
   ${k.zeile}
   ${gruppe ? `<img class="bild" src="./foto/gruppe.jpg${h(anhang)}" alt="${h(`Gruppenbild ${vereinsName(team.name)} ${team.label}`)}" loading="lazy" width="1600">` : ''}
-  ${kader ? bildHtml({ pfad: './bild/kader', alt: 'Kader', hoehe: 450, klasse: gruppe ? 'mt-14' : '' }) : ''}
+  ${kader ? `${bildHtml({ pfad: './bild/kader', alt: 'Kader als Bild, alle Namen stehen darunter', hoehe: 450, klasse: gruppe ? 'mt-14' : '' })}
+  ${kaderListeHtml(team.team_id)}` : ''}
   ${[...abschnitte].map(([titel, leute]) => `<h3 class="unter">${h(titel)}</h3>
   <ul class="portraets">${leute.map(p => `<li><img src="./foto/${h(p.contactId)}.jpg${h(anhang)}" alt="" loading="lazy" width="400" height="500"><b>${h(p.name)}</b>${p.position ? `<span>${h(p.position)}</span>` : ''}</li>`).join('')}</ul>`).join('')}
   ${fotos ? '<p class="muted small abs-25">Fotos: Vereinsseite der Wölfe Voreifel (ClubDesk).</p>' : ''}
@@ -561,7 +584,8 @@ function statistikenHtml(team: HandballTeamView): string {
   <h2>Statistiken</h2>
   ${k.zeile}
   ${verlauf ? `<h3 class="unter">Tore im Saisonverlauf</h3>${verlauf}` : ''}
-  ${bildHtml({ pfad: './bild/torjaeger', alt: 'Torschützen der Saison' })}
+  ${bildHtml({ pfad: './bild/torjaeger', alt: 'Torschützen der Saison als Bild, die Zahlen stehen darunter' })}
+  ${torschuetzenListeHtml(stats)}
 </section>`;
 }
 

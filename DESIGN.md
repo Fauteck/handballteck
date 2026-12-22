@@ -165,6 +165,7 @@ Der Kopf trägt als Ornament feine Diagonalstreifen und einen großen Kreisring 
 | Minileiste beim Scrollen | `.mini` | `heroHtml()`, gesteuert von `site-app.js` |
 | Sprungleiste | `nav.sprung` | `sprungleisteHtml()` (`handballSiteBasis.ts`) |
 | Karte / dunkle Spielkarte | `section.card`, `section.card.dark` (`.next`, `.live`, `.fazit`) | die `*Html()`-Funktionen je Abschnitt |
+| Kader und Torschützen als Text unter dem Bild | `ul.kaderliste`, `ol.schuetzen` (`.nr`) | `kaderListeHtml()`, `torschuetzenListeHtml()` |
 | Einklappen | `[data-klappe]`, `.vorschau`, `.klappe` | `klappe()` + `site-app.js` |
 | Knöpfe | `.btn`, `.btn.primary`, `.btn.ghost` (auf dunklem Grund), `.btn.teilen` | `teilenHtml()`, direkt im Markup |
 | Badge | `.badge`, `.badge.live` | im Markup |
