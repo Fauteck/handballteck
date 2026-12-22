@@ -160,7 +160,7 @@ Der Kopf trägt als Ornament feine Diagonalstreifen und einen großen Kreisring 
 | Baustein | Klassen | Erzeugt von |
 |---|---|---|
 | Kopf der Mannschafts- und Spielseite | `header.hero`, `.kicker`, `.teaminfo`, `.stats`/`.stat`, `.form`, `.theme`, `.initialen` | `heroHtml()` (`handballSite.ts`) |
-| Kopf der Start- und Tafelseite | `header.hero.start` | `renderStartHtml()`, `renderTafelHtml()` (`handballSitePages.ts`) |
+| Kopf der Start- und Tafelseite (im Hallenmonitor ohne Farbschalter und Bereichskästen) | `header.hero.start` | `renderStartHtml()`, `renderTafelHtml()` (`handballSitePages.ts`) |
 | Bereichskästen (Navigation) | `nav.kaesten(.flach)`, `.kasten`, `.kasten.alle`, `.kasten.leer`, `.liste` | `gruppenKaesten()` |
 | Minileiste beim Scrollen | `.mini` | `heroHtml()`, gesteuert von `site-app.js` |
 | Sprungleiste | `nav.sprung` | `sprungleisteHtml()` (`handballSiteBasis.ts`) |
@@ -191,7 +191,7 @@ Eine Mobil-Schwelle, eine Spalten-Schwelle — beide am Fenster gemessen.
 
 | Breite | Verhalten |
 |---|---|
-| ≤ 640 px | Telefon: Kopf ordnet Logo, Verein und Wege neu, Logo 72 px; `table.heim` wird zur Liste mit Etiketten aus `data-label`; `.hide-sm` verschwindet; Spielplan-Datum schmaler; Kalender und Spielstand kleiner |
+| ≤ 640 px | Telefon: Kopf ordnet Logo, Verein und Wege neu, Logo 72 px; `table.heim` wird zur Liste mit Etiketten aus `data-label`, die Tafel (`table.tafel`, außer im Hallenmonitor) zur kompakten Zeile ohne Etiketten; `.hide-sm` verschwindet; Spielplan-Datum schmaler; Kalender und Spielstand kleiner |
 | ≥ 900 px | Startseite: laufende Spiele (`#live .plan.mehrere`) in zwei Spalten |
 | ≥ 960 px | Zwei Spalten (`.col.main` + 400 px `.col.side`), Kopf dreispaltig mit Kacheln daneben, Logo 120 px, Karten mit mehr Innenabstand |
 

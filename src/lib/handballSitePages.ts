@@ -413,8 +413,9 @@ export function tafelZeilen(teams: readonly HandballTeamView[], now: Date, zeile
 /**
  * Die Abfahrtstafel (`/tafel/`): die nächsten Anwürfe aller Mannschaften wie
  * auf einer Anzeigetafel am Bahnhof — Zeit, Mannschaft, Gegner, Halle und der
- * Zustand (läuft, beendet, verlegt, neuer Termin). Mit `monitor` ist sie
- * der Hallenmonitor: große Schrift, nur die Tafel, lädt sich jede Minute neu.
+ * Zustand (läuft, beendet, verlegt, neuer Termin). Am Telefon ist jedes Spiel eine
+ * kompakte Zeile; Anschrift und Wettbewerb stehen dann nur auf der Spielseite (UXA-3-210).
+ * Mit `monitor` ist sie der Hallenmonitor: große Schrift, nur die Tafel, lädt sich jede Minute neu.
  */
 export function renderTafelHtml(teams: readonly HandballTeamView[], opts: { baseUrl: string; stand: string | null; now?: Date; monitor?: boolean }): string {
   const now = opts.now ?? new Date();
@@ -464,9 +465,12 @@ export function renderTafelHtml(teams: readonly HandballTeamView[], opts: { base
     ? `Die nächsten ${spiele.length} Spiele aller Mannschaften, auch unter der Woche`
     : 'Zurzeit ist kein Spiel angesetzt';
   const logo = logoPfad(erste.team_id, `../${encodeURIComponent(erste.team_id)}/`);
-  const kopf = `<header class="hero start"><div class="wrap">
+  // Im Hallenmonitor bedient niemand etwas: dort ohne Farbschalter und Mannschaftswahl.
+  const kopf = `<header class="hero start"><div class="wrap">${opts.monitor ? '' : `
+  <button type="button" class="theme" data-theme-toggle hidden aria-label="Farbschema: automatisch" title="Farbschema: automatisch">◐</button>`}
   <a class="heim" href="../" aria-label="Zur Startseite">${logo ? `<img class="logo" src="${logo}" alt="">` : `<div class="initialen" aria-hidden="true">${h(initialenVon(erste.name))}</div>`}</a>
-  <div class="verein"><a class="heim titel" href="../"><span class="kicker">${h(clubName())}</span></a></div>
+  <div class="verein"><a class="heim titel" href="../"><span class="kicker">${h(clubName())}</span></a></div>${opts.monitor ? '' : `
+  ${gruppenKaesten(teams.map(t => ({ id: t.team_id, label: t.label, group: t.group, url: `../${encodeURIComponent(t.team_id)}/` })), null, '', true, '../')}`}
   <div class="teaminfo">
     <h1>${h(titel)}</h1>
     <div class="sub">${h(beschreibung)}</div>

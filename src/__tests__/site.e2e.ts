@@ -143,6 +143,22 @@ describe('Microsite im Browser', () => {
     }
   }, 120_000);
 
+  it('zeigt auf der Tafel am Telefon jedes Spiel in höchstens 170 px und die Bereichskästen (UXA-3-210)', async () => {
+    const page = await browser.newPage({ viewport: { width: 375, height: 812 } });
+    const hoehen = () => page.evaluate(() => Array.from(document.querySelectorAll('table.tafel tbody tr:not(.tag)')).map(r => r.getBoundingClientRect().height));
+    await page.goto(`${basis}/tafel/`, { waitUntil: 'networkidle' });
+    expect((await hoehen()).length).toBeGreaterThan(0);
+    expect(Math.max(...await hoehen())).toBeLessThanOrEqual(170);
+    await page.click('.kasten[data-bereich] summary');
+    await page.click(`.kasten .liste a[href="../${TEAM}/"]`);
+    expect(new URL(page.url()).pathname).toBe(`/${TEAM}/`);
+    // Der Hallenmonitor behält Kopf und Zeilen.
+    await page.goto(`${basis}/tafel/?monitor=1`, { waitUntil: 'networkidle' });
+    expect(await page.locator('.kaesten, .hero .theme').count()).toBe(0);
+    expect(await page.isVisible('table.tafel td.geg small')).toBe(true);
+    await page.close();
+  });
+
   for (const breite of [320, 390]) {
     it(`passt bei ${breite} px ohne seitliches Scrollen, mit 44-px-Zielen und ohne Skriptfehler`, async () => {
       const ctx = await browser.newContext({ viewport: { width: breite, height: 800 }, reducedMotion: 'reduce', locale: 'de-DE' });
