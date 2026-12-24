@@ -24,6 +24,19 @@ In this repo that leaves code, `README.md`, `CLAUDE.md`, `DESIGN.md`, `.env.exam
 files with their runbook in `deploy/vps/`; there is no `docs/` folder, and concepts and
 decisions go to the wiki.
 
+## Freigabe-Klassen
+
+Gilt für jede Sitzung in diesem Repo, auch in der Cloud. Grund und volle Fassung:
+Wiki „Claude-Anweisung: Zusammenarbeit“.
+
+- **A, ohne OK:** Lesen und Prüfen. Arbeit im eigenen Branch oder Worktree, Commits dort,
+  Tests, Lint und Build, Push des Feature-Branches, PR als Entwurf.
+- **B, ein OK am Ende:** Merge, Publish und Ausrollen. Schreiben ins Wiki. Änderungen an
+  Todoteck-Aufgaben und in Home Assistant.
+- **C, einzeln und mit Rückweg:** Löschen, Migrationen, Umzüge. Alles auf Servern und NAS.
+  Senden und Veröffentlichen nach außen.
+- Im Zweifel gilt die höhere Klasse. Force-Push und Push auf den Hauptzweig nie ohne OK.
+
 ## Binding rules
 
 - **German user-facing text uses Umlauts** (ä, ö, ü, ß) — bot messages, the page,
