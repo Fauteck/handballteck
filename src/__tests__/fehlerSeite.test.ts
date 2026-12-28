@@ -91,7 +91,14 @@ describe('Zugriffsprotokoll (OBS-4-109)', () => {
     const { buildServer } = await import('../server');
     const laut = await buildServer({ logger: { level: 'info', stream: { write: (z: string) => { zeilen.push(JSON.parse(z) as Record<string, unknown>); } } } });
     laut.get('/__kaputt', async () => { throw new Error('innen kaputt'); });
-    laut.all('/__haengt', async (_request, reply) => { await new Promise(r => setTimeout(r, 1500)); return reply.send('ok'); });
+    // Hängt, bis der Aufrufer auflegt. Seine Frist läuft ab der Ankunft hier: Ab dem Absenden gezählt,
+    // fehlten unter Last die paar Millisekunden bis zur Schwelle, und der Test fiel ohne Grund durch.
+    const auflegen = new Map<string, () => void>();
+    laut.all('/__haengt', async (request, reply) => {
+      setTimeout(() => auflegen.get(String(request.headers['x-wer']))?.(), Number(request.headers['x-frist']));
+      await new Promise(r => reply.raw.once('close', r));
+      return reply.send('ok');
+    });
     laut.get('/__voll', async (_request, reply) => reply.code(503).send({ error: 'voll' }));
     laut.get('/__langsam', async (_request, reply) => { await new Promise(r => setTimeout(r, 1050)); return reply.send('ok'); });
     try {
@@ -109,12 +116,16 @@ describe('Zugriffsprotokoll (OBS-4-109)', () => {
       // Ab einer Sekunde eine Zeile, ob beantwortet oder vom Aufrufer abgebrochen; darunter keine.
       const adresse = await laut.listen({ port: 0, host: '127.0.0.1' });
       zeilen.length = 0;
-      const abgebrochen = (ms: number, init: RequestInit = {}): Promise<unknown> => fetch(`${adresse}/__haengt`, { ...init, signal: AbortSignal.timeout(ms) }).catch(() => undefined);
+      const abgebrochen = (wer: string, frist: number, init: RequestInit = {}): Promise<unknown> => {
+        const abbruch = new AbortController();
+        auflegen.set(wer, () => abbruch.abort());
+        return fetch(`${adresse}/__haengt`, { ...init, headers: { 'content-type': 'application/json', 'x-wer': wer, 'x-frist': String(frist) }, signal: abbruch.signal }).catch(() => undefined);
+      };
       await Promise.all([
         laut.inject({ url: '/__langsam' }),
-        abgebrochen(100),
-        abgebrochen(1020),
-        abgebrochen(1020, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }),
+        abgebrochen('kurz', 100),
+        abgebrochen('lang', 1050),
+        abgebrochen('lang-post', 1050, { method: 'POST', body: '{}' }),
       ]);
       await vi.waitFor(() => expect(zeilen).toHaveLength(3));
       const zeile = (method: string, url: string) => expect.objectContaining({ req: expect.objectContaining({ url, method }) });

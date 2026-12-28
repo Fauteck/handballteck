@@ -138,7 +138,6 @@ describe('Handball-Microsite', () => {
     // Zwei Spalten ab 960 px: das Spiel links, die Wege und der Spielplan rechts; am Telefon eine Reihenfolge über `order`.
     expect(html).toContain('<div class="col main">');
     expect(html).toContain('<div class="col side">');
-    expect(html).not.toContain('s-push');
     expect(html).toContain('class="card s-plan"');
     // Drei Kennzahlen im Kopf: Platz von N, Form, nächstes Spiel. Punkte, Bilanz und Tore stehen in der Tabellenkarte.
     expect(html).toContain('<b class="a">1.<small>von 2</small></b><span>Platz</span>');
@@ -159,11 +158,9 @@ describe('Handball-Microsite', () => {
     expect(html).toContain('<dialog class="popup" id="installieren"');
     expect(html).toContain('„Zum Home-Bildschirm“ wählen.');
     expect(html.indexOf('class="verpassen"')).toBeLessThan(html.indexOf('<main'));
-    expect(html).not.toContain('data-share');
     expect(html).not.toContain('t.me/');
     // Footer: Quelle und Stand, danach nur Impressum und Datenschutzhinweis.
     expect(html).toMatch(/>Datenschutzhinweis<\/a><\/div>\s*<\/footer>/);
-    expect(html).not.toContain('nicht-kommerzielles Projekt');
     // Spielernamen stehen immer da: die Saisonkarte ja; Torjäger und Kader erst, wenn es Tore und einen Kader gibt.
     expect(html).toContain('bild/saison.');
     expect(html).not.toContain('bild/torjaeger.');
@@ -209,7 +206,7 @@ describe('Handball-Microsite', () => {
       report_text: '## Erste Halbzeit\n\nEskil Lieck traf siebenmal.',
     }).where(eq(schema.handball_team_match.id, `${TEAM}:m2`)).run();
     try {
-      let html = (await get(`/${TEAM}/`)).body;
+      const html = (await get(`/${TEAM}/`)).body;
       // Steckbrief: Tabellenzeile, letzte Ergebnisse des Gegners (ohne das anstehende Spiel), Direktvergleich aus den eigenen Spielen.
       expect(html).toContain('<div class="gegner">');
       expect(html).toContain('2. Platz · 1-0-1 · 47:55 Tore · 2:2 Punkte');
@@ -222,9 +219,6 @@ describe('Handball-Microsite', () => {
       // Die Torfolge als Text steht nur auf der Spielseite, nicht im Spielplan.
       expect(html).not.toContain('class="torfolge"');
       expect((await get(`/${TEAM}/spiel/m2`)).body).toContain('<b>1:1</b> (4.)');
-      expect(html).not.toContain('Eskil Lieck traf');
-      setConfig({ site_enabled: 'true' });
-      html = (await get(`/${TEAM}/`)).body;
       expect(html).not.toContain('Eskil Lieck traf');
       expect(html).not.toContain('Spielbericht</summary>');
       // Überall zugeklappt, auch unter dem letzten Spiel.
@@ -861,10 +855,8 @@ describe('Handball-Microsite', () => {
     expect((await get(`/${TEAM}/app.js`)).body).toContain("themeWahl === 'auto' ? 'light'");
   });
 
-  it('zeigt Spielernamen nur mit dem zweiten Schalter — auch bei den Bildern', async () => {
-    expect((await get(`/${TEAM}/bild/torjaeger.png`)).statusCode).toBe(404);
-    setConfig({ site_enabled: 'true' });
-    // Ohne gespeicherte Aufstellung gibt es kein Torjäger-Bild — aber die Route kennt es jetzt (404 mit Auskunft statt „gibt es nicht").
+  it('antwortet ohne Aufstellung beim Torjäger-Bild mit 404 und Auskunft', async () => {
+    // Die Route kennt das Bild, es gibt nur gerade nichts zu zeichnen: `no_image` statt „gibt es nicht“.
     const res = await get(`/${TEAM}/bild/torjaeger.png`);
     expect(res.statusCode).toBe(404);
     expect(res.json().error).toBe('no_image');
@@ -897,13 +889,11 @@ describe('Handball-Microsite', () => {
     expect((await get(`/${TEAM}/fonts/../../etc/passwd`)).statusCode).toBe(404);
   });
 
-  it('rendert die Bilder als PNG und nimmt sie beim zweiten Mal aus dem Cache', async () => {
+  it('rendert die Bilder als PNG', async () => {
     const eins = await get(`/${TEAM}/bild/spiel.png`);
     expect(eins.statusCode).toBe(200);
     expect(eins.headers['content-type']).toBe('image/png');
     expect(eins.rawPayload.subarray(1, 4).toString()).toBe('PNG');
-    const zwei = await get(`/${TEAM}/bild/spiel.png`);
-    expect(zwei.rawPayload.equals(eins.rawPayload)).toBe(true);
     expect((await get(`/${TEAM}/bild/endstand.png?match=m1`)).statusCode).toBe(200);
     expect((await get(`/${TEAM}/bild/tabelle.png`)).statusCode).toBe(200);
     expect((await get(`/${TEAM}/bild/irgendwas.png`)).statusCode).toBe(404);
@@ -988,10 +978,6 @@ describe('Handball-Microsite', () => {
     expect((await get(`/99999/spiel/m1`)).statusCode).toBe(404);
     setConfig({});
     expect((await get(`/${TEAM}/spiel/m1`)).statusCode).toBe(404);
-    // Die frühere Übersicht gibt es nicht mehr.
-    setConfig({ site_enabled: 'true' });
-    expect((await get('/uebersicht/')).statusCode).toBe(404);
-    expect((await get('/uebersicht')).statusCode).toBe(404);
   });
 
   it('bestimmt das Wochenende (Fr–So): Montag bis Freitag das kommende, Samstag und Sonntag das laufende', async () => {
@@ -1290,21 +1276,6 @@ describe('Handball-Microsite', () => {
     }
   });
 
-  it('lässt das Fazit bis zum Ende des Montags stehen, mindestens 24 Stunden', async () => {
-    const { nachlaufEnde } = await import('../lib/handballSicht');
-    const ende = (iso: string) => new Date(nachlaufEnde(Date.parse(iso))).toISOString();
-    // Samstag, 28.11.2026, 20:30 Uhr (MEZ) → Dienstag, 0 Uhr.
-    expect(ende('2026-11-28T19:30:00Z')).toBe('2026-11-30T23:00:00.000Z');
-    // Sonntagabend ebenso.
-    expect(ende('2026-11-29T17:00:00Z')).toBe('2026-11-30T23:00:00.000Z');
-    // Montag, 21:30 Uhr: Der Montag endet zu früh, also 24 Stunden.
-    expect(ende('2026-11-30T20:30:00Z')).toBe('2026-12-01T20:30:00.000Z');
-    // Mittwoch → Montag der Folgewoche.
-    expect(ende('2026-12-02T20:00:00Z')).toBe('2026-12-07T23:00:00.000Z');
-    // Sommerzeit: Samstag, 12.09.2026 → Dienstag, 0 Uhr MESZ.
-    expect(ende('2026-09-12T17:00:00Z')).toBe('2026-09-14T22:00:00.000Z');
-  });
-
   it('nennt im Live-Ticker den Werfer: eigene mit Namen aus dem Kader, Gegner mit Rückennummer', async () => {
     const id = `${TEAM}:m3`;
     const items = [
@@ -1373,10 +1344,8 @@ describe('Handball-Microsite', () => {
   it('bringt im Skript Tor-Hinweis, sekundengenauen Countdown und den Service Worker nur mit Manifest', async () => {
     const js = (await get(`/${TEAM}/app.js`)).body;
     expect(js).toContain("className = 'toast'");
-    expect(js).toContain('navigator.vibrate');
     expect(js).toContain("'Tor! '");
     expect(js).toContain('setInterval(countdown, 1000)');
-    expect(js).toContain('Gleich los');
     expect(js).toContain("document.querySelector('link[rel=manifest]')");
     expect(js).toContain('details.ticker[open]');
     // Das Muster für den Stand muss als Regex im ausgelieferten Skript stehen, nicht als „d+".

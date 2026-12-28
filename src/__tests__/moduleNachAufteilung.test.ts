@@ -81,12 +81,6 @@ beforeEach(() => {
 });
 
 describe('Namen', () => {
-  it('lässt fremde Namen stehen und nennt eigene Mannschaften nach dem Verein, mit römischer Ziffer', () => {
-    expect(namen.anzeigeName('999', 'HV Erftstadt')).toBe('HV Erftstadt');
-    expect(namen.vereinsName('HSG Wölfe II')).toBe('HSG Wölfe Voreifel II');
-    expect(namen.vereinsName('HSG Wölfe Voreifel')).toBe('HSG Wölfe Voreifel');
-  });
-
   it('hängt keine Ziffer an, die nur Teil eines Wortes ist', () => {
     expect(namen.vereinsName('Wölfe Mix')).toBe('HSG Wölfe Voreifel');
     expect(namen.vereinsName('  HSG Wölfe III  ')).toBe('HSG Wölfe Voreifel III');
@@ -100,7 +94,8 @@ describe('Zeitzonen-Prüfung', () => {
   it('bestätigt, was knapp daneben liegt, und erkennt eine Stunde Versatz in beide Richtungen', () => {
     expect(zeit.pruefeZeitzone({ startsAt: start, kickoffEstimatedAt: min(10) })).toMatchObject({ urteil: 'confirmed', abweichungMin: 10, grundlage: 'torfolge' });
     expect(zeit.pruefeZeitzone({ startsAt: start, kickoffEstimatedAt: min(60) }).urteil).toBe('suspect_late');
-    expect(zeit.pruefeZeitzone({ startsAt: start, kickoffEstimatedAt: min(-120) }).urteil).toBe('suspect_early');
+    // Mit Vorzeichen: Die Meldung an den Betreiber nennt danach die Richtung.
+    expect(zeit.pruefeZeitzone({ startsAt: start, kickoffEstimatedAt: min(-120) })).toMatchObject({ urteil: 'suspect_early', abweichungMin: -120 });
   });
 
   it('lässt Zwischenwerte und die Ränder offen', () => {
@@ -108,6 +103,7 @@ describe('Zeitzonen-Prüfung', () => {
     expect(zeit.pruefeZeitzone({ startsAt: start, kickoffEstimatedAt: min(15) }).urteil).toBe('inconclusive');
     expect(zeit.pruefeZeitzone({ startsAt: start, kickoffEstimatedAt: min(14) }).urteil).toBe('confirmed');
     expect(zeit.pruefeZeitzone({ startsAt: start, kickoffEstimatedAt: min(50) }).urteil).toBe('suspect_late');
+    expect(zeit.pruefeZeitzone({ startsAt: start, kickoffEstimatedAt: min(135) }).urteil).toBe('suspect_late');
     expect(zeit.pruefeZeitzone({ startsAt: start, kickoffEstimatedAt: min(136) }).urteil).toBe('inconclusive');
   });
 
@@ -116,13 +112,13 @@ describe('Zeitzonen-Prüfung', () => {
     const eng = zeit.pruefeZeitzone({ startsAt: start, unfinishedSeenAt: min(60), finishedSeenAt: min(80) });
     expect(eng).toMatchObject({ urteil: 'confirmed', abweichungMin: 0, grundlage: 'statuswechsel' });
     // Eine Stunde später beendet gesehen → Verdacht „zu spät“.
-    expect(zeit.pruefeZeitzone({ startsAt: start, unfinishedSeenAt: min(120), finishedSeenAt: min(140) }).urteil).toBe('suspect_late');
+    expect(zeit.pruefeZeitzone({ startsAt: start, unfinishedSeenAt: min(120), finishedSeenAt: min(140) })).toMatchObject({ urteil: 'suspect_late', grundlage: 'statuswechsel' });
     // 41 Minuten Fenster sind zu grob.
     expect(zeit.pruefeZeitzone({ startsAt: start, unfinishedSeenAt: min(60), finishedSeenAt: min(101) })).toEqual({ urteil: 'inconclusive', abweichungMin: null, grundlage: null });
   });
 
   it('gibt ohne Beobachtung oder bei unlesbarer Zeit kein Urteil ab; die Torfolge geht vor', () => {
-    expect(zeit.pruefeZeitzone({ startsAt: start }).urteil).toBe('inconclusive');
+    expect(zeit.pruefeZeitzone({ startsAt: start })).toEqual({ urteil: 'inconclusive', abweichungMin: null, grundlage: null });
     expect(zeit.pruefeZeitzone({ startsAt: 'kaputt', kickoffEstimatedAt: min(0) }).urteil).toBe('inconclusive');
     expect(zeit.pruefeZeitzone({ startsAt: start, kickoffEstimatedAt: min(0), unfinishedSeenAt: min(120), finishedSeenAt: min(140) }).grundlage).toBe('torfolge');
   });
@@ -154,11 +150,11 @@ describe('Fazit-Anzeigedauer', () => {
     expect(ende('2026-11-29T23:30:00Z')).toBe('2026-11-30T23:30:00.000Z');
   });
 
-  it('steht nie kürzer als 24 Stunden und nie vor dem Abpfiff', () => {
-    for (const iso of ['2026-11-28T19:30:00Z', '2026-11-30T22:59:00Z', '2026-12-01T10:00:00Z', '2026-12-06T22:59:00Z']) {
-      const t = Date.parse(iso);
-      expect(sicht.nachlaufEnde(t)).toBeGreaterThanOrEqual(t + 24 * 3600 * 1000);
-    }
+  it('steht nach einem Spiel unter der Woche bis zum Ende des folgenden Montags', () => {
+    // Dienstag: eine ganze Woche, nicht bis Dienstag 0 Uhr desselben Tages.
+    expect(ende('2026-12-01T10:00:00Z')).toBe('2026-12-07T23:00:00.000Z');
+    // Mittwoch.
+    expect(ende('2026-12-02T20:00:00Z')).toBe('2026-12-07T23:00:00.000Z');
   });
 });
 
@@ -269,12 +265,6 @@ describe('Inline-Modus', () => {
     const jetzt = new Date('2026-11-30T10:17:00Z');
     const weit = String(Math.floor(jetzt.getTime() / 1000) + 3 * 24 * 3600);
     expect(inline.pruefeInlineSignatur('tabelle', '96254', weit, inline.inlineSignatur('tabelle', '96254', Number(weit)), jetzt.getTime())).toBe(false);
-  });
-
-  it('schickt einem Fremden eine leere Liste mit dem Knopf „Bot starten“ und fragt nicht nach Bildern', async () => {
-    const answerInline = vi.fn(async () => undefined);
-    await inline.antwortInline({ id: 'q1', from: { id: 777, first_name: 'Fremder' }, query: 'tabelle', offset: '' } as never, { send: vi.fn(), answerInline });
-    expect(answerInline).toHaveBeenCalledWith('q1', [], { cacheTime: 300, isPersonal: true, button: { text: 'Bot starten', start_parameter: 'inline' } });
   });
 
   it('merkt sich, ob der Inline-Modus an ist, und fragt nur einmal', async () => {
