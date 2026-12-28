@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { unlinkSync } from 'fs';
 import type { PushPayload, PushResult, PushTarget } from '../lib/webPush';
 
 /**
@@ -14,8 +13,6 @@ import type { PushPayload, PushResult, PushTarget } from '../lib/webPush';
  * einmal, tote Subscriptions fliegen.
  */
 
-const DB_FILE = `/tmp/handball-site-${process.pid}.db`;
-process.env.DATABASE_PATH = DB_FILE;
 process.env.PUBLIC_URL = 'https://todo.test.local';
 delete process.env.TELEGRAM_BOT_TOKEN;
 delete process.env.TELEGRAM_INVITE_CODE;
@@ -90,7 +87,6 @@ describe('Handball-Microsite', () => {
 
   afterAll(async () => {
     await fastify.close();
-    try { unlinkSync(DB_FILE); } catch { /* egal */ }
   });
 
   beforeEach(() => {

@@ -1,13 +1,8 @@
-import { describe, it, expect, afterAll } from 'vitest';
-import { unlinkSync } from 'fs';
+import { describe, it, expect } from 'vitest';
 import type { HandballTeamView } from '../lib/handballSicht';
 
 /** Die Abfahrtstafel: welche Spiele sie zeigt (`tafelZeilen`) — reine Rechnung über die Übersicht. */
 
-const DB_FILE = `/tmp/handball-tafel-${process.pid}.db`;
-process.env.DATABASE_PATH = DB_FILE;
-
-afterAll(() => { try { unlinkSync(DB_FILE); } catch { /* egal */ } });
 
 /** Mittwoch, 18.11.2026, 12:00 Uhr in Deutschland. */
 const JETZT = new Date('2026-11-18T12:00:00+01:00');

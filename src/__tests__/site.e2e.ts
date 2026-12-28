@@ -12,13 +12,10 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { mkdirSync, unlinkSync } from 'fs';
-import { tmpdir } from 'os';
+import { mkdirSync } from 'fs';
 import { join } from 'path';
 import { chromium, type Browser, type Page } from 'playwright-core';
 
-const DB_FILE = join(tmpdir(), `handball-site-e2e-${process.pid}.db`);
-process.env.DATABASE_PATH = DB_FILE;
 process.env.PUBLIC_URL = 'http://127.0.0.1';
 process.env.TEAM_IDS = '96254=B-Jugend';
 process.env.SITE_ENABLED = 'true';
@@ -108,28 +105,28 @@ describe('Microsite im Browser', () => {
   afterAll(async () => {
     await browser?.close();
     await fastify?.close();
-    for (const f of [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`]) { try { unlinkSync(f); } catch { /* nicht da */ } }
   });
 
   it('verstößt auf keiner Seite gegen die CSP — auch nicht mit Stilen', async () => {
-    const page = await browser.newPage({ viewport: { width: 390, height: 844 } });
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const verstoesse: string[] = [];
-    page.on('console', m => { if (/Content Security Policy|Content-Security-Policy/i.test(m.text())) verstoesse.push(`${page.url()}: ${m.text().slice(0, 200)}`); });
-    for (const [, pfad] of [...SEITEN, ['fehler', '/gibt/es/nicht'] as const]) {
-      const res = await page.goto(`${basis}${pfad}`);
+    const oeffne = async (pfad: string): Promise<Page> => {
+      const page = await ctx.newPage();
+      page.on('console', m => { if (/Content Security Policy|Content-Security-Policy/i.test(m.text())) verstoesse.push(`${page.url()}: ${m.text().slice(0, 200)}`); });
+      const res = await page.goto(`${basis}${pfad}`, { waitUntil: 'networkidle' });
       expect(String(res?.headers()['content-security-policy']), pfad).toMatch(/style-src 'self' 'sha256-[^']+'(;|$)/);
-      await page.waitForLoadState('networkidle');
-    }
+      return page;
+    };
+    const [fehler] = await Promise.all([oeffne('/gibt/es/nicht'), ...SEITEN.map(([, pfad]) => oeffne(pfad))]);
     // Die Fehlerseite ist gestaltet angekommen: Ihr Stilblock gilt (Hash), der Knopf ist groß genug.
-    expect(await page.textContent('h1')).toBe('Diese Seite gibt es nicht');
-    expect(await page.evaluate(() => document.querySelector('a')!.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
+    expect(await fehler!.textContent('h1')).toBe('Diese Seite gibt es nicht');
+    expect(await fehler!.evaluate(() => document.querySelector('a')!.getBoundingClientRect().height)).toBeGreaterThanOrEqual(44);
     expect(verstoesse).toEqual([]);
-    await page.close();
+    await ctx.close();
   }, 60_000);
 
-  it('legt die Bilder ab, wenn SHOTS gesetzt ist', async () => {
-    if (!SHOTS) return;
-    const ziel = join(process.cwd(), 'shots', SHOTS);
+  it.runIf(SHOTS)('legt die Bilder ab, wenn SHOTS gesetzt ist', async () => {
+    const ziel = join(process.cwd(), 'shots', SHOTS!);
     mkdirSync(ziel, { recursive: true });
     for (const [breite, hoehe] of [[390, 844], [1440, 900]]) {
       for (const schema of ['light', 'dark'] as const) {
@@ -161,9 +158,8 @@ describe('Microsite im Browser', () => {
   });
 
   it('zeigt Symbol und Halle eines kommenden Spiels bei jeder Breite in derselben Zeile (UXA-3-211)', async () => {
-    const page = await browser.newPage();
-    for (const width of [320, 375, 768, 1440]) {
-      await page.setViewportSize({ width, height: 800 });
+    await Promise.all([320, 375, 768, 1440].map(async width => {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
       await page.goto(`${basis}/${TEAM}/spiel/m3`, { waitUntil: 'networkidle' });
       const [symbol, text] = await page.evaluate(() => {
         const bereich = document.createRange();
@@ -173,25 +169,27 @@ describe('Microsite im Browser', () => {
       });
       expect(symbol, `${width} px`).toBeGreaterThan(text[0]!);
       expect(symbol, `${width} px`).toBeLessThan(text[1]!);
-    }
-    await page.close();
+      await page.close();
+    }));
   });
 
   for (const breite of [320, 390]) {
     it(`passt bei ${breite} px ohne seitliches Scrollen, mit 44-px-Zielen und ohne Skriptfehler`, async () => {
       const ctx = await browser.newContext({ viewport: { width: breite, height: 800 }, reducedMotion: 'reduce', locale: 'de-DE' });
-      const page = await ctx.newPage();
       const fehler: string[] = [];
-      page.on('pageerror', e => fehler.push(e.message));
+      ctx.on('weberror', e => fehler.push(e.error().message));
       const befunde: string[] = [];
-      for (const [name, pfad] of SEITEN) {
+      await Promise.all(SEITEN.map(async ([name, pfad]) => {
+        const page = await ctx.newPage();
         const res = await page.goto(basis + pfad, { waitUntil: 'networkidle' });
         expect(res?.status(), pfad).toBe(200);
         const breiter = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         if (breiter > 0) befunde.push(`${name}: ${breiter} px zu breit`);
         for (const z of await zuKleineZiele(page)) befunde.push(`${name}: ${z}`);
-      }
+        await page.close();
+      }));
       // Der Monatskalender ist erst nach Aufklappen und Umschalten zu sehen.
+      const page = await ctx.newPage();
       await page.goto(`${basis}/${TEAM}/`, { waitUntil: 'networkidle' });
       if (await page.isVisible('#spielplan .klappe')) await page.click('#spielplan .klappe');
       await page.click('#spielplan [data-ansicht=kalender]');

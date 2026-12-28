@@ -1,6 +1,5 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
-import { unlinkSync } from 'fs';
 
 /**
  * Die Vereinsseite bei ClubDesk: Übersicht und Teamseite lesen. Die Vorlagen
@@ -8,7 +7,6 @@ import { unlinkSync } from 'fs';
  * echten Namen im Repo.
  */
 
-process.env.DATABASE_PATH = `/tmp/handball-clubdesk-${process.pid}.db`;
 
 // Kein Netz im Test: die Vereinsseite kommt aus den Vorlagen unten.
 const netz = vi.hoisted(() => ({ seiten: new Map<string, string>(), bild: Buffer.alloc(0) }));
@@ -30,10 +28,6 @@ beforeAll(async () => {
   runMigrations();
   netz.bild = await (await import('sharp')).default({ create: { width: 8, height: 8, channels: 3, background: '#888' } }).png().toBuffer();
   cd = await import('../lib/clubdesk');
-});
-
-afterAll(() => {
-  for (const f of ['', '-wal', '-shm']) { try { unlinkSync(`${process.env.DATABASE_PATH}${f}`); } catch { /* nicht da */ } }
 });
 
 const UEBERSICHT = `

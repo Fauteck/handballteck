@@ -7,10 +7,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { unlinkSync } from 'fs';
 
-const DB_FILE = `/tmp/handball-module-${process.pid}.db`;
-process.env.DATABASE_PATH = DB_FILE;
 process.env.PUBLIC_URL = 'https://todo.test.local';
 process.env.TELEGRAM_BOT_TOKEN = '123:test';
 delete process.env.TEAM_IDS; delete process.env.CLUB_TEAM_IDS; delete process.env.CLUB_NAME;
@@ -69,7 +66,6 @@ beforeAll(async () => {
 afterAll(() => {
   global.fetch = ORIGINAL_FETCH;
   delete process.env.TELEGRAM_BOT_TOKEN;
-  try { unlinkSync(DB_FILE); } catch { /* egal */ }
 });
 
 beforeEach(() => {

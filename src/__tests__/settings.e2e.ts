@@ -6,11 +6,8 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { unlinkSync } from 'fs';
 import { chromium, type Browser, type Page } from 'playwright-core';
 
-const DB_FILE = `/tmp/handball-settings-e2e-${process.pid}.db`;
-process.env.DATABASE_PATH = DB_FILE;
 process.env.PUBLIC_URL = 'http://127.0.0.1';
 process.env.TEAM_IDS = '96254=B-Jugend';
 process.env.ADMIN_USER = 'chef';
@@ -49,7 +46,6 @@ describe('Einstellungsseite im Browser', () => {
   afterAll(async () => {
     await browser?.close();
     await fastify?.close();
-    for (const f of [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`]) { try { unlinkSync(f); } catch { /* nicht da */ } }
   });
 
   it('meldet an und zeigt die Tabs barrierearm', async () => {

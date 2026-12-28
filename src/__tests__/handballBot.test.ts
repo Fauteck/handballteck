@@ -9,12 +9,9 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { unlinkSync } from 'fs';
 import { eq } from 'drizzle-orm';
 import { themeFor } from '../lib/handballTableImage';
 
-const DB_FILE = `/tmp/handball-bot-test-${process.pid}.db`;
-process.env.DATABASE_PATH = DB_FILE;
 process.env.PUBLIC_URL = 'https://todo.test.local';
 delete process.env.TELEGRAM_BOT_TOKEN;
 delete process.env.TELEGRAM_INVITE_CODE;
@@ -178,7 +175,6 @@ beforeAll(async () => {
 
 afterAll(() => {
   global.fetch = ORIGINAL_FETCH;
-  try { unlinkSync(DB_FILE); } catch { /* egal */ }
 });
 
 beforeEach(async () => {

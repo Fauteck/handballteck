@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import { createECDH, randomBytes } from 'crypto';
-import { unlinkSync } from 'fs';
 
 /**
  * SEC-3-004: Wie ein Push ohne HTTP-Status gewertet wird. Ein Netzwerkfehler
@@ -10,8 +9,6 @@ import { unlinkSync } from 'fs';
  * des Push-Dienstes löschte Anmeldungen.
  */
 
-const DB_FILE = `/tmp/handball-webpush-${process.pid}.db`;
-process.env.DATABASE_PATH = DB_FILE;
 process.env.PUBLIC_URL = 'https://todo.test.local';
 
 const sendNotification = vi.fn();
@@ -38,7 +35,6 @@ beforeAll(async () => {
 afterAll(() => {
   delete process.env.VAPID_PUBLIC_KEY;
   delete process.env.VAPID_PRIVATE_KEY;
-  try { unlinkSync(DB_FILE); } catch { /* egal */ }
 });
 
 describe('Web-Push: Fehler ohne HTTP-Status', () => {

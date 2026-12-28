@@ -2,14 +2,9 @@
  * Die Antworten für „gibt es nicht“ und für Fehler des Dienstes (`lib/fehlerSeite.ts`):
  * eine Seite für Menschen, JSON für alles andere, und nie der Text einer Ausnahme.
  */
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'handballteck-fehler-'));
-process.env.DATABASE_PATH = path.join(tmp, 'test.db');
 process.env.PUBLIC_URL = 'https://handball.test.local';
 delete process.env.TEAM_IDS;
 delete process.env.ADMIN_PASSWORD;
@@ -27,9 +22,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await fastify.close();
-  const { sqlite } = await import('../db');
-  sqlite.close();
-  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 const alsBrowser = { accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' };
@@ -114,14 +106,22 @@ describe('Zugriffsprotokoll (OBS-4-109)', () => {
       expect(voll).toHaveLength(1);
       expect(voll[0]).toMatchObject({ reqId: expect.any(String), res: { statusCode: 503 } });
       expect(await nach('/gibt/es/nicht')).toHaveLength(1);
-      expect(await nach('/__langsam')).toHaveLength(1);
-      // Abgebrochen, bevor die Antwort da ist: nur ab einer Sekunde eine Zeile.
+      // Ab einer Sekunde eine Zeile, ob beantwortet oder vom Aufrufer abgebrochen; darunter keine.
       const adresse = await laut.listen({ port: 0, host: '127.0.0.1' });
       zeilen.length = 0;
-      for (const ms of [100, 1020]) await fetch(`${adresse}/__haengt`, { signal: AbortSignal.timeout(ms) }).catch(() => undefined);
-      await fetch(`${adresse}/__haengt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(1020) }).catch(() => undefined);
-      await new Promise(r => setTimeout(r, 100));
-      expect(zeilen.filter(z => z.msg === 'Anfrage abgebrochen')).toEqual(['GET', 'POST'].map(method => expect.objectContaining({ req: expect.objectContaining({ url: '/__haengt', method }) })));
+      const abgebrochen = (ms: number, init: RequestInit = {}): Promise<unknown> => fetch(`${adresse}/__haengt`, { ...init, signal: AbortSignal.timeout(ms) }).catch(() => undefined);
+      await Promise.all([
+        laut.inject({ url: '/__langsam' }),
+        abgebrochen(100),
+        abgebrochen(1020),
+        abgebrochen(1020, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' }),
+      ]);
+      await vi.waitFor(() => expect(zeilen).toHaveLength(3));
+      const zeile = (method: string, url: string) => expect.objectContaining({ req: expect.objectContaining({ url, method }) });
+      expect(zeilen.filter(z => z.msg !== 'Anfrage abgebrochen')).toEqual([zeile('GET', '/__langsam')]);
+      const abbrueche = zeilen.filter(z => z.msg === 'Anfrage abgebrochen');
+      expect(abbrueche).toHaveLength(2);
+      expect(abbrueche).toEqual(expect.arrayContaining([zeile('GET', '/__haengt'), zeile('POST', '/__haengt')]));
     } finally { await laut.close(); }
   });
 });
