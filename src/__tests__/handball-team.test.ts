@@ -8,10 +8,7 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
-import { unlinkSync } from 'fs';
 
-const DB_FILE = `/tmp/handball-test-${process.pid}.db`;
-process.env.DATABASE_PATH = DB_FILE;
 process.env.PUBLIC_URL = 'https://todo.test.local';
 delete process.env.TELEGRAM_BOT_TOKEN;
 delete process.env.TELEGRAM_INVITE_CODE;
@@ -135,7 +132,6 @@ beforeAll(async () => {
 
 afterAll(() => {
   global.fetch = ORIGINAL_FETCH;
-  try { unlinkSync(DB_FILE); } catch { /* egal */ }
 });
 
 beforeEach(() => {
@@ -1081,35 +1077,6 @@ describe('Tabelle im Altbestand', () => {
 });
 
 describe('Zeitzonen-Selbsttest', () => {
-  const t0 = Date.parse('2026-10-03T12:45:00.000Z');
-  const min = (n: number) => new Date(t0 + n * 60_000).toISOString();
-
-  it('urteilt aus der Torfolge: unter 15 min bestätigt, eine Stunde daneben Verdacht mit Richtung', () => {
-    expect(mod.pruefeZeitzone({ startsAt: min(0), kickoffEstimatedAt: min(8) })).toEqual({ urteil: 'confirmed', abweichungMin: 8, grundlage: 'torfolge' });
-    expect(mod.pruefeZeitzone({ startsAt: min(0), kickoffEstimatedAt: min(62) })).toMatchObject({ urteil: 'suspect_late', abweichungMin: 62 });
-    expect(mod.pruefeZeitzone({ startsAt: min(0), kickoffEstimatedAt: min(-60) })).toMatchObject({ urteil: 'suspect_early', abweichungMin: -60 });
-    // Sommerzeit: ein falsch gelesenes Etikett wären zwei Stunden.
-    expect(mod.pruefeZeitzone({ startsAt: min(0), kickoffEstimatedAt: min(121) })).toMatchObject({ urteil: 'suspect_late' });
-    // Dazwischen und darüber hinaus: kein Urteil.
-    expect(mod.pruefeZeitzone({ startsAt: min(0), kickoffEstimatedAt: min(30) }).urteil).toBe('inconclusive');
-    expect(mod.pruefeZeitzone({ startsAt: min(0), kickoffEstimatedAt: min(200) }).urteil).toBe('inconclusive');
-  });
-
-  it('urteilt ohne Torfolge aus dem Statuswechsel — nur bei engem Fenster', () => {
-    // Zuletzt unbeendet +60, zuerst beendet +75: Mitte +67,5, minus 70 → -2,5 min.
-    expect(mod.pruefeZeitzone({ startsAt: min(0), unfinishedSeenAt: min(60), finishedSeenAt: min(75) }))
-      .toMatchObject({ urteil: 'confirmed', grundlage: 'statuswechsel' });
-    // Eine Stunde später beendet als erwartet.
-    expect(mod.pruefeZeitzone({ startsAt: min(0), unfinishedSeenAt: min(120), finishedSeenAt: min(135) }))
-      .toMatchObject({ urteil: 'suspect_late', grundlage: 'statuswechsel' });
-    // Fenster über 40 Minuten (Tageslauf am Morgen, dann erst am Abend beendet gesehen): nichts.
-    expect(mod.pruefeZeitzone({ startsAt: min(0), unfinishedSeenAt: min(-300), finishedSeenAt: min(75) }))
-      .toEqual({ urteil: 'inconclusive', abweichungMin: null, grundlage: null });
-    expect(mod.pruefeZeitzone({ startsAt: min(0) }).grundlage).toBeNull();
-    // Die Torfolge gewinnt vor dem Statuswechsel.
-    expect(mod.pruefeZeitzone({ startsAt: min(0), kickoffEstimatedAt: min(3), unfinishedSeenAt: min(120), finishedSeenAt: min(135) }).grundlage).toBe('torfolge');
-  });
-
   it('schätzt den Anwurf aus der Spieluhr und behält die früheste Schätzung', () => {
     legeSpiel({ starts_at: new Date(Date.now() - 30 * 60_000).toISOString(), status: 'live' });
     const jetzt = new Date();

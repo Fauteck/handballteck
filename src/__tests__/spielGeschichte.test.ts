@@ -1,5 +1,4 @@
-import { describe, it, expect, afterAll } from 'vitest';
-import { unlinkSync } from 'fs';
+import { describe, it, expect } from 'vitest';
 import type { HandballMatchView } from '../lib/handballSicht';
 import type { HandballMatchEventItem } from '../lib/handballNetClient';
 
@@ -8,10 +7,6 @@ import type { HandballMatchEventItem } from '../lib/handballNetClient';
  * gespeicherten Torfolge (`halbzeitAusTorfolge`) — beides reine Rechnung.
  */
 
-const DB_FILE = `/tmp/handball-geschichte-${process.pid}.db`;
-process.env.DATABASE_PATH = DB_FILE;
-
-afterAll(() => { try { unlinkSync(DB_FILE); } catch { /* egal */ } });
 
 /** Eine Torfolge aus „h"/„a" je Tor; die Minute steigt gleichmäßig bis `dauer`. */
 function torfolge(wer: string, dauer = 60): HandballMatchEventItem[] {

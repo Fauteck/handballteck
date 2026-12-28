@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { unlinkSync } from 'fs';
 
 /**
  * PRF-2-004: Ein Bild geht beim Rundruf einmal hoch; jeder weitere Chat
@@ -7,8 +6,6 @@ import { unlinkSync } from 'fs';
  * `file_id` ab, wird neu hochgeladen.
  */
 
-const DB_FILE = `/tmp/handball-fileid-${process.pid}.db`;
-process.env.DATABASE_PATH = DB_FILE;
 process.env.PUBLIC_URL = 'https://todo.test.local';
 process.env.TELEGRAM_BOT_TOKEN = '123:test';
 
@@ -28,7 +25,6 @@ beforeAll(async () => {
 afterAll(() => {
   global.fetch = ORIGINAL_FETCH;
   delete process.env.TELEGRAM_BOT_TOKEN;
-  try { unlinkSync(DB_FILE); } catch { /* egal */ }
 });
 
 beforeEach(() => {

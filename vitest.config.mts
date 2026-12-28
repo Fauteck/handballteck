@@ -2,12 +2,14 @@ import { defineConfig } from 'vitest/config';
 
 /**
  * Die Testdateien laufen nebeneinander: Jede bekommt ihren eigenen Worker mit
- * eigenem Modul-Zustand (Token-Cache, Bot-Zustand) und legt ihre eigene
- * SQLite-Datei an. Innerhalb einer Datei laufen die Tests nacheinander.
+ * eigenem Modul-Zustand (Token-Cache, Bot-Zustand) und eine eigene, leere
+ * SQLite-Datei (`aufbau/`). Innerhalb einer Datei laufen die Tests nacheinander.
  * (Bis 2026-11-30 stand `--no-file-parallelism` im npm-Skript.)
  */
 export default defineConfig({
   test: {
+    globalSetup: ['src/__tests__/aufbau/lauf.ts'],
+    setupFiles: ['src/__tests__/aufbau/datenbank.ts'],
     // Die Tests brauchen einzeln höchstens gut 2 s; unter Last (paralleler Build, Bilder in mehreren
     // Workern) reichten die üblichen 5 s nicht immer.
     testTimeout: 20_000,

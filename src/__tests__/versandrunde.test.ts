@@ -4,10 +4,7 @@
  * dem Live-Takt und braucht keinen Bot.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
-import { unlinkSync } from 'fs';
 
-const DB_FILE = `/tmp/handball-versand-${process.pid}.db`;
-process.env.DATABASE_PATH = DB_FILE;
 process.env.PUBLIC_URL = 'https://todo.test.local';
 const TEAM = '96254';
 process.env.TEAM_IDS = TEAM;
@@ -53,7 +50,6 @@ beforeAll(async () => {
 
 afterAll(() => {
   global.fetch = ORIGINAL_FETCH;
-  try { unlinkSync(DB_FILE); } catch { /* egal */ }
 });
 
 beforeEach(() => {

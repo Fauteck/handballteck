@@ -4,10 +4,8 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
 import type { FastifyInstance } from 'fastify';
-import { readFileSync, unlinkSync } from 'fs';
+import { readFileSync } from 'fs';
 
-const DB_FILE = `/tmp/handball-settings-${process.pid}.db`;
-process.env.DATABASE_PATH = DB_FILE;
 process.env.PUBLIC_URL = 'https://handball.test.local';
 process.env.TEAM_IDS = '96254';
 process.env.ADMIN_USER = 'chef';
@@ -97,7 +95,6 @@ describe('Einstellungsseite', () => {
 
   afterAll(async () => {
     await fastify.close();
-    for (const f of [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`]) { try { unlinkSync(f); } catch { /* nicht da */ } }
   });
 
   beforeEach(() => {

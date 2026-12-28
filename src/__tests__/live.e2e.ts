@@ -8,14 +8,9 @@
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { unlinkSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
 import { eq } from 'drizzle-orm';
 import { chromium, type Browser, type BrowserContext, type Page } from 'playwright-core';
 
-const DB_FILE = join(tmpdir(), `handball-live-e2e-${process.pid}.db`);
-process.env.DATABASE_PATH = DB_FILE;
 process.env.PUBLIC_URL = 'http://127.0.0.1';
 process.env.TEAM_IDS = '96254=B-Jugend';
 process.env.SITE_ENABLED = 'true';
@@ -101,7 +96,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
   await fastify?.close();
-  for (const f of [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`]) { try { unlinkSync(f); } catch { /* nicht da */ } }
 });
 
 beforeEach(async () => {

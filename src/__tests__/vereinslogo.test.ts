@@ -1,12 +1,10 @@
-import { describe, it, expect, beforeAll, afterAll, afterEach } from 'vitest';
-import { unlinkSync } from 'fs';
+import { describe, it, expect, beforeAll, afterEach } from 'vitest';
 
 /**
  * `CLUB_LOGO_TEAMS`: Mannschaften, die in Bildern und auf der Seite das
  * Vereinslogo tragen statt des Logos (oder der Initialen) von handball.net.
  */
 
-process.env.DATABASE_PATH = `/tmp/handball-vereinslogo-${process.pid}.db`;
 
 let team: typeof import('../lib/handballTeam') & typeof import('../lib/handballLogos');
 let speichern: (id: string, mime: string, at: string) => void;
@@ -24,10 +22,6 @@ beforeAll(async () => {
 
 afterEach(() => {
   delete process.env.TEAM_IDS; delete process.env.CLUB_LOGO_TEAMS; delete process.env.CLUB_TEAM_IDS;
-});
-
-afterAll(() => {
-  for (const f of ['', '-wal', '-shm']) { try { unlinkSync(`${process.env.DATABASE_PATH}${f}`); } catch { /* nicht da */ } }
 });
 
 describe('Vereinslogo je Mannschaft', () => {

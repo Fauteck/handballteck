@@ -65,9 +65,13 @@ jobs:
       - name: Test (mit Coverage-Untergrenzen)
         run: npm run test:coverage
 
-      - name: Browser-Test der Einstellungsseite
+      # Nur die Headless-Variante: Das volle Chrome (206 MB) startet hier nie. Ohne
+      # `--with-deps`: Die Bibliotheken bringt das Runner-Image mit, dazu kämen nur
+      # Schriften für andere Schriftsysteme. Fehlt nach einem Wechsel des Images doch
+      # eine, bricht Chromium beim Start mit ihrem Namen ab.
+      - name: Browser-Tests
         run: |
-          npx playwright-core install --with-deps chromium
+          npx playwright-core install --only-shell chromium
           npm run test:e2e
 
       # Nur Laufzeit-Abhängigkeiten und nur ab „high": Was im Image landet,

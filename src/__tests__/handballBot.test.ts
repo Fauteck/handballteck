@@ -9,12 +9,9 @@
  */
 
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
-import { unlinkSync } from 'fs';
 import { eq } from 'drizzle-orm';
 import { themeFor } from '../lib/handballTableImage';
 
-const DB_FILE = `/tmp/handball-bot-test-${process.pid}.db`;
-process.env.DATABASE_PATH = DB_FILE;
 process.env.PUBLIC_URL = 'https://todo.test.local';
 delete process.env.TELEGRAM_BOT_TOKEN;
 delete process.env.TELEGRAM_INVITE_CODE;
@@ -178,7 +175,6 @@ beforeAll(async () => {
 
 afterAll(() => {
   global.fetch = ORIGINAL_FETCH;
-  try { unlinkSync(DB_FILE); } catch { /* egal */ }
 });
 
 beforeEach(async () => {
@@ -1418,7 +1414,7 @@ describe('Wertung, Saisonkarte, Zeitzone im Betriebsstand', () => {
     expect(endstand[0].text).toContain('die Tabelle zählt es aber');
   });
 
-  it('schickt die Saisonkarte einmal, wenn das letzte Spiel durch ist — nicht mitten in der Saison, nicht nach sieben Tagen', async () => {
+  it('schickt die Saisonkarte einmal, wenn das letzte Spiel durch ist — nicht mitten in der Saison', async () => {
     abonniere();
     legeTabelle();
     legeSpiel({ match_id: 'a', status: 'finished', score_home: 30, score_away: 22, starts_at: vorTagen(20) });
@@ -1446,6 +1442,7 @@ describe('Wertung, Saisonkarte, Zeitzone im Betriebsstand', () => {
 
   it('schickt keine Saisonkarte, wenn das Saisonende länger als sieben Tage her ist', async () => {
     abonniere();
+    legeTabelle();
     legeSpiel({ match_id: 'a', status: 'finished', score_home: 30, score_away: 22, starts_at: vorTagen(9) });
     dbRef.insert(schemaRef.handball_bot_sent).values({ id: `${TEAM}:a:result`, sent_at: new Date().toISOString() }).run();
     quelle({});
@@ -1610,7 +1607,7 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
     const mitInline = { ...deps, answerInline: vi.fn(async (id: string, results: object[], opts: object) => { antworten.push({ id, results: results as Array<Record<string, unknown>>, opts: opts as Record<string, unknown> }); }) };
     const anfrage = (von: number, query: string, id: string) => ({ update_id: Math.floor(Math.random() * 1e9), inline_query: { id, from: { id: von, first_name: 'X' }, query } });
     await bot.handleHandballUpdate(anfrage(999, 'tab', 'q1'), mitInline);
-    expect(antworten[0]).toMatchObject({ id: 'q1', results: [], opts: { button: { text: 'Bot starten', start_parameter: 'inline' }, isPersonal: true } });
+    expect(antworten[0]).toMatchObject({ id: 'q1', results: [], opts: { button: { text: 'Bot starten', start_parameter: 'inline' }, cacheTime: 300, isPersonal: true } });
     abonniere('4711');
     await bot.handleHandballUpdate(anfrage(4711, 'tab', 'q2'), mitInline);
     expect(antworten[1].results.map(r => r.id)).toEqual(['tabelle:96254']);

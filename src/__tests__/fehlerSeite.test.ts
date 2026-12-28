@@ -2,14 +2,9 @@
  * Die Antworten für „gibt es nicht“ und für Fehler des Dienstes (`lib/fehlerSeite.ts`):
  * eine Seite für Menschen, JSON für alles andere, und nie der Text einer Ausnahme.
  */
-import fs from 'node:fs';
-import os from 'node:os';
-import path from 'node:path';
-import { describe, it, expect, beforeAll, afterAll } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'handballteck-fehler-'));
-process.env.DATABASE_PATH = path.join(tmp, 'test.db');
 process.env.PUBLIC_URL = 'https://handball.test.local';
 delete process.env.TEAM_IDS;
 delete process.env.ADMIN_PASSWORD;
@@ -27,9 +22,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await fastify.close();
-  const { sqlite } = await import('../db');
-  sqlite.close();
-  fs.rmSync(tmp, { recursive: true, force: true });
 });
 
 const alsBrowser = { accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' };
@@ -99,7 +91,14 @@ describe('Zugriffsprotokoll (OBS-4-109)', () => {
     const { buildServer } = await import('../server');
     const laut = await buildServer({ logger: { level: 'info', stream: { write: (z: string) => { zeilen.push(JSON.parse(z) as Record<string, unknown>); } } } });
     laut.get('/__kaputt', async () => { throw new Error('innen kaputt'); });
-    laut.all('/__haengt', async (_request, reply) => { await new Promise(r => setTimeout(r, 1500)); return reply.send('ok'); });
+    // Hängt, bis der Aufrufer auflegt. Seine Frist läuft ab der Ankunft hier: Ab dem Absenden gezählt,
+    // fehlten unter Last die paar Millisekunden bis zur Schwelle, und der Test fiel ohne Grund durch.
+    const auflegen = new Map<string, () => void>();
+    laut.all('/__haengt', async (request, reply) => {
+      setTimeout(() => auflegen.get(String(request.headers['x-wer']))?.(), Number(request.headers['x-frist']));
+      await new Promise(r => reply.raw.once('close', r));
+      return reply.send('ok');
+    });
     laut.get('/__voll', async (_request, reply) => reply.code(503).send({ error: 'voll' }));
     laut.get('/__langsam', async (_request, reply) => { await new Promise(r => setTimeout(r, 1050)); return reply.send('ok'); });
     try {
@@ -114,14 +113,26 @@ describe('Zugriffsprotokoll (OBS-4-109)', () => {
       expect(voll).toHaveLength(1);
       expect(voll[0]).toMatchObject({ reqId: expect.any(String), res: { statusCode: 503 } });
       expect(await nach('/gibt/es/nicht')).toHaveLength(1);
-      expect(await nach('/__langsam')).toHaveLength(1);
-      // Abgebrochen, bevor die Antwort da ist: nur ab einer Sekunde eine Zeile.
+      // Ab einer Sekunde eine Zeile, ob beantwortet oder vom Aufrufer abgebrochen; darunter keine.
       const adresse = await laut.listen({ port: 0, host: '127.0.0.1' });
       zeilen.length = 0;
-      for (const ms of [100, 1020]) await fetch(`${adresse}/__haengt`, { signal: AbortSignal.timeout(ms) }).catch(() => undefined);
-      await fetch(`${adresse}/__haengt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}', signal: AbortSignal.timeout(1020) }).catch(() => undefined);
-      await new Promise(r => setTimeout(r, 100));
-      expect(zeilen.filter(z => z.msg === 'Anfrage abgebrochen')).toEqual(['GET', 'POST'].map(method => expect.objectContaining({ req: expect.objectContaining({ url: '/__haengt', method }) })));
+      const abgebrochen = (wer: string, frist: number, init: RequestInit = {}): Promise<unknown> => {
+        const abbruch = new AbortController();
+        auflegen.set(wer, () => abbruch.abort());
+        return fetch(`${adresse}/__haengt`, { ...init, headers: { 'content-type': 'application/json', 'x-wer': wer, 'x-frist': String(frist) }, signal: abbruch.signal }).catch(() => undefined);
+      };
+      await Promise.all([
+        laut.inject({ url: '/__langsam' }),
+        abgebrochen('kurz', 100),
+        abgebrochen('lang', 1050),
+        abgebrochen('lang-post', 1050, { method: 'POST', body: '{}' }),
+      ]);
+      await vi.waitFor(() => expect(zeilen).toHaveLength(3));
+      const zeile = (method: string, url: string) => expect.objectContaining({ req: expect.objectContaining({ url, method }) });
+      expect(zeilen.filter(z => z.msg !== 'Anfrage abgebrochen')).toEqual([zeile('GET', '/__langsam')]);
+      const abbrueche = zeilen.filter(z => z.msg === 'Anfrage abgebrochen');
+      expect(abbrueche).toHaveLength(2);
+      expect(abbrueche).toEqual(expect.arrayContaining([zeile('GET', '/__haengt'), zeile('POST', '/__haengt')]));
     } finally { await laut.close(); }
   });
 });

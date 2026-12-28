@@ -1,6 +1,5 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import type { FastifyInstance, RouteOptions } from 'fastify';
-import { unlinkSync } from 'fs';
 
 /**
  * Die Sicherheitsvorgaben der CLAUDE.md als Test: Sicherheits-Header an jeder
@@ -8,8 +7,6 @@ import { unlinkSync } from 'fs';
  * ausdrücklich eingetragenen Grund, warum das globale genügt.
  */
 
-const DB_FILE = `/tmp/handball-security-${process.pid}.db`;
-process.env.DATABASE_PATH = DB_FILE;
 process.env.PUBLIC_URL = 'https://todo.test.local';
 delete process.env.TELEGRAM_BOT_TOKEN;
 process.env.TEAM_IDS = '96254';
@@ -35,7 +32,6 @@ describe('Sicherheit', () => {
 
   afterAll(async () => {
     await fastify.close();
-    for (const f of [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`]) { try { unlinkSync(f); } catch { /* nicht da */ } }
   });
 
   it('setzt an jeder Antwort die Sicherheits-Header', async () => {

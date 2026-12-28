@@ -7,11 +7,9 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import Fastify, { type FastifyInstance } from 'fastify';
-import { readFileSync, unlinkSync } from 'fs';
+import { readFileSync } from 'fs';
 import { chromium, type Browser, type Page, type Frame } from 'playwright-core';
 
-const DB_FILE = `/tmp/handball-einbettung-e2e-${process.pid}.db`;
-process.env.DATABASE_PATH = DB_FILE;
 process.env.PUBLIC_URL = 'http://127.0.0.1';
 process.env.TEAM_IDS = '96254=B-Jugend';
 process.env.SITE_ENABLED = 'true';
@@ -90,7 +88,6 @@ describe('Einbettung in die Vereinsseite im Browser', () => {
     await browser?.close();
     await site?.close();
     await verein?.close();
-    for (const f of [DB_FILE, `${DB_FILE}-wal`, `${DB_FILE}-shm`]) { try { unlinkSync(f); } catch { /* nicht da */ } }
   });
 
   it('wächst mit dem Inhalt, ohne zweiten Scrollbalken', async () => {
