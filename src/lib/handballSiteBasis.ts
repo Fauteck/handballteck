@@ -10,6 +10,7 @@
 import { siteEnabled, siteUrl, publicUrl as configPublicUrl } from '../config';
 import { logoVersion } from './handballLogos';
 import { neueSaisonNochLeer } from './handballTeam';
+import { JAHR_AB_MS, ZEIT } from './handballBotTexts';
 import { type HandballTeamView, type HandballMatchView } from './handballSicht';
 import type { HandballStandingRow } from './handballNetClient';
 
@@ -73,18 +74,7 @@ export const DATUM_LANG = new Intl.DateTimeFormat('de-DE', { weekday: 'long', da
 
 export const DATUM_KURZ = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'Europe/Berlin' });
 
-const DATUM_MIT_JAHR = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' });
-
-export const ZEIT = new Intl.DateTimeFormat('de-DE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' });
-
 export const STAND = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Berlin' });
-
-/** Daten weiter als 60 Tage entfernt tragen das Jahr — in der Winterpause wäre „Sa., 12.09." mehrdeutig. */
-const JAHR_AB_MS = 60 * 24 * 60 * 60 * 1000;
-
-export function datumKurz(d: Date, now: Date): string {
-  return Math.abs(d.getTime() - now.getTime()) > JAHR_AB_MS ? DATUM_MIT_JAHR.format(d) : DATUM_KURZ.format(d);
-}
 
 /** Ab so kurz vor dem Anwurf erklären Start- und Mannschaftsseite die Live-Ansicht (UXA-3-212). */
 const LIVE_HINWEIS_AB_MS = 24 * 60 * 60 * 1000;
@@ -95,7 +85,7 @@ export const vibrationsText = (text: string): string => `<span data-vibration-te
 
 const TAG_LANG = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'Europe/Berlin' });
 
-/** Der Termin als Überschrift: „Samstag, 26.12. · 20:30 Uhr“, weit entfernt mit Jahr wie `datumKurz`. */
+/** Der Termin als Überschrift: „Samstag, 26.12. · 20:30 Uhr“, weit entfernt mit Jahr wie `datum`. */
 export function terminTitel(d: Date, now: Date): string {
   const tag = Math.abs(d.getTime() - now.getTime()) > JAHR_AB_MS ? DATUM_LANG.format(d) : TAG_LANG.format(d);
   return `${tag} · ${ZEIT.format(d)} Uhr`;
@@ -107,10 +97,6 @@ export function saisonLabel(seasonId: number | null | undefined): string | null 
   const s = String(seasonId);
   if (s.length !== 4) return null;
   return `20${s.slice(0, 2)}/${s.slice(2)}`;
-}
-
-export function gegnerVon(m: HandballMatchView): string {
-  return m.is_home ? m.away_name : m.home_name;
 }
 
 /** Punkte klassisch als Plus- und Minuspunkte („6:4"): je Niederlage zwei, je Unentschieden einer gegen. */

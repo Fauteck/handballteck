@@ -9,10 +9,10 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db, sqlite } from '../db';
 import { handball_team_match, handball_standings } from '../db/schema';
-import { teamLabelAusConfig, konfigurationsStand, teamGroups } from '../config';
+import { teamLabelAusConfig, konfigurationsStand, teamGroups, teamIds } from '../config';
 import { sourceTimeToUtc, type HandballLiveState, type HandballMatchEventItem, type HandballStandingRow } from './handballNetClient';
 import { laufendeSaison, ohneTestspiele } from './handballSaison';
-import { ausTeamSicht, laeuftGerade, torfolgeAusZeile, readTeamIds, NACHFASSEN_BIS_MS, gewerteteSpiele } from './handballTeam';
+import { ausTeamSicht, laeuftGerade, torfolgeAusZeile, NACHFASSEN_BIS_MS, gewerteteSpiele } from './handballTeam';
 import { anzeigeName } from './handballNamen';
 import { getSetting, setSetting } from './settings';
 
@@ -406,7 +406,7 @@ function spieleLaufenderSaison(teamId: string): Array<typeof handball_team_match
  * sich nichts lesen lässt (noch keine Spiele, kein Hinweis im Namen).
  */
 export function automatischeBereiche(): Record<string, HandballGroup | null> {
-  const teams = readTeamIds();
+  const teams = teamIds();
   const out: Record<string, HandballGroup | null> = {};
   for (const teamId of teams) {
     const meine = spieleLaufenderSaison(teamId);
@@ -499,7 +499,7 @@ export function seitenUebersicht(): HandballOverview {
 }
 
 function baueUebersicht(): HandballOverview {
-  const teams = readTeamIds();
+  const teams = teamIds();
   if (teams.length === 0) return { configured: false, teams: [], updated_at: null };
 
   const tabellen = db.select().from(handball_standings).all();

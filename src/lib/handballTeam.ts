@@ -29,9 +29,8 @@
 import { and, eq, inArray, like, or } from 'drizzle-orm';
 import { db, sqlite } from '../db';
 import { handball_team_match, handball_standings, handball_roster, handball_match_player, handball_match_change, handball_team_logo, handball_opponent_form, handball_bot_sent } from '../db/schema';
-import { teamIds as configTeamIds, palette as configPalette, syncLiveIntervalMs, syncIntervalMs } from '../config';
+import { teamIds as configTeamIds, syncLiveIntervalMs, syncIntervalMs } from '../config';
 import { HANDBALL_KIND, HANDBALL_LABEL, fetchActiveSeason, fetchTeamMatches, fetchStandingsWithHistory, fetchRoster, fetchLineups, fetchMatchEventList, fetchMatchLive, klassifiziereHandballFehler, HandballEmptyError, HandballNichtDaError, HandballKeinSpielplanError, type HandballMatch, type HandballStandingRow, type HandballLineupSide, type HandballMatchEventItem, type HandballLineup, type HandballLiveSpieler } from './handballNetClient';
-import type { HandballPalette } from './handballTableImage';
 import { meldeBetreiber, entwarnung } from './alerts';
 import { laufendeSaison } from './handballSaison';
 import { KeyedBackoff, DEFAULT_LOG_THRESHOLD, AUTH_BACKOFF_MS, transientBackoffMs } from './pollerBackoff';
@@ -63,7 +62,7 @@ function nachfassenAb(): number {
  */
 export function liveFensterOffen(now = Date.now()): boolean {
   return db.select({ starts_at: handball_team_match.starts_at }).from(handball_team_match)
-    .where(and(inArray(handball_team_match.team_id, readTeamIds()), inArray(handball_team_match.status, ['scheduled', 'live', 'other']))).all().some(r =>
+    .where(and(inArray(handball_team_match.team_id, configTeamIds()), inArray(handball_team_match.status, ['scheduled', 'live', 'other']))).all().some(r =>
     now - Date.parse(r.starts_at) >= -LIVE_VORLAUF_MS
     && now - Date.parse(r.starts_at) < LIVE_BIS_MS);
 }
@@ -202,11 +201,11 @@ export function abrufsperrenAufheben(): void {
 }
 
 export function getHandballHealth(): { lastError: string | null } {
-  const leer = readTeamIds().filter(t => leereMannschaften.has(t));
+  const leer = configTeamIds().filter(t => leereMannschaften.has(t));
   if (lastError || leer.length > 0) return { lastError: lastError ?? leerText(leer) };
   if (ohneTabelle.size === 0) return { lastError: null };
   // Eine Staffel der Vorsaison ruft niemand mehr ab — sie bliebe sonst bis zum Neustart als Fehler stehen.
-  const aktuelle = new Set(readTeamIds().flatMap(phasenVon).map(p => p.phaseId));
+  const aktuelle = new Set(configTeamIds().flatMap(phasenVon).map(p => p.phaseId));
   const namen = [...ohneTabelle].filter(([phaseId]) => aktuelle.has(phaseId)).map(([, name]) => name);
   return { lastError: namen.length > 0 ? `Tabelle nicht aktuell: ${namen.join(', ')} — der Abruf versucht es weiter.` : null };
 }
@@ -215,19 +214,6 @@ function berlinDay(now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(now);
-}
-
-export function readTeamIds(): string[] {
-  return configTeamIds();
-}
-
-/**
- * Die Vereinsfarben aus der Konfiguration (`PRIMARY_COLOR`, `SECONDARY_COLOR`,
- * `ACCENT_COLOR`, je `#rrggbb`). Was fehlt oder nicht passt, bleibt leer —
- * `themeFor` setzt dann die Wölfe-Farben ein.
- */
-export function readPalette(): Partial<HandballPalette> {
-  return configPalette();
 }
 
 /** Was der Kalender von einem Spiel zeigt: Termin, Halle, Namen und ob es verschoben oder abgesetzt ist. */
@@ -824,7 +810,7 @@ const TABELLE_WARTET_MS = 24 * 60 * 60 * 1000;
 function tabelleHinkt(phaseId: number, jetzt: number): boolean {
   const tabelle = db.select().from(handball_standings).where(eq(handball_standings.phase_id, phaseId)).get();
   if (!tabelle) return false;
-  const eigene = readTeamIds();
+  const eigene = configTeamIds();
   let zeilen: HandballStandingRow[];
   try { zeilen = JSON.parse(tabelle.payload) as HandballStandingRow[]; } catch { return false; }
   const beendet = db.select().from(handball_team_match)
@@ -968,7 +954,7 @@ const TEAM_FEHLER_JE_LAUF = 2;
  * den Knopf „Jetzt abrufen“ der Einstellungsseite — und das Backoff-Fenster.
  */
 export async function syncHandballTeams(force = false): Promise<HandballSyncResult> {
-  const teams = readTeamIds();
+  const teams = configTeamIds();
   if (teams.length === 0) return { status: 'not_configured', teams: 0, fetched: 0 };
   // PRF-2-006: Nach einem 403 (30 min) oder Ausfall (gestaffelt 1 bis 10 min) fragt der Takt handball.net nicht
   // erneut — vorher wiederholte jeder Takt den Abruf, im Live-Fenster jede Minute. Ein Lauf von

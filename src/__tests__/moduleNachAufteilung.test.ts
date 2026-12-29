@@ -205,11 +205,14 @@ describe('Zustellung in Stücken', () => {
   it('schneidet lange Texte an Absätzen, ohne etwas zu verlieren', () => {
     const absatz = 'x'.repeat(30);
     const text = Array.from({ length: 10 }, () => absatz).join('\n\n');
-    const teile = senden.stuecke(text, 100);
-    expect(teile.length).toBeGreaterThan(1);
-    expect(teile.every(t => t.length <= 100)).toBe(true);
-    expect(teile.join('').replace(/\n/g, '')).toBe(absatz.repeat(10));
+    const drei = [absatz, absatz, absatz].join('\n\n');
+    expect(senden.stuecke(text, 100)).toEqual([drei, drei, drei, absatz]);
     expect(senden.stuecke('kurz', 100)).toEqual(['kurz']);
+  });
+
+  it('schneidet ohne Absätze an der Zeile', () => {
+    const zeile = 'y'.repeat(30);
+    expect(senden.stuecke([zeile, zeile, zeile, zeile].join('\n'), 100)).toEqual([[zeile, zeile, zeile].join('\n'), zeile]);
   });
 
   it('schneidet hart, wenn weder Absatz noch Zeile da ist', () => {

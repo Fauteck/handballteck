@@ -6,7 +6,7 @@
  * Aus `handballBot.ts` gelöst; dort bleiben die Befehle und der Empfang der Updates.
  */
 import { sendMessage, sendPhotoBytes, sendAnimationBytes, sendFileIdAgain, sendDocument, setMessageReaction, answerCallbackQuery, TelegramApiError, sendChatAction, sendVenue, answerInlineQuery, sendMediaGroupPhotos, getMe, type InlineKeyboard, type ChatAction, type InlineQueryResultPhoto, type AnswerInlineQueryOptions, type TelegramMessage } from './telegramClient';
-import { getHandballBotToken } from './handballBotBasis';
+import { botToken } from '../config';
 import { alsFortsetzung, istNetzfehler, type Versandrunde } from './handballBotRunde';
 
 /** Telegrams Obergrenze für eine Bildunterschrift, mit Luft für Entities. */
@@ -85,7 +85,7 @@ export function stuecke(text: string, max = TELEGRAM_MAX_CHARS): string[] {
 }
 
 async function defaultSend(chatId: string, text: string, keyboard: InlineKeyboard | null = null, extras: SendExtras = {}): Promise<number | void> {
-  const token = getHandballBotToken();
+  const token = botToken();
   if (!token) return;
   const teile = stuecke(text);
   let letzte: number | void = undefined;
@@ -108,7 +108,7 @@ async function defaultSend(chatId: string, text: string, keyboard: InlineKeyboar
 const hochgeladen = new WeakMap<Buffer, string>();
 
 async function mitWiederverwendung(art: 'photo' | 'animation', bild: Buffer, chatId: string, caption: string, keyboard: InlineKeyboard | null, extras: SendExtras, hochladen: () => Promise<TelegramMessage>): Promise<number | void> {
-  const token = getHandballBotToken();
+  const token = botToken();
   if (!token) return;
   const fileId = hochgeladen.get(bild);
   if (fileId) {
@@ -128,61 +128,58 @@ async function mitWiederverwendung(art: 'photo' | 'animation', bild: Buffer, cha
 
 async function defaultSendPhoto(chatId: string, png: Buffer, caption: string, filename = 'bild.png', keyboard: InlineKeyboard | null = null, extras: SendExtras = {}): Promise<number | void> {
   return mitWiederverwendung('photo', png, chatId, caption, keyboard, extras,
-    () => sendPhotoBytes(getHandballBotToken()!, { chatId, data: png, filename, contentType: 'image/png', caption, keyboard, messageEffectId: extras.effectId }));
+    () => sendPhotoBytes(botToken()!, { chatId, data: png, filename, contentType: 'image/png', caption, keyboard, messageEffectId: extras.effectId }));
 }
 
 async function defaultSendAnimation(chatId: string, gif: Buffer, caption: string, filename = 'bild.gif', keyboard: InlineKeyboard | null = null, extras: SendExtras = {}): Promise<number | void> {
   return mitWiederverwendung('animation', gif, chatId, caption, keyboard, extras,
-    () => sendAnimationBytes(getHandballBotToken()!, { chatId, data: gif, filename, contentType: 'image/gif', caption, keyboard, messageEffectId: extras.effectId }));
+    () => sendAnimationBytes(botToken()!, { chatId, data: gif, filename, contentType: 'image/gif', caption, keyboard, messageEffectId: extras.effectId }));
 }
 
-/** Nur für Tests: die Standard-Sender für Foto und Animation. */
-export const __defaultSendersForTests = { sendPhoto: defaultSendPhoto, sendAnimation: defaultSendAnimation };
-
 async function defaultSendMediaGroup(chatId: string, photos: Array<{ png: Buffer; filename: string; caption?: string }>): Promise<void> {
-  const token = getHandballBotToken();
+  const token = botToken();
   if (!token) return;
   await sendMediaGroupPhotos(token, chatId, photos.map(p => ({ data: p.png, filename: p.filename, contentType: 'image/png', caption: p.caption })));
 }
 
 async function defaultChatAction(chatId: string, action: ChatAction): Promise<void> {
-  const token = getHandballBotToken();
+  const token = botToken();
   if (!token) return;
   await sendChatAction(token, chatId, action);
 }
 
 async function defaultSendVenue(chatId: string, venue: HandballVenue): Promise<void> {
-  const token = getHandballBotToken();
+  const token = botToken();
   if (!token) return;
   await sendVenue(token, { chatId, ...venue, silent: true });
 }
 
 async function defaultAnswerInline(inlineQueryId: string, results: InlineQueryResultPhoto[], opts: AnswerInlineQueryOptions): Promise<void> {
-  const token = getHandballBotToken();
+  const token = botToken();
   if (!token) return;
   await answerInlineQuery(token, inlineQueryId, results, opts);
 }
 
 async function defaultSendDocument(chatId: string, data: Buffer, filename: string, caption: string): Promise<void> {
-  const token = getHandballBotToken();
+  const token = botToken();
   if (!token) return;
   await sendDocument(token, { chatId, data, filename, contentType: 'text/calendar', caption });
 }
 
 async function defaultReact(chatId: string, messageId: number, emoji: string): Promise<void> {
-  const token = getHandballBotToken();
+  const token = botToken();
   if (!token) return;
   await setMessageReaction(token, chatId, messageId, emoji);
 }
 
 async function defaultAnswerCallback(callbackId: string, text?: string): Promise<void> {
-  const token = getHandballBotToken();
+  const token = botToken();
   if (!token) return;
   await answerCallbackQuery(token, callbackId, text);
 }
 
 async function defaultErreichbar(): Promise<boolean> {
-  const token = getHandballBotToken();
+  const token = botToken();
   if (!token) return false;
   try { await getMe(token); return true; } catch (err) { return !istNetzfehler(err); }
 }
@@ -209,3 +206,8 @@ export function zeigeAktivitaet(chatId: string, action: ChatAction, deps: Handba
 
 /** Telegram-Meldungen, die heißen: Dieser Chat ist weg — nie wiederholen. */
 export const CHAT_WEG = /chat not found|kicked|deactivated/i;
+
+/** 403 (blockiert, rausgeworfen) oder 400 zu einem verschwundenen Chat. */
+export function istChatWeg(err: unknown): boolean {
+  return err instanceof TelegramApiError && (err.status === 403 || (err.status === 400 && CHAT_WEG.test(err.message)));
+}

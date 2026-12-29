@@ -38,7 +38,6 @@ import { timingSafeEqual } from 'node:crypto';
 import {
   sitePushConfig, saveSiteSubscription, deleteSiteSubscription, siteSubscriptionExists, countSiteSubscribers, sendSiteWelcome, istLead, istMode, bereinigeThemen, CLUB, type SiteSubscriber,
 } from '../lib/handballSitePush';
-import { readPalette, readTeamIds } from '../lib/handballTeam';
 import { logoDataUri, logoVersion } from '../lib/handballLogos';
 import { offeneBilder, zwischengespeichert } from '../lib/bildCache';
 import sharp from 'sharp';
@@ -47,7 +46,7 @@ import { vervollstaendigePalette } from '../lib/handballTableImage';
 import { serviceLog } from '../lib/serviceLogger';
 import { sendeNichtGefunden } from '../lib/fehlerSeite';
 import { isPushServiceUrl } from '../lib/ssrf';
-import { sitePushMax, sitePreviewToken } from '../config';
+import { sitePushMax, sitePreviewToken, teamIds, palette as configPalette } from '../config';
 
 const APP_JS_HASH = inhaltsHash(SITE_APP_JS);
 const THEME_JS_HASH = inhaltsHash(SITE_THEME_JS);
@@ -106,7 +105,7 @@ export async function siteRoutes(fastify: FastifyInstance) {
    * bauen (PRF-1-002).
    */
   function freigabeOhneSicht(teamId: string): boolean {
-    return TEAM_ID.test(teamId) && siteConfig(teamId).enabled && readTeamIds().includes(teamId);
+    return TEAM_ID.test(teamId) && siteConfig(teamId).enabled && teamIds().includes(teamId);
   }
 
   /** Ob der Browser diesen Stand schon hat. Ein Proxy, der komprimiert, macht daraus ein schwaches `W/"…"`; mehrere Werte kommen durch Komma getrennt. */
@@ -386,7 +385,7 @@ export async function siteRoutes(fastify: FastifyInstance) {
   fastify.get<{ Params: { teamId: string } }>('/:teamId/logo.png', limit(DATEI_LIMIT), async (request, reply) => {
     const t = freigegeben(request.params.teamId);
     if (!t) return nichtDa(reply);
-    const png = await siteLogoPng(t.team, vervollstaendigePalette(readPalette()));
+    const png = await siteLogoPng(t.team, vervollstaendigePalette(configPalette()));
     return reply.header('Content-Type', 'image/png').header('Cache-Control', 'public, max-age=86400').send(png);
   });
 
@@ -418,7 +417,7 @@ export async function siteRoutes(fastify: FastifyInstance) {
   fastify.get<{ Params: { teamId: string } }>('/:teamId/logo-192.png', limit(DATEI_LIMIT), async (request, reply) => {
     const t = freigegeben(request.params.teamId);
     if (!t) return nichtDa(reply);
-    const png = await siteLogoPng(t.team, vervollstaendigePalette(readPalette()), 192);
+    const png = await siteLogoPng(t.team, vervollstaendigePalette(configPalette()), 192);
     return reply.header('Content-Type', 'image/png').header('Cache-Control', 'public, max-age=86400').send(png);
   });
 

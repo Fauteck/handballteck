@@ -1192,10 +1192,11 @@ describe('Saisonende', () => {
 });
 
 describe('Vereinsfarben und Mannschaften aus der Umgebung', () => {
-  it('liest nur gültige Farben', () => {
+  it('liest nur gültige Farben', async () => {
     process.env.PRIMARY_COLOR = '#8B0000'; process.env.SECONDARY_COLOR = 'kaputt'; process.env.ACCENT_COLOR = '#ffd700';
     try {
-      expect(mod.readPalette()).toEqual({ primary: '#8b0000', secondary: undefined, accent: '#ffd700' });
+      const { palette } = await import('../config');
+      expect(palette()).toEqual({ primary: '#8b0000', secondary: undefined, accent: '#ffd700' });
     } finally {
       delete process.env.PRIMARY_COLOR; delete process.env.SECONDARY_COLOR; delete process.env.ACCENT_COLOR;
     }

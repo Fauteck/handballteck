@@ -7,6 +7,7 @@
  */
 
 import { type HandballBotDeps, DEFAULT_DEPS } from './handballBotSenden';
+import { type InlineKeyboard } from './telegramClient';
 import { VersandAbgebrochen, Versandrunde, nieAngekommen } from './handballBotRunde';
 import { nachsenden, protokollAufraeumen, rundsenden, fuerTeam, ALLE, protokolliere, zustellungGescheitert, NUR_ALLES, KONFETTI_EFFECT_ID, rundsendenBild, anAlle, mitEffekt, merke as merkeInDb, vergiss as vergissInDb, merkerLaden } from './handballBotZustellung';
 import { ankuendigungFaelligAb } from './handballBot';
@@ -99,6 +100,27 @@ interface Merker { schonGeschickt: (id: string) => boolean; merke: (id: string) 
 async function faelligeVerschicken(out: HandballBotPushResult, sicht: HandballOverview, abonnenten: ReturnType<typeof listSubscribers>, { schonGeschickt, merke, vergiss }: Merker, now: Date, deps: HandballBotDeps, runde: Versandrunde): Promise<void> {
   const jetzt = now.getTime();
 
+  /** Ankündigung oder Spieltagsgruß an einen Chat; `true`, wenn zugestellt. */
+  const anChat = async (chatId: string, key: string, text: string, tastatur: InlineKeyboard | null): Promise<boolean> => {
+    let zugestellt = false;
+    merke(key);
+    runde.start();
+    try {
+      await deps.send(chatId, text, tastatur);
+      zugestellt = true;
+      protokolliere(chatId, 'ankuendigung', true);
+      runde.gelungen();
+    } catch (err) {
+      protokolliere(chatId, 'ankuendigung', false, err);
+      zustellungGescheitert(chatId, err);
+      runde.gescheitert(err);
+      // Sicher nicht angekommen: im nächsten Takt noch einmal.
+      if (nieAngekommen(err)) vergiss(key);
+    }
+    runde.pruefen();
+    return zugestellt;
+  };
+
   for (const team of sicht.teams) {
     // --- Verlegungen und Absagen ---
     // Was der Abruf an einem gespeicherten Spiel geändert hat. Älter als ein
@@ -146,21 +168,7 @@ async function faelligeVerschicken(out: HandballBotPushResult, sicht: HandballOv
             }
             text = textAnkuendigung(team, m, now, gegnerSpiele);
           }
-          merke(key);
-          runde.start();
-          try {
-            await deps.send(abo.chatId, text, ankuendigungTastatur(team.team_id, m));
-            n++;
-            protokolliere(abo.chatId, 'ankuendigung', true);
-            runde.gelungen();
-          } catch (err) {
-            protokolliere(abo.chatId, 'ankuendigung', false, err);
-            zustellungGescheitert(abo.chatId, err);
-            runde.gescheitert(err);
-            // Sicher nicht angekommen: im nächsten Takt noch einmal.
-            if (nieAngekommen(err)) vergiss(key);
-          }
-          runde.pruefen();
+          if (await anChat(abo.chatId, key, text, ankuendigungTastatur(team.team_id, m))) n++;
         }
         if (n > 0) { out.messages++; out.recipients += n; }
       }
@@ -178,21 +186,7 @@ async function faelligeVerschicken(out: HandballBotPushResult, sicht: HandballOv
           // Kommt die Ankündigung ohnehin in den nächsten zwei Stunden, wäre der Gruß ein Doppel.
           const ankuendigungAb = ankuendigungFaelligAb(m.starts_at, abo.lead);
           if (ankuendigungAb !== null && ankuendigungAb - jetzt < GRUSS_ABSTAND_ZUR_ANKUENDIGUNG_MS) continue;
-          merke(key);
-          runde.start();
-          try {
-            await deps.send(abo.chatId, text, spielTastatur(team.team_id, m));
-            n++;
-            protokolliere(abo.chatId, 'ankuendigung', true);
-            runde.gelungen();
-          } catch (err) {
-            protokolliere(abo.chatId, 'ankuendigung', false, err);
-            zustellungGescheitert(abo.chatId, err);
-            runde.gescheitert(err);
-            // Sicher nicht angekommen: im nächsten Takt noch einmal.
-            if (nieAngekommen(err)) vergiss(key);
-          }
-          runde.pruefen();
+          if (await anChat(abo.chatId, key, text, spielTastatur(team.team_id, m))) n++;
         }
         if (n > 0) { out.messages++; out.recipients += n; }
       }
@@ -254,7 +248,10 @@ async function faelligeVerschicken(out: HandballBotPushResult, sicht: HandballOv
           seite = eigeneSeite(await fetchLineups(m.match_id), team.team_id);
           out.fetches++;
           if (seite) storeLineup(team.team_id, m.match_id, seite);
-        } catch { /* Torschützen sind Beiwerk */ }
+        } catch (err) {
+          // Torschützen sind Beiwerk: Der Endstand geht auch ohne sie raus.
+          serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Aufstellung zum Endstand nicht geholt oder gespeichert');
+        }
         const text = textEndstand(team, m, seite, namenAus(team.team_id), { vorher, bewegung: tabellenBewegung(team) });
         const bester = (seite?.players ?? []).filter(p => p.goals > 0).sort((a, b) => b.goals - a.goals || a.number - b.number)[0];
         const extras: EndstandKarteExtras = {
@@ -291,7 +288,6 @@ async function faelligeVerschicken(out: HandballBotPushResult, sicht: HandballOv
             try { await deps.react(z.chatId, z.messageId, '🏆'); runde.gelungen(); } catch (err) { runde.gescheitert(err); }
           }
         }
-        merke(schluessel('result-sent'));
       }
     }
 

@@ -8,16 +8,16 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
-import { clubName } from '../config';
+import { clubName, palette as configPalette } from '../config';
 import { logoDataUri, logoVersion } from './handballLogos';
 import { matchPlayers } from './handballStatistik';
-import { readPalette } from './handballTeam';
 import { type HandballTeamView } from './handballSicht';
 import { vervollstaendigePalette, renderWeekendSvg, type FullPalette } from './handballTableImage';
 import { bildMitKurzweg, bildStand, zwischengespeichert, standVon, type Format } from './bildCache';
 import { bildMarke, bildTabelle, bildKader, bildSpiel, bildVerlauf, bildTorjaeger, bildSaison, endstandBild } from './handballBotImages';
 import { siteCss, inhaltsHash } from './handballSiteAssets';
-import { h, ZEIT, gegnerVon, naechstesWochenende, spielWochenende, tagMonat, TAG_ISO, BILD_BREITEN, type BildBreite } from './handballSiteBasis';
+import { h, naechstesWochenende, spielWochenende, tagMonat, TAG_ISO, BILD_BREITEN, type BildBreite } from './handballSiteBasis';
+import { ZEIT, gegnerVon } from './handballBotTexts';
 
 /** Die Bilder der Seite — mit und ohne Spielernamen. */
 export const SITE_IMAGES = ['spiel', 'endstand', 'tabelle', 'verlauf', 'torjaeger', 'kader', 'saison'] as const;
@@ -141,7 +141,7 @@ function wochenendeSvg(teams: readonly HandballTeamView[], erste: HandballTeamVi
     empty: 'Von Freitag bis Sonntag ist kein Heimspiel angesetzt.',
     height,
     brand: bildMarke(now),
-    palette: readPalette(),
+    palette: configPalette(),
   });
   return svg;
 }
@@ -229,7 +229,7 @@ let cssCache: { schluessel: string; text: string; hash: string } | null = null;
 
 /** Der Stil der Seite samt Hash — nur neu gebaut, wenn sich die Vereinsfarben ändern. */
 export function siteCssText(): { text: string; hash: string } {
-  const palette = vervollstaendigePalette(readPalette());
+  const palette = vervollstaendigePalette(configPalette());
   const schluessel = JSON.stringify(palette);
   if (!cssCache || cssCache.schluessel !== schluessel) {
     const text = siteCss(palette);

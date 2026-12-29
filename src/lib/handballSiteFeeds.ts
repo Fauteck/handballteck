@@ -4,16 +4,16 @@
  *
  * Aus `handballSite.ts` gelöst.
  */
-import { clubName } from '../config';
+import { clubName, palette as configPalette } from '../config';
 import { vereinsName } from './handballNamen';
-import { readPalette, changesFor } from './handballTeam';
+import { changesFor } from './handballTeam';
 import { type HandballTeamView } from './handballSicht';
 import { vervollstaendigePalette } from './handballTableImage';
-import { icsKalender, paarungMitStand, ausgangWort } from './handballBotTexts';
-import { SITE_TITEL, h, DATUM_LANG, ZEIT, gegnerVon, gespielt } from './handballSiteBasis';
+import { icsKalender, paarungMitStand, ausgangWort, ZEIT, gegnerVon } from './handballBotTexts';
+import { SITE_TITEL, h, DATUM_LANG, gespielt } from './handballSiteBasis';
 
 export function renderManifest(team: HandballTeamView): Record<string, unknown> {
-  const palette = vervollstaendigePalette(readPalette());
+  const palette = vervollstaendigePalette(configPalette());
   // Jede Mannschaft ist eine eigene App: Der Name trägt die Mannschaft, sonst stünden auf dem
   // Startbildschirm mehrere gleiche Vereinsnamen nebeneinander.
   return {
@@ -45,7 +45,7 @@ export function renderManifest(team: HandballTeamView): Record<string, unknown> 
  * in der App. Das Logo kommt von der ersten Mannschaft.
  */
 export function renderStartManifest(erste: HandballTeamView): Record<string, unknown> {
-  const palette = vervollstaendigePalette(readPalette());
+  const palette = vervollstaendigePalette(configPalette());
   const logo = `./${encodeURIComponent(erste.team_id)}/`;
   return {
     name: SITE_TITEL,

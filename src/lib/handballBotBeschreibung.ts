@@ -8,8 +8,8 @@ import { type HandballTeamView, type HandballMatchView, aktuellesSpiel, handball
 import { DATUM, gegnerVon, ZEIT } from './handballBotTexts';
 import { BOT_SHORT_DESCRIPTION_MAX, BOT_DESCRIPTION_MAX, setMyDescription, setMyShortDescription } from './telegramClient';
 import { wettbewerbVon, saisonName } from './handballBotImages';
-import { getHandballBotToken, botRegistrationState, instanzZeile } from './handballBotBasis';
-import { botAutoDescription } from '../config';
+import { instanzZeile } from './handballBotBasis';
+import { botAutoDescription, botToken } from '../config';
 import { db } from '../db';
 import { handball_bot_instance } from '../db/schema';
 import { eq } from 'drizzle-orm';
@@ -83,12 +83,11 @@ export interface HandballBotDescriptionResult {
  * — aber nur, was sich gegenüber dem zuletzt gesetzten Text (Instanz-Zeile)
  * geändert hat, also praktisch nach einem Spieltag oder einer Verlegung.
  * Aus, wenn der Schalter `BOT_AUTO_DESCRIPTION` aus ist (dann bleibt, was im
- * BotFather steht), ohne Token, und in einer Instanz, für die der Token
- * nicht gespeichert wurde (dieselbe Absicherung wie beim Webhook).
+ * BotFather steht), und ohne Token.
  */
 export async function pflegeHandballBotBeschreibung(): Promise<HandballBotDescriptionResult> {
-  const token = getHandballBotToken();
-  if (!token || !botRegistrationState().registeredHere) return { status: 'kein_token' };
+  const token = botToken();
+  if (!token) return { status: 'kein_token' };
   if (!botAutoDescription()) return { status: 'aus' };
   const sicht = handballOverview();
   if (!sicht.configured || sicht.teams.length === 0) return { status: 'unveraendert' };
