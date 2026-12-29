@@ -165,7 +165,6 @@ describe('Live-Abruf', () => {
     expect(await page.textContent('.stand-alt')).toMatch(/Stand von \d\d:\d\d Uhr/);
     expect(await page.textContent('#live-ansage')).toContain('Aktualisierung stockt');
     expect(await page.isVisible('#naechstes [data-frisch]')).toBe(false);
-    if (process.env.SHOTS) await page.locator('#naechstes').screenshot({ path: `${process.env.SHOTS_DIR}/stand-alt.png` });
     gebremst = false;
     laeuft(8, 5);
     await abruf(PFAD, 76_000);
@@ -207,6 +206,23 @@ describe('Live-Abruf', () => {
     expect(await page.textContent('#tabelle')).toContain('57:47');
     expect(await page.evaluate(() => (document.activeElement as HTMLElement & { probe?: number }).probe)).toBeUndefined();
     expect(await page.evaluate(() => document.activeElement?.getAttribute('data-sb'))).toBe(vorher);
+  });
+
+  it('lässt einen zugeklappten Anker-Abschnitt beim Live-Tausch zu (UXA-3-308)', async () => {
+    laeuft(7, 5);
+    await page.clock.install();
+    // Der Spielplan klappt erst ab vier Spielen ein.
+    const m4 = db.select().from(schema.handball_team_match).where(eq(schema.handball_team_match.match_id, 'm4')).get()!;
+    db.insert(schema.handball_team_match).values({ ...m4, id: `${TEAM}:m5`, match_id: 'm5' }).run();
+    await page.goto(`${basis}${PFAD}#spielplan`);
+    const zu = () => page.evaluate(() => document.getElementById('spielplan')!.classList.contains('zu'));
+    expect(await zu()).toBe(false);
+    await page.click('#spielplan > h2 > .klappe');
+    expect(await zu()).toBe(true);
+    laeuft(8, 5);
+    await abruf(PFAD);
+    expect(await page.getAttribute('#naechstes [data-stand]', 'data-stand')).toBe('8:5');
+    expect(await zu()).toBe(true);
   });
 
   it('lädt das Bild zum Teilen erst beim Tippen und nach einem Tausch neu (PRF-3-103)', async () => {
@@ -274,7 +290,6 @@ describe('Live-Abruf', () => {
     expect(await page.getAttribute('#naechstes [data-stand]', 'data-stand')).toBe('8:5');
     expect(await page.textContent('.toast')).toContain('8:5');
     expect(await page.isVisible('#naechstes .spielinfo')).toBe(true);
-    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS_DIR}/spielseite-live.png`, fullPage: true });
     // Beendet, aber noch ohne Ergebnis: der letzte Live-Stand statt „gegen“.
     setze('m3', { status: 'finished', score_home: null, score_away: null });
     await abruf(SPIEL);
@@ -282,7 +297,6 @@ describe('Live-Abruf', () => {
     expect(await page.textContent('#naechstes .tore-gross')).toBe('8:5');
     expect(await page.locator('#naechstes .teilen').count()).toBe(1);
     expect(await page.textContent('#naechstes')).toMatch(/Heimerzheim[\s\S]*Auf handball\.net/);
-    if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS_DIR}/spielseite-abpfiff.png`, fullPage: true });
     await page.focus('#naechstes .teilen');
     setze('m3', { status: 'finished', score_home: 28, score_away: 25 });
     await abruf(SPIEL, 11 * MINUTE);
@@ -304,8 +318,6 @@ describe('Live-Abruf', () => {
       await p.goto(basis + PFAD, { waitUntil: 'networkidle' });
       await p.evaluate(async () => { for (let y = 0; y < document.body.scrollHeight; y += 400) { window.scrollTo(0, y); await new Promise(r => { setTimeout(r, 40); }); } });
       await p.waitForLoadState('networkidle');
-      if (process.env.SHOTS) (await import('node:fs')).writeFileSync(`${process.env.SHOTS_DIR}/groessen.json`, JSON.stringify(bilder, null, 1));
-      if (process.env.SHOTS) await p.locator('#naechstes').screenshot({ path: `${process.env.SHOTS_DIR}/bild-telefon.png` });
       expect(bilder.length).toBeGreaterThan(1);
       expect(bilder.every(b => b.url.includes('.webp'))).toBe(true);
       expect(bilder.reduce((n, b) => n + b.bytes, 0)).toBeLessThan(200_000);
