@@ -386,7 +386,7 @@ describe('Saisonabschluss als Karte', () => {
   it('zeigt Endplatz, Bilanz, Tore, Punkte, Torschützenkönig, höchsten Sieg und den Verlauf', async () => {
     const svg = renderSeasonSummarySvg({
       teamName: 'HSG Wölfe Voreifel', competitionName: 'Kreisoberliga mB', subtitle: 'B-Jugend · Saison 2026/27',
-      position: 1, teams: 10, won: 15, drawn: 1, lost: 2, goalsFor: 540, goalsAgainst: 410, points: 31,
+      position: 1, teams: 10, won: 15, drawn: 1, lost: 2, goalsFor: 540, goalsAgainst: 410, points: 31, minusPoints: 5,
       topScorer: 'Eskil Lieck · 87 Tore', biggestWin: '38:19 gegen HV Erftstadt',
       positions: [{ round: 1, position: 3 }, { round: 2, position: 2 }, { round: 3, position: 1 }],
       brand: { adresse: 'handball.fauteck.eu', stand: 'So., 26.04. 09:00' },
@@ -408,7 +408,7 @@ describe('Saisonabschluss als Karte', () => {
   });
 
   it('kommt ohne Tabelle, Torschützen und Verlauf aus', () => {
-    const svg = renderSeasonSummarySvg({ teamName: 'A', competitionName: 'Liga', position: null, teams: null, won: 2, drawn: 0, lost: 1, goalsFor: 70, goalsAgainst: 60, points: 4, palette: { accent: '#ff8800' } });
+    const svg = renderSeasonSummarySvg({ teamName: 'A', competitionName: 'Liga', position: null, teams: null, won: 2, drawn: 0, lost: 1, goalsFor: 70, goalsAgainst: 60, points: 4, minusPoints: 2, palette: { accent: '#ff8800' } });
     expect(svg).toContain('SAISON');
     expect(svg).not.toContain('MEISTER');
     expect(svg).not.toContain('Torschützenkönig');

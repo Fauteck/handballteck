@@ -784,7 +784,7 @@ function nameInSpalte(name: string, maxWidth: number): { size: number; lines: st
     }
     if (beste) return { size, lines: beste.lines };
   }
-  const size = TEAM_SIZE - 7;
+  const size = TEAM_SIZE - 9;
   const woerter = name.split(' ');
   if (woerter.length === 1) return { size, lines: [kuerzen(name, size, maxWidth, true, true)] };
   let erste = '';
@@ -937,6 +937,8 @@ export interface SeasonSummaryInput {
   goalsFor: number;
   goalsAgainst: number;
   points: number;
+  /** Aus der Tabelle, nicht aus der Spielzahl: die Bilanz zählt auch Pokalspiele. */
+  minusPoints: number;
   /** „Eskil Lieck · 87 Tore" — null ohne gespeicherte Aufstellung. */
   topScorer?: string | null;
   /** „34:19 gegen HV Erftstadt" — null ohne Sieg. */
@@ -970,7 +972,9 @@ export function renderSeasonSummarySvg(input: SeasonSummaryInput): string {
 
   // Links: Logo, Mannschaft, Endplatz.
   parts.push(logoKreis(th, 82, 132, 44, input.logo, th.D.accent, initialen(input.teamName)));
-  const { size, lines } = nameInSpalte(input.teamName.toUpperCase(), 300);
+  // Der Name endet 12 px vor den Kacheln.
+  const kachelX = 330;
+  const { size, lines } = nameInSpalte(input.teamName.toUpperCase(), kachelX - 146 - 12);
   lines.forEach((zeile, i) => parts.push(text(146, 120 + i * (size + 4), size, zeile, { cond: true, weight: 700, fill: th.D.text, ls: 1 })));
   const spiele = input.won + input.drawn + input.lost;
   parts.push(text(146, 120 + lines.length * (size + 4) + 2, 13, `${spiele} SPIELE`, { cond: true, weight: 500, fill: th.D.muted, ls: 3 }));
@@ -986,12 +990,11 @@ export function renderSeasonSummarySvg(input: SeasonSummaryInput): string {
   }
 
   // Mitte: drei Kacheln — Bilanz, Tore, Punkte.
-  const kachelX = 330;
   const kachelW = 120;
   const kacheln = [
     { label: 'S-U-N', wert: `${input.won}-${input.drawn}-${input.lost}` },
     { label: 'TORE', wert: `${input.goalsFor}:${input.goalsAgainst}` },
-    { label: 'PUNKTE', wert: `${input.points}:${Math.max(0, spiele * 2 - input.points)}` },
+    { label: 'PUNKTE', wert: `${input.points}:${input.minusPoints}` },
   ];
   kacheln.forEach((k, i) => {
     const x = kachelX + i * (kachelW + 10);

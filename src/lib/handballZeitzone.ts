@@ -107,7 +107,9 @@ export function merkeAnwurfSchaetzung(teamId: string, matchId: string, events: H
   const row = db.select().from(handball_team_match).where(eq(handball_team_match.id, `${teamId}:${matchId}`)).get();
   if (!row || row.status === 'finished') return;
   // In der zweiten Halbzeit liegt die Pause zwischen Anwurf und Spielminute.
-  const pause = events.latestGlobalMinute > 25 ? 10 : 0;
+  // Ohne Blockangabe erst ab Minute 31 — bei 2 × 30 ist 26–30 noch die erste Halbzeit.
+  const zweite = events.latestBlock ? events.latestBlock.startsWith('2.') : events.latestGlobalMinute > 30;
+  const pause = zweite ? 10 : 0;
   const schaetzung = new Date(now.getTime() - (events.latestGlobalMinute + pause) * 60_000).toISOString();
   if (row.kickoff_estimated_at && row.kickoff_estimated_at <= schaetzung) return;
   db.update(handball_team_match).set({ kickoff_estimated_at: schaetzung }).where(eq(handball_team_match.id, row.id)).run();

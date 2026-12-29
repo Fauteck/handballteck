@@ -128,6 +128,12 @@ export async function spielerSenden(chatId: string, team: HandballTeamView, such
   await bildMitText(chatId, () => svg, text, 'spieler.png', deps);
 }
 
+/** Das früheste nächste Spiel über alle Mannschaften — die Reihenfolge der Mannschaften zählt nicht. */
+function naechstesSpiel(teams: HandballTeamView[]): { team: HandballTeamView; m: HandballMatchView } | null {
+  return teams.flatMap(team => (team.next_match ? [{ team, m: team.next_match }] : []))
+    .sort((a, b) => Date.parse(a.m.starts_at) - Date.parse(b.m.starts_at))[0] ?? null;
+}
+
 /**
  * `/halle` und der Knopf „📍 Halle": die Halle als Ort. Mit Spiel-ID die
  * dieses Spiels, sonst die des nächsten. Ohne Koordinaten (oder ohne
@@ -136,7 +142,7 @@ export async function spielerSenden(chatId: string, team: HandballTeamView, such
 export async function halleSenden(chatId: string, teams: HandballTeamView[], deps: HandballBotDeps, matchId = ''): Promise<void> {
   const alle = teams.flatMap(t => t.matches);
   const m = (matchId ? alle.find(x => x.match_id === matchId) : undefined)
-    ?? teams.map(t => t.next_match).find((x): x is HandballMatchView => !!x) ?? null;
+    ?? naechstesSpiel(teams)?.m ?? null;
   if (!m) { await deps.send(chatId, 'Es ist gerade kein Spiel angesetzt.'); return; }
   const ort = halleAlsOrt(m);
   if (ort && deps.sendVenue) {
@@ -300,13 +306,15 @@ export async function saisonkartenSenden(chatId: string, teams: HandballTeamView
 /** Das nächste Spiel als Karte, die Liste der nächsten fünf als Unterschrift; ohne Bild-Weg der Text. */
 export async function spieleSenden(chatId: string, teams: HandballTeamView[], deps: HandballBotDeps, now = new Date()): Promise<void> {
   const text = textSpiele(teams, now);
-  const team = teams.find(t => t.next_match);
-  const m = team?.next_match ?? null;
-  if (deps.sendPhoto && team && m && !m.is_live) {
+  const naechstes = naechstesSpiel(teams);
+  if (deps.sendPhoto && naechstes && !naechstes.m.is_live) {
+    const { team, m } = naechstes;
     zeigeAktivitaet(chatId, 'upload_photo', deps);
     try {
       const png = await svgAlsPng(await bildSpiel(m));
-      await deps.sendPhoto(chatId, png, text.length <= CAPTION_MAX_CHARS ? text : text.split('\n\n')[0], 'spiel.png', spielTastatur(team.team_id, m));
+      const passt = text.length <= CAPTION_MAX_CHARS;
+      await deps.sendPhoto(chatId, png, passt ? text : text.split('\n\n')[0], 'spiel.png', spielTastatur(team.team_id, m));
+      if (!passt) await deps.send(chatId, text);
       return;
     } catch (err) {
       serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Spiel-Karte fehlgeschlagen — Textfassung');

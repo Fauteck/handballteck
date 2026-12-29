@@ -10,6 +10,7 @@ import {
   renderSeasonSummarySvg, renderGif, logoAccentColor, type ImageBrand,
 } from './handballTableImage';
 import { siteUrl, publicUrl } from '../config';
+import { punkteText } from './handballSiteBasis';
 import { rosterFor, playerStats, playerMatchLog, playerGames, positionHistory, tendenzReferenz, type HandballPlayerStats } from './handballStatistik';
 import { logoDataUri } from './handballLogos';
 import { readPalette, saisonVorbei } from './handballTeam';
@@ -183,6 +184,7 @@ export function bildSaison(team: HandballTeamView, now = new Date()): string | n
     goalsFor: gespielt.reduce((a, m) => a + eigene(m), 0),
     goalsAgainst: gespielt.reduce((a, m) => a + andere(m), 0),
     points: zeile?.points ?? s * 2 + u,
+    minusPoints: zeile ? 2 * zeile.lost + zeile.drawn : 2 * n + u,
     topScorer: koenig ? `${koenig.name} · ${koenig.goals} Tor${koenig.goals === 1 ? '' : 'e'}` : null,
     biggestWin: bester && eigene(bester) > andere(bester) ? `${bester.score_home}:${bester.score_away} ${bester.is_home ? 'gegen' : 'bei'} ${gegnerVon(bester)}` : null,
     positions: staffel ? positionHistory(staffel, team.team_id).map(p => ({ round: p.round, position: p.position })) : null,
@@ -208,7 +210,8 @@ export interface EndstandKarteExtras {
 
 /** Wie viele Siege in Folge, das genannte Spiel eingeschlossen — null unter zwei. */
 function siegesserie(team: HandballTeamView, m: HandballMatchView): string | null {
-  const gespielt = team.matches.filter(x => x.status === 'finished' && x.score_home !== null && x.score_away !== null);
+  // Wertungen zählen mit; ohne Tore (nur durch die Tabelle belegt) werden sie übersprungen.
+  const gespielt = team.matches.filter(x => (x.status === 'finished' || x.rated) && x.score_home !== null && x.score_away !== null);
   const bis = gespielt.findIndex(x => x.match_id === m.match_id);
   if (bis < 0 || gespielt[bis].won !== true) return null;
   let n = 0;
@@ -219,7 +222,7 @@ function siegesserie(team: HandballTeamView, m: HandballMatchView): string | nul
 /** „Platz 1 · 6:0 Punkte" aus der gespeicherten Tabelle. */
 function tabellenStand(team: HandballTeamView): string | null {
   const zeile = team.standings.flatMap(s => s.rows).find(r => r.teamId === team.team_id);
-  return zeile ? `Platz ${zeile.position} · ${zeile.points}:${zeile.played * 2 - zeile.points} Punkte` : null;
+  return zeile ? `Platz ${zeile.position} · ${punkteText(zeile)} Punkte` : null;
 }
 
 function endstandEingabe(team: HandballTeamView, m: HandballMatchView, extras: EndstandKarteExtras, opponentColor: string | null) {
