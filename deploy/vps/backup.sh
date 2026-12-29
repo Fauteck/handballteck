@@ -11,8 +11,11 @@ ZIEL="$BASIS/backup"
 DB="$BASIS/data/handballteck.db"
 DATEI="$ZIEL/handballteck-$(date +%F).db"
 
+# Ohne diese Prüfung legt sqlite3 eine leere Datenbank an und „sichert“ sie, und nach 14 Tagen
+# wären die echten Stände gelöscht. `-readonly` legt nie eine Datei an.
+[ -s "$DB" ] || { echo "Datenbank $DB fehlt oder ist leer" >&2; exit 1; }
 mkdir -p "$ZIEL"
-sqlite3 "$DB" ".backup '$DATEI'"
+sqlite3 -readonly "$DB" ".backup '$DATEI'"
 ergebnis=$(sqlite3 "$DATEI" "PRAGMA integrity_check;")
 if [ "$ergebnis" != "ok" ]; then
   echo "Sicherung $DATEI ist beschädigt: $ergebnis" >&2
