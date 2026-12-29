@@ -121,7 +121,7 @@ export function protokollAnzahl(key?: string): number {
   return zeile?.n ?? 0;
 }
 
-/** Die wirksamen Werte als `.env`-Block (ohne Geheimnisse) — zum Übernehmen in docker-configs. */
+/** Die wirksamen Werte als `.env`-Block (ohne Geheimnisse) — zum Übernehmen in die `.env` des Servers. */
 export function alsEnvBlock(): string {
   const zeilen = ['# Handballteck — wirksame Einstellungen der Seite /settings (ohne Geheimnisse)'];
   for (const e of EINSTELLUNGEN) {

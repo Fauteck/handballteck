@@ -1175,7 +1175,7 @@ export interface ScorersImageInput {
   subtitle?: string | null;
   logo?: string | null;
   /** Bereits sortiert (Tore absteigend); höchstens die ersten zwölf werden gezeichnet. */
-  scorers: Array<{ name: string; number: number; goals: number; sevenMeterGoals: number; games: number }>;
+  scorers: Array<{ name: string; goals: number; sevenMeterGoals: number; games: number }>;
   /** Alle Tore der Mannschaft in der Saison — für den Anteil je Spieler. */
   totalGoals: number;
   brand?: ImageBrand | null;
@@ -1248,7 +1248,6 @@ const FOOT_SIZE = 13;
 export interface PlayerChartInput {
   name: string;
   number: number;
-  teamName: string;
   subtitle?: string | null;
   logo?: string | null;
   /** Ein Balken je Spiel, chronologisch: Gegner (Name und Logo), Datum kurz, Tore. */

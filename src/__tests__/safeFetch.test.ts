@@ -6,8 +6,18 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { describe, it, expect } from 'vitest';
-import { assertUrlFetchable, requestOnce, SsrfBlockedError } from '../lib/safeFetch';
+import { assertUrlFetchable, bildMimeTyp, requestOnce, SsrfBlockedError } from '../lib/safeFetch';
 import { isPrivateHost, isSafeExternalUrl } from '../lib/ssrf';
+
+describe('bildMimeTyp', () => {
+  it('nimmt die Endung nur, wenn die Antwort keinen Typ nennt (SEC-3-300)', () => {
+    expect(bildMimeTyp('image/png', 'https://x.de/a.jpg')).toBe('image/png');
+    expect(bildMimeTyp(null, 'https://x.de/a.jpg?v=1')).toBe('image/jpeg');
+    expect(bildMimeTyp('application/octet-stream', 'https://x.de/a.webp')).toBe('image/webp');
+    expect(bildMimeTyp('text/html', 'https://x.de/a.jpg')).toBeNull();
+    expect(bildMimeTyp('image/svg+xml', 'https://x.de/a.png')).toBeNull();
+  });
+});
 
 describe('isPrivateHost', () => {
   it('sperrt private, lokale und reservierte Adressen', () => {
@@ -38,7 +48,6 @@ describe('isPrivateHost', () => {
     expect(isSafeExternalUrl('https://nutzer:pw@www.handball.net/')).toBe(false);
     expect(isSafeExternalUrl('http://[::ffff:127.0.0.1]/')).toBe(false);
     expect(isSafeExternalUrl('http://192.168.0.1/')).toBe(false);
-    expect(isSafeExternalUrl('http://www.handball.net/', { requireHttps: true })).toBe(false);
   });
 });
 

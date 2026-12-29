@@ -193,13 +193,10 @@ export function playerMatchLog(teamId: string, playerId: string): HandballPlayer
 }
 
 export interface HandballPlayerGame {
-  playerId: string;
   name: string;
-  number: number;
   matchId: string;
   goals: number;
   sevenMeterGoals: number;
-  twoMinutes: number;
 }
 
 /**
@@ -220,8 +217,8 @@ function mitNamen(teamId: string, zeilen: Aufstellungszeile[]): HandballPlayerGa
   const namen = playerNames(teamId);
   return zeilen
     .map(z => ({
-      playerId: z.player_id, name: namen.get(z.player_id) ?? `Nr. ${z.number}`, number: z.number,
-      matchId: z.match_id, goals: z.goals, sevenMeterGoals: z.seven_meter_goals, twoMinutes: z.two_minutes,
+      name: namen.get(z.player_id) ?? `Nr. ${z.number}`,
+      matchId: z.match_id, goals: z.goals, sevenMeterGoals: z.seven_meter_goals,
     }))
     .sort((a, b) => b.goals - a.goals || a.name.localeCompare(b.name, 'de'));
 }

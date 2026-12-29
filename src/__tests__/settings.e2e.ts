@@ -78,6 +78,9 @@ describe('Einstellungsseite im Browser', () => {
   it('zeigt die Änderungen im Dialog und speichert erst dann', async () => {
     await page.keyboard.press('Control+s');
     await page.waitForSelector('dialog[open]');
+    // Ein zweites Strg+S legt keinen zweiten Dialog darüber.
+    await page.keyboard.press('Control+s');
+    expect(await page.locator('dialog[open]').count()).toBe(1);
     expect(await page.textContent('dialog')).toContain('Vereinsname');
     await page.click('dialog button.primary');
     await page.waitForSelector('.meldung.ok:not([hidden])');

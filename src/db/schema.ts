@@ -66,8 +66,6 @@ export const handball_team_match = sqliteTable('handball_team_match', {
   away_logo_url: text('away_logo_url'),
   /** Wie oft sich etwas geändert hat, das im Kalender steht — die SEQUENCE der Kalenderdatei (COM-3-103). */
   ics_sequence: integer('ics_sequence').notNull().default(0),
-  /** Früher der Spielbericht der Quelle als Text — seit 29.11.2026 nicht mehr geholt und nicht mehr gelesen. */
-  report_text: text('report_text'),
   /** Halbzeitstand aus der Torfolge, sobald der Live-Takt oder der Bot ihn gesehen hat. */
   halftime_home: integer('halftime_home'),
   halftime_away: integer('halftime_away'),
@@ -277,15 +275,6 @@ export const handball_bot_sent = sqliteTable('handball_bot_sent', {
 });
 
 /**
- * Web-Push-Abonnenten der Handball-Microsite (Migration 0103,
- * Wiki „Handball-Verfolgung (handball.net)“ §7): Browser ohne Todoteck-Konto und ohne
- * Telegram, die auf der Seite die Glocke gedrückt haben. Eine Zeile je
- * Browser-Subscription (der Endpoint ist der Schlüssel des Push-Dienstes),
- * mit Vorlauf und Modus wie beim Bot-Abonnenten. Kein Nutzerbezug — wer
- * hier steht, ist nur ein Endpoint. `failures` zählt vorübergehende
- * Fehlschläge in Folge; eine tote Subscription (404/410/403) fliegt sofort.
- */
-/**
  * Der Spielplan des nächsten Gegners (Migration 0104, Wiki „Handball-Verfolgung (handball.net)“ §7.5):
  * einmal je Tageslauf geholt, damit Microsite und Ankündigung seine letzten
  * Ergebnisse zeigen können, ohne dass eine öffentliche Seite einen Abruf
@@ -299,6 +288,15 @@ export const handball_opponent_form = sqliteTable('handball_opponent_form', {
   fetched_at: text('fetched_at').notNull(),
 });
 
+/**
+ * Web-Push-Abonnenten der Handball-Microsite (Migration 0103,
+ * Wiki „Handball-Verfolgung (handball.net)“ §7): Browser ohne Todoteck-Konto und ohne
+ * Telegram, die auf der Seite die Glocke gedrückt haben. Eine Zeile je
+ * Browser-Subscription (der Endpoint ist der Schlüssel des Push-Dienstes),
+ * mit Vorlauf und Modus wie beim Bot-Abonnenten. Kein Nutzerbezug — wer
+ * hier steht, ist nur ein Endpoint. `failures` zählt vorübergehende
+ * Fehlschläge in Folge; eine tote Subscription (404/410/403) fliegt sofort.
+ */
 export const handball_site_subscription = sqliteTable('handball_site_subscription', {
   id: integer('id').primaryKey({ autoIncrement: true }),
   team_id: text('team_id').notNull(),

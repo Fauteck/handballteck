@@ -5,7 +5,7 @@
  *
  * Aus `handballTeam.ts` gelöst; der Abruf dort ruft `logosNachholen` in jedem Takt.
  */
-import { eq, gt, sql } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import sharp from 'sharp';
 import { db } from '../db';
 import { handball_team_match, handball_team_logo } from '../db/schema';
@@ -17,14 +17,9 @@ import { serviceLog } from './serviceLogger';
 /** Das Vereinslogo wird nach dieser Frist erneut geholt — ein Verein wechselt sein Logo selten. */
 const LOGO_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-/** Logos je Tageslauf — der erste Lauf holt die eigene Mannschaft und die Gegner in Häppchen. */
+/** Logos je Mannschaft und Takt — ein leerer Bestand füllt sich in Häppchen. */
 const LOGOS_JE_LAUF = 10;
 
-/**
- * Das Vereinslogo nach bestem Bemühen: einmal geholt, dreißig Tage behalten,
- * bei neuer URL erneut. Nur von den Logo-Hosts der Quelle, über `safeFetch`
- * — die URL kommt aus einer fremden Antwort und wäre sonst ein SSRF-Weg.
- */
 function logoFehlt(teamId: string, url: string): boolean {
   const vorhanden = db.select().from(handball_team_logo).where(eq(handball_team_logo.team_id, teamId)).get();
   return !vorhanden || vorhanden.source_url !== url || Date.now() - Date.parse(vorhanden.fetched_at) >= LOGO_TTL_MS;
@@ -39,11 +34,6 @@ function logoFehlt(teamId: string, url: string): boolean {
  */
 const LOGO_MAX_PX = 512;
 
-/** Logos über dieser Größe verkleinert der Takt nachträglich, je Lauf ein paar. */
-const LOGO_ALT_BYTES = 96 * 1024;
-
-const LOGOS_VERKLEINERN_JE_LAUF = 20;
-
 export async function logoVerkleinern(buffer: Buffer, mimeType: string): Promise<{ buffer: Buffer; mimeType: string }> {
   try {
     const meta = await sharp(buffer).metadata();
@@ -55,21 +45,9 @@ export async function logoVerkleinern(buffer: Buffer, mimeType: string): Promise
   }
 }
 
-/** Den Altbestand nachziehen: Logos, die vor der Verkleinerung gespeichert wurden. */
-export async function alteLogosVerkleinern(): Promise<void> {
-  const gross = db.select({ id: handball_team_logo.team_id, mime: handball_team_logo.mime_type, image: handball_team_logo.image })
-    .from(handball_team_logo).where(gt(sql`length(${handball_team_logo.image})`, LOGO_ALT_BYTES)).limit(LOGOS_VERKLEINERN_JE_LAUF).all();
-  for (const r of gross) {
-    const klein = await logoVerkleinern(Buffer.from(r.image), r.mime);
-    if (klein.buffer.length < r.image.length) {
-      db.update(handball_team_logo).set({ image: klein.buffer, mime_type: klein.mimeType }).where(eq(handball_team_logo.team_id, r.id)).run();
-    }
-  }
-}
-
 /**
  * Die Fassung eines Logos für Verweise (`?v=`): ändert sich, wenn ein neues
- * Logo gespeichert oder das alte verkleinert wird. Null ohne Logo.
+ * Logo gespeichert wird. Null ohne Logo.
  */
 export function logoVersion(teamId: string): string | null {
   const quelle = logoQuelle(teamId);
@@ -116,6 +94,11 @@ const LOGO_SPERRE_MS = 24 * 60 * 60 * 1000;
 
 export const logoGescheitert = new Map<string, number>();
 
+/**
+ * Das Vereinslogo nach bestem Bemühen: einmal geholt, dreißig Tage behalten,
+ * bei neuer URL erneut. Nur von den Logo-Hosts der Quelle, über `safeFetch`
+ * — die URL kommt aus einer fremden Antwort und wäre sonst ein SSRF-Weg.
+ */
 async function logoHolen(teamId: string, url: string | null): Promise<number> {
   if (!url || !logoFehlt(teamId, url)) return 0;
   const gescheitert = logoGescheitert.get(url);
@@ -125,6 +108,8 @@ async function logoHolen(teamId: string, url: string | null): Promise<number> {
       allowHost: u => HANDBALL_LOGO_HOSTS.includes(u.hostname),
       maxBytes: 2 * 1024 * 1024,
     });
+    // Wirft, wenn sharp das nicht lesen kann: Dann gilt der Abruf als gescheitert.
+    await sharp(bild.buffer).metadata();
     const now = new Date().toISOString();
     const klein = await logoVerkleinern(bild.buffer, bild.mimeType);
     db.insert(handball_team_logo)

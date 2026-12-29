@@ -2,7 +2,7 @@
  * Die Einstellungsseite: Register, Vorrang der Seite vor der Umgebung,
  * Anmeldung, CSRF-Schutz und dass Geheimnisse nie zurückgehen.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 import { readFileSync } from 'fs';
 
@@ -261,6 +261,23 @@ describe('Einstellungsseite', () => {
     expect(richtig.json()).toMatchObject({ error: 'locked' });
   }, 30_000);
 
+  it('zählt die Versuche eines gesperrten Absenders weiter für die Sperre für alle (SEC-3-301)', async () => {
+    // Fünf Absender, wenn auch nur vier auf einmal: Wer für sich gesperrt wird, darf nicht aus der Zählung fallen.
+    const login = async (ip: string, password = 'y') => (await fastify.inject({ method: 'POST', url: '/settings/api/login', payload: { user: password === PW ? 'chef' : 'x', password }, remoteAddress: ip })).statusCode;
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      for (let i = 0; i < 10; i++) {
+        // Das Limit je Adresse lässt fünf in der Minute zu.
+        if (i === 5) vi.setSystemTime(Date.now() + 61_000);
+        expect(await login('10.9.0.11')).toBe(401);
+      }
+      for (let i = 0; i < 12; i++) await login(`10.9.0.${12 + (i % 4)}`);
+      expect(await login('10.9.0.200', PW)).toBe(429);
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 30_000);
+
   it('meldet sich ab', async () => {
     const { cookie, csrf } = await anmelden();
     expect((await fastify.inject({ method: 'POST', url: '/settings/api/logout', headers: { cookie, 'x-csrf-token': csrf }, payload: {} })).statusCode).toBe(200);
@@ -286,9 +303,10 @@ describe('Einstellungsseite', () => {
     const bot = state.geheimnisse.find((g: { key: string }) => g.key === 'TELEGRAM_BOT_TOKEN');
     expect(bot).toMatchObject({ gesetzt: false, herkunft: null });
     // Früher stand hier immer „gesetzt“ — jetzt nur mit Schlüssel und mit seiner Herkunft.
+    // Schon die erste Antwort nennt den Schlüssel, den sie selbst erzeugt (ARC-3-333).
     const vapid = state.geheimnisse.find((g: { key: string }) => g.key === 'VAPID_PRIVATE_KEY');
-    expect(typeof vapid.gesetzt).toBe('boolean');
-    if (vapid.gesetzt) expect(vapid.herkunft).toMatch(/Umgebung|Datenbank/);
+    expect(vapid.gesetzt).toBe(true);
+    expect(vapid.herkunft).toMatch(/Umgebung|Datenbank/);
     expect(state.sitzung.leerlaufMin).toBe(60);
     expect(state.teams).toEqual(['96254']);
   });
@@ -348,6 +366,7 @@ describe('Einstellungsseite', () => {
     // Kein bekannter Push-Dienst: wird nicht angefragt.
     const fremd = await fastify.inject({ method: 'POST', url: '/settings/api/test/push', headers: { cookie, 'x-csrf-token': csrf }, payload: { endpoint: 'https://boese.example/push', keys: { p256dh: 'a', auth: 'b' } } });
     expect(fremd.statusCode).toBe(502);
+    expect(fremd.body).toContain('kein bekannter Push-Dienst');
     const tg = await fastify.inject({ method: 'POST', url: '/settings/api/test/telegram', headers: { cookie, 'x-csrf-token': csrf }, payload: {} });
     expect(tg.statusCode).toBe(409);
     expect((await fastify.inject({ method: 'GET', url: '/settings/api/qr.svg', headers: { cookie } })).statusCode).toBe(404);

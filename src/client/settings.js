@@ -540,12 +540,15 @@
       if (!feld) return;
       if (text !== start) geaendert[feld.key] = { f: feld, wert: text }; else delete geaendert[feld.key];
     }
-    function aenderung() {
+    function abgleichen() {
       ziel.value = mannschaftenText(entwurf);
       nebenfeld(clubdeskFeld, startClubdesk, clubdeskText(entwurf));
       nebenfeld(fotosFeld, startFotos, fotosText(entwurf));
       nebenfeld(bereichFeld, startBereiche, bereicheText(entwurf));
       nebenfeld(logoFeld, startLogos, logoText(entwurf));
+    }
+    function aenderung() {
+      abgleichen();
       MANNSCHAFT_KEYS.forEach(function (k) { delete serverFehler[k]; });
       pruefen();
       geaendertMelden();
@@ -563,12 +566,8 @@
         if (clubdeskDa) clubdeskDa();
       });
     }
-    ziel.value = mannschaftenText(entwurf);
     // Offene Änderungen der versteckten Felder an den Entwurf angleichen (z. B. nach einem Wiederherstellen).
-    nebenfeld(clubdeskFeld, startClubdesk, clubdeskText(entwurf));
-    nebenfeld(fotosFeld, startFotos, fotosText(entwurf));
-    nebenfeld(bereichFeld, startBereiche, bereicheText(entwurf));
-    nebenfeld(logoFeld, startLogos, logoText(entwurf));
+    abgleichen();
     pruefen();
     return behaelter;
   }
@@ -726,7 +725,8 @@
         f.art === 'geheim' ? '' : 'Die Umgebung sagt: ' + wertText(f, f.umgebungWert) + '. ',
         el('button', { type: 'button', text: 'Auf die Umgebung zurücksetzen', onclick: function () {
           geaendert[f.key] = { f: f, wert: null };
-          if (f.zeilen === 'mannschaften') entwurf = null;
+          // Der Editor wird jetzt nicht mehr gezeichnet: Seine Markierung löschte sonst niemand.
+          if (f.zeilen === 'mannschaften') { entwurf = null; delete ungueltig[f.key]; }
           setzeFehler(f.key, '');
           neuZeichnen();
         } })));
@@ -874,7 +874,8 @@
   }
 
   function oeffneDialog() {
-    if (anzahl() === 0) return;
+    // Ein zweites Strg+S legte sonst einen zweiten Dialog über den ersten.
+    if (anzahl() === 0 || document.querySelector('dialog[open]')) return;
     var fk = ersterFehler();
     if (fk) {
       zeigeTab(zuGruppe(fk) || aktiv);

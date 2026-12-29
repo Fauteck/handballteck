@@ -126,7 +126,7 @@ export function bildTorjaeger(team: HandballTeamView, stats: HandballPlayerStats
     teamName: team.name,
     subtitle: [team.championship_name, `Torjäger der Saison · ${tore} Tore in ${spiele} Spiel${spiele === 1 ? '' : 'en'}`].filter(Boolean).join(' · '),
     logo: logoDataUri(team.team_id),
-    scorers: mitTor.map(p => ({ name: p.name, number: p.number, goals: p.goals, sevenMeterGoals: p.sevenMeterGoals, games: p.games })),
+    scorers: mitTor.map(p => ({ name: p.name, goals: p.goals, sevenMeterGoals: p.sevenMeterGoals, games: p.games })),
     totalGoals: tore,
     brand: bildMarke(),
     palette: readPalette(),
@@ -140,7 +140,6 @@ export function bildSpieler(team: HandballTeamView, p: HandballPlayerStats, now 
   return renderPlayerChartSvg({
     name: p.name,
     number: p.number,
-    teamName: team.name,
     subtitle: [team.name, 'Tore je Spiel'].join(' · '),
     logo: logoDataUri(team.team_id),
     games: verlauf.map(v => ({ opponent: v.opponent, dateLabel: v.startsAt ? datum(new Date(v.startsAt), now) : '', goals: v.goals, isHome: v.isHome, logo: v.opponentId ? logoDataUri(v.opponentId) : null })),

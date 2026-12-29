@@ -52,8 +52,6 @@ export interface SafeFetchOptions {
    * klar, der Seitenanfang trägt den Inhalt); für Bilder u. ä. nicht.
    */
   truncateOnLimit?: boolean;
-  /** Max. Anzahl gefolgter Redirects. Default 5. */
-  maxRedirects?: number;
   /**
    * Zusätzliche Zusicherung über den Ziel-Host, **je Sprung** geprüft.
    *
@@ -74,8 +72,6 @@ export interface SafeFetchResult {
   status: number;
   buffer: Buffer;
   contentType: string | null;
-  /** URL nach allen Redirects. */
-  finalUrl: string;
 }
 
 /** Ausgehender Fetch wurde aus SSRF-Gründen blockiert. */
@@ -83,21 +79,6 @@ export class SsrfBlockedError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'SsrfBlockedError';
-  }
-}
-
-/**
- * Der Body hat `maxBytes` überschritten und wurde abgebrochen (nur ohne
- * `truncateOnLimit`). Eigene Klasse statt generischem `Error`, damit Aufrufer
- * „zu groß" von „nicht erreichbar" unterscheiden können, ohne auf den
- * Meldungstext zu matchen.
- */
-export class ResponseTooLargeError extends Error {
-  readonly limitBytes: number;
-  constructor(limitBytes: number) {
-    super(`Antwort zu groß (> ${limitBytes} Bytes)`);
-    this.name = 'ResponseTooLargeError';
-    this.limitBytes = limitBytes;
   }
 }
 
@@ -204,7 +185,7 @@ export function requestOnce(
               req.destroy();
               return;
             }
-            settle(() => reject(new ResponseTooLargeError(opts.maxBytes)));
+            settle(() => reject(new Error(`Antwort zu groß (> ${opts.maxBytes} Bytes)`)));
             req.destroy();
             return;
           }
@@ -230,6 +211,8 @@ export function requestOnce(
   });
 }
 
+const MAX_REDIRECTS = 5;
+
 /**
  * SSRF-sicherer GET für öffentliche URLs. Validiert Start-URL und
  * jeden Redirect-Hop (Hostname + aufgelöste IP), pinnt die Verbindung an die
@@ -238,12 +221,11 @@ export function requestOnce(
 export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}): Promise<SafeFetchResult> {
   const timeoutMs = options.timeoutMs ?? 8000;
   const maxBytes = options.maxBytes ?? 2 * 1024 * 1024;
-  const maxRedirects = options.maxRedirects ?? 5;
   const resolver = options.resolver ?? defaultResolver;
   const deadline = Date.now() + timeoutMs;
 
   let currentUrl = rawUrl;
-  for (let hop = 0; hop <= maxRedirects; hop++) {
+  for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
     if (Date.now() >= deadline) throw new Error('Timeout');
     const target = await assertUrlFetchable(currentUrl, resolver);
     const url = new URL(currentUrl);
@@ -266,9 +248,9 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}):
     }
 
     const contentType = (res.headers['content-type'] as string | undefined)?.split(';')[0].trim().toLowerCase() ?? null;
-    return { status: res.status, buffer: res.buffer, contentType, finalUrl: url.toString() };
+    return { status: res.status, buffer: res.buffer, contentType };
   }
-  throw new Error(`Zu viele Redirects (> ${maxRedirects})`);
+  throw new Error(`Zu viele Redirects (> ${MAX_REDIRECTS})`);
 }
 
 /**
@@ -278,7 +260,7 @@ export async function safeFetch(rawUrl: string, options: SafeFetchOptions = {}):
 export async function safeFetchHtml(rawUrl: string, options: SafeFetchOptions = {}): Promise<string> {
   const res = await safeFetch(rawUrl, {
     accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-    acceptLanguage: options.acceptLanguage ?? 'de-DE,de;q=0.9,en;q=0.8',
+    acceptLanguage: 'de-DE,de;q=0.9,en;q=0.8',
     // Seiten von Baukästen liegen unkomprimiert oft über 2 MB. Für HTML gilt:
     // lieber den Seitenanfang behalten als mit „Antwort zu groß" scheitern.
     maxBytes: options.maxBytes ?? 4 * 1024 * 1024,
@@ -312,12 +294,21 @@ export async function safeFetchImage(rawUrl: string, options: SafeFetchOptions =
   if (res.status < 200 || res.status >= 300) {
     throw new Error(`HTTP ${res.status} beim Laden des Bildes ${rawUrl}`);
   }
-  const raw = res.contentType ?? '';
-  const mimeType = ALLOWED_IMAGE_MIMES.has(raw) ? raw : mimeFromExtension(rawUrl);
+  const mimeType = bildMimeTyp(res.contentType, rawUrl);
   if (!mimeType) {
-    throw new Error(`Bild-MIME nicht unterstützt: ${raw || 'unbekannt'}`);
+    throw new Error(`Bild-MIME nicht unterstützt: ${res.contentType || 'unbekannt'}`);
   }
   return { buffer: res.buffer, mimeType };
+}
+
+/**
+ * Der Bildtyp einer Antwort, sonst null. Die Endung zählt nur, wenn die Antwort keinen Typ
+ * nennt — sonst ginge eine Fehlerseite (text/html) auf `…/x.jpg` als Bild durch.
+ */
+export function bildMimeTyp(contentType: string | null, url: string): string | null {
+  const raw = contentType ?? '';
+  if (ALLOWED_IMAGE_MIMES.has(raw)) return raw;
+  return raw === '' || raw === 'application/octet-stream' ? mimeFromExtension(url) : null;
 }
 
 function mimeFromExtension(url: string): string | null {

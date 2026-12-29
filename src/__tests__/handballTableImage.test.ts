@@ -297,19 +297,19 @@ describe('Diagramme', () => {
     expect(svg).toContain('15 % · 3 Sp.');
     expect(svg).toContain('davon Siebenmeter · 200 Tore insgesamt');
     // Die Namensspalte wächst mit dem längsten Namen: „Tillmann Imre Standfuß" stand am 28.09.2026 als „Tillmann Imre Sta…" da.
-    const lang = renderScorersSvg({ teamName: 'X', scorers: [{ name: 'Tillmann Imre Standfuß', number: 24, goals: 12, sevenMeterGoals: 0, games: 3 }, { name: 'Eskil Lieck', number: 25, goals: 33, sevenMeterGoals: 5, games: 3 }], totalGoals: 106 });
+    const lang = renderScorersSvg({ teamName: 'X', scorers: [{ name: 'Tillmann Imre Standfuß', goals: 12, sevenMeterGoals: 0, games: 3 }, { name: 'Eskil Lieck', goals: 33, sevenMeterGoals: 5, games: 3 }], totalGoals: 106 });
     expect(lang).toContain('>Tillmann Imre Standfuß</text>');
     expect(lang).not.toContain('…');
     // Aber nicht grenzenlos: Ein absurd langer Name wird gekürzt, und der Balken behält seinen Platz.
-    const absurd = renderScorersSvg({ teamName: 'X', scorers: [{ name: 'Maximilian-Alexander Freiherr von und zu Siebengebirge-Thomasberg', number: 1, goals: 5, sevenMeterGoals: 0, games: 1 }], totalGoals: 5 });
+    const absurd = renderScorersSvg({ teamName: 'X', scorers: [{ name: 'Maximilian-Alexander Freiherr von und zu Siebengebirge-Thomasberg', goals: 5, sevenMeterGoals: 0, games: 1 }], totalGoals: 5 });
     expect(absurd).toMatch(/Maximilian-Alexander[^<]*…<\/text>/);
     // Ohne Tore: Hinweis statt Balken.
-    expect(renderScorersSvg({ teamName: 'X', scorers: [{ name: 'A', number: 1, goals: 0, sevenMeterGoals: 0, games: 1 }], totalGoals: 0 })).toContain('Noch kein Tor gespeichert');
+    expect(renderScorersSvg({ teamName: 'X', scorers: [{ name: 'A', goals: 0, sevenMeterGoals: 0, games: 1 }], totalGoals: 0 })).toContain('Noch kein Tor gespeichert');
   });
 
   it('zeichnet die Tore je Spiel eines Spielers mit Schnittlinie', async () => {
     const svg = renderPlayerChartSvg({
-      name: 'Eskil Lieck', number: 25, teamName: 'HSG Wölfe Voreifel', subtitle: 'Tore je Spiel',
+      name: 'Eskil Lieck', number: 25, subtitle: 'Tore je Spiel',
       games: [{ opponent: 'HV Erftstadt', dateLabel: 'Sa, 06.09.', goals: 12, isHome: true }, { opponent: 'TV Palmersheim II', dateLabel: 'So, 14.09.', goals: 8, isHome: false }],
     });
     expect(svg).toContain('Eskil Lieck (Nr. 25)');
@@ -368,8 +368,8 @@ describe('Vereinsfarben aus der Konfiguration', () => {
     const kader = renderRosterSvg({ teamName: 'A', players: [{ number: 7, name: 'X' }], staff: [], palette: rot });
     const spiel = renderFixtureSvg({ competitionName: 'Liga', homeName: 'A', awayName: 'B', ownIsHome: true, dateLabel: 'Sa.', timeLabel: '14:00 Uhr', palette: rot });
     const verlauf = renderPositionChartSvg({ teamName: 'A', points: [{ round: 1, position: 2, points: 2, teams: 4 }, { round: 2, position: 1, points: 4, teams: 4 }], palette: rot });
-    const torjaeger = renderScorersSvg({ teamName: 'A', scorers: [{ name: 'X', number: 7, goals: 5, sevenMeterGoals: 1, games: 2 }], totalGoals: 5, palette: rot });
-    const spieler = renderPlayerChartSvg({ name: 'X', number: 7, teamName: 'A', games: [{ opponent: 'B', dateLabel: 'Sa.', goals: 3, isHome: true }], palette: rot });
+    const torjaeger = renderScorersSvg({ teamName: 'A', scorers: [{ name: 'X', goals: 5, sevenMeterGoals: 1, games: 2 }], totalGoals: 5, palette: rot });
+    const spieler = renderPlayerChartSvg({ name: 'X', number: 7, games: [{ opponent: 'B', dateLabel: 'Sa.', goals: 3, isHome: true }], palette: rot });
     for (const [art, svg] of Object.entries({ tabelle, karte, kader, spiel, verlauf, torjaeger, spieler })) {
       expect(svg, art).toContain('#8b0000');
       expect(svg, art).not.toContain('#003e51');

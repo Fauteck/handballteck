@@ -75,9 +75,8 @@ export interface TeamEntry {
  * Zeilenumbruch getrennt, je optional mit `=Name`. Die ID steht in der
  * Adresse der Mannschaftsseite auf handball.net (`/team/96254`).
  */
-export function parseTeamEntries(roh: unknown): TeamEntry[] {
-  if (Array.isArray(roh)) return parseTeamEntries(roh.map(String).join(','));
-  const text = typeof roh === 'string' ? roh : '';
+export function parseTeamEntries(roh: string | undefined): TeamEntry[] {
+  const text = roh ?? '';
   const out: TeamEntry[] = [];
   const nimm = (id: string, label: string | null) => {
     if (/^\d{1,12}$/.test(id) && !out.some(e => e.id === id)) out.push({ id, label: label || null });
@@ -97,7 +96,7 @@ export function parseTeamEntries(roh: unknown): TeamEntry[] {
   return out;
 }
 
-export function parseTeamIds(roh: unknown): string[] {
+export function parseTeamIds(roh: string | undefined): string[] {
   return parseTeamEntries(roh).map(e => e.id);
 }
 
@@ -177,7 +176,7 @@ export function syncIntervalMs(): number {
  */
 export function syncLiveIntervalMs(): number {
   const roh = env('SYNC_LIVE_INTERVAL_MS');
-  if (roh === undefined || roh === '') return 60 * 1000;
+  if (roh === undefined) return 60 * 1000;
   const n = Number.parseInt(roh, 10);
   if (!Number.isFinite(n) || n <= 0) return 0;
   return Math.max(n, 20 * 1000);

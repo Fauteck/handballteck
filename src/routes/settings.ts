@@ -17,13 +17,12 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import qrcode from 'qrcode-generator';
-import { adminUser, adminPassword, adminPort, publicUrl, siteUrl, sitePreviewToken, botToken, configOverride, teamIds } from '../config';
+import { adminUser, adminPassword, adminPort, publicUrl, siteUrl, sitePreviewToken, botToken, teamIds } from '../config';
 import { EINSTELLUNGEN, GRUPPEN, STATUS_GEHEIMNISSE, findeEinstellung } from '../lib/settingsRegistry';
 import { speichere, protokoll, protokollAnzahl, alsEnvBlock, quelleVon, wirksamerText, syncJetzt, type Aenderung } from '../lib/settingsStore';
 import { settingsHtml, SETTINGS_JS, SETTINGS_SW, SETTINGS_CSS } from '../lib/settingsPage';
-import { getBackoffSnapshot } from '../lib/pollerBackoff';
-import { getHandballNetStats, fetchActiveSeason, fetchTeamMatches, HandballEmptyError } from '../lib/handballNetClient';
-import { getHandballHealth } from '../lib/handballTeam';
+import { fetchActiveSeason, fetchTeamMatches, HandballKeinSpielplanError } from '../lib/handballNetClient';
+import { getHandballHealth, handballBackoffStand } from '../lib/handballTeam';
 import { automatischeBereiche, HANDBALL_GROUPS } from '../lib/handballSicht';
 import { isHandballBotEnabled, getHandballBotUsername, getHandballWebhookState, listSubscribers, handballBotLink, adminChatIds } from '../lib/handballBotBasis';
 import { sendMessage } from '../lib/telegramClient';
@@ -76,8 +75,8 @@ function fehlversuchMerken(jetzt: number, absender: string): void {
   fehlversuche.push({ t: jetzt, absender });
   for (const [a, bis] of adresseGesperrtBis) if (bis <= jetzt) adresseGesperrtBis.delete(a);
   if (fehlversuche.filter(f => f.absender === absender).length >= ABSENDER_SPERRE_NACH) {
+    // Seine Versuche zählen weiter für die Sperre für alle — sie verfallen ohnehin vor seiner eigenen.
     adresseGesperrtBis.set(absender, jetzt + SPERRE_MS);
-    fehlversuche = fehlversuche.filter(f => f.absender !== absender);
     serviceLog.warn({ absender, minuten: SPERRE_MS / 60_000 }, '[settings] Zu viele Fehlversuche von einem Absender — für ihn gesperrt');
   }
   if (fehlversuche.length >= SPERRE_NACH && new Set(fehlversuche.map(f => f.absender)).size >= SPERRE_ABSENDER) {
@@ -166,7 +165,8 @@ async function teamAuskunft(id: string): Promise<TeamAuskunft> {
     const name = s.homeId === id ? s.homeName : s.awayId === id ? s.awayName : '';
     antwort = { ok: true, name, liga: s.competitionName, klasse: s.championshipName };
   } catch (err) {
-    if (!(err instanceof HandballEmptyError)) throw err;
+    // Nur die leere Spielliste liegt an der Team-ID; ein geänderter Aufbau ist ein Fehler der Quelle.
+    if (!(err instanceof HandballKeinSpielplanError)) throw err;
     antwort = { ok: false, message: 'Keine Spiele in der laufenden Saison — Team-ID prüfen.' };
   }
   teamCache.set(id, { bis: Date.now() + (antwort.ok ? 3_600_000 : 600_000), antwort });
@@ -180,7 +180,7 @@ function cookieSetzen(reply: FastifyReply, request: FastifyRequest, wert: string
 }
 
 function sendeNein(reply: FastifyReply, code: number, error: string, message: string) {
-  return reply.code(code).header('Cache-Control', 'no-store').send({ error, message });
+  return reply.code(code).send({ error, message });
 }
 
 /** Origin (falls gesendet) muss zum Host passen — der Browser sendet ihn bei jedem schreibenden fetch. */
@@ -293,8 +293,10 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
   fastify.get('/settings/api/state', limit(60), async (request, reply) => {
     const s = await geschuetzt(request, reply);
     if (!s) return reply;
-    const snapshot = getBackoffSnapshot('handball', 'team');
+    const snapshot = handballBackoffStand();
     const webhook = getHandballWebhookState();
+    // Vor der Antwort: Er erzeugt das Schlüsselpaar beim ersten Mal, und `vapidHerkunft` soll es sehen.
+    const vapidKey = getVapidPublicKey();
     return reply.send({
       csrf: s.csrf,
       user: adminUser(),
@@ -318,7 +320,6 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
           // Geheimnisse gehen nie zurück an den Browser, nur ob eines gesetzt ist.
           wert: geheim ? '' : wert,
           gesetzt: wert !== '',
-          ueberschrieben: configOverride(e.key) !== undefined,
         };
       }),
       geheimnisse: STATUS_GEHEIMNISSE.map(g => {
@@ -331,13 +332,12 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
         letzterErfolg: snapshot?.lastSuccessAt ? new Date(snapshot.lastSuccessAt).toISOString() : null,
         fehlerInFolge: snapshot?.consecutiveFailures ?? 0,
         letzterFehler: getHandballHealth().lastError,
-        quelle: getHandballNetStats(),
         bot: { an: isHandballBotEnabled(), name: getHandballBotUsername(), abonnenten: isHandballBotEnabled() ? listSubscribers().length : 0, webhook, link: handballBotLink() },
         push: countSiteSubscribers(),
       },
       // Zur Auswahl der Admin-Chats: wer den Bot abonniert hat.
       chats: isHandballBotEnabled() ? listSubscribers().map(a => ({ id: a.chatId, name: a.name })) : [],
-      vapidKey: getVapidPublicKey(),
+      vapidKey,
       protokoll: protokoll(PROTOKOLL_SEITE),
       protokollAnzahl: protokollAnzahl(),
     });
@@ -350,7 +350,7 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
     if (!geprueft) return sendeNein(reply, 400, 'bad_request', 'Keine Änderungen übermittelt.');
     const { aenderungen, fehler } = geprueft;
     // Alles oder nichts: ein Fehler hält alle Änderungen zurück.
-    if (Object.keys(fehler).length > 0) return reply.code(422).header('Cache-Control', 'no-store').send({ error: 'invalid', message: 'Bitte die markierten Felder prüfen.', fehler });
+    if (Object.keys(fehler).length > 0) return reply.code(422).send({ error: 'invalid', message: 'Bitte die markierten Felder prüfen.', fehler });
     const geaendert = speichere(aenderungen, adminUser());
     serviceLog.info({ keys: geaendert }, '[settings] Gespeichert');
     return reply.send({ ok: true, geaendert });
@@ -383,7 +383,7 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
       return reply.send(await teamAuskunft(id));
     } catch (err) {
       serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[settings] Team-Auskunft gescheitert');
-      return sendeNein(reply, 502, 'upstream', 'handball.net ist gerade nicht erreichbar.');
+      return sendeNein(reply, 502, 'upstream', 'handball.net ist gerade nicht erreichbar oder die Antwort ist unlesbar.');
     }
   });
 
@@ -392,7 +392,7 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
     const s = await geschuetzt(request, reply);
     if (!s) return reply;
     try {
-      return reply.header('Cache-Control', 'no-store').send({ seiten: await clubdeskSeiten() });
+      return reply.send({ seiten: await clubdeskSeiten() });
     } catch (err) {
       serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[settings] ClubDesk-Auswahl gescheitert');
       return sendeNein(reply, 502, 'upstream', 'Die Vereinsseite ist gerade nicht erreichbar.');
@@ -463,7 +463,7 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
     if (!token || ids.length === 0) return sendeNein(reply, 404, 'not_found', 'Keine Vorschau eingerichtet (Vorschau-Schlüssel und eine Mannschaft nötig).');
     const team = typeof request.query.team === 'string' && ids.includes(request.query.team) ? request.query.team : ids[0];
     const basis = siteUrl() ?? publicUrl();
-    return reply.header('Cache-Control', 'no-store').redirect(`${basis}/${team}/?vorab=${encodeURIComponent(token)}`);
+    return reply.redirect(`${basis}/${team}/?vorab=${encodeURIComponent(token)}`);
   });
 
   fastify.get('/settings/api/export', limit(20), async (request, reply) => {

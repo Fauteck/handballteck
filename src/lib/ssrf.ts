@@ -72,11 +72,10 @@ export function isPrivateHost(hostname: string | null | undefined): boolean {
   return PRIVATE_HOSTNAMES.has(h) || istGesperrteAdresse(h) || isNonCanonicalNumericHost(h);
 }
 
-export function isSafeExternalUrl(raw: string, opts: { requireHttps?: boolean } = {}): boolean {
+export function isSafeExternalUrl(raw: string): boolean {
   let parsed: URL;
   try { parsed = new URL(raw); } catch { return false; }
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
-  if (opts.requireHttps && parsed.protocol !== 'https:') return false;
   if (parsed.username || parsed.password) return false;
   if (isPrivateHost(parsed.hostname)) return false;
   return true;

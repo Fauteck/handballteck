@@ -347,7 +347,7 @@ describe('Befehle', () => {
     const m = {
       ics_sequence: 0, match_id: 'm1', season_id: 2627, starts_at: new Date().toISOString(), status: 'scheduled', status_name: '', is_live: false, live: null, round: 1, competition_name: 'Kreisoberliga mB',
       home_id: TEAM, home_name: 'HSG Wölfe Voreifel', away_id: '96300', away_name: 'HV Erftstadt', is_home: true, score_home: null, score_away: null, won: null, rated: false,
-      halftime_home: null, halftime_away: null, venue_name: null, venue_address: null, venue_lat: null, venue_lon: null, report_url: null, report_text: null, events: null, url: 'u', phase_id: 12800,
+      halftime_home: null, halftime_away: null, venue_name: null, venue_address: null, venue_lat: null, venue_lon: null, report_url: null, events: null, url: 'u', phase_id: 12800,
     };
     const seite = { teamId: TEAM, teamName: 'HSG Wölfe Voreifel', staffCount: 0, players: [{ playerId: 'x', number: 7, isGoalkeeper: false, isCaptain: false, goals: 0, sevenMeterGoals: 0, sevenMeterAttempts: 0, twoMinutes: 0 }] };
     expect(bot.textAufstellung(team, m, seite)).toContain('Namen fehlen noch');
@@ -629,8 +629,7 @@ describe('Zweite Runde: Halbzeit, Bericht, Verlegung, Route, Steckbrief', () => 
 
   it('schickt nach dem Endstand keinen Spielbericht mehr; /bericht nennt nur den Bogen', async () => {
     abonniere();
-    legeSpiel({ starts_at: new Date(Date.now() - 90 * 60 * 1000).toISOString(), status: 'finished', score_home: 30, score_away: 22, report_url: 'https://handball360.isquad.de/pdf?id=1',
-      report_text: 'Einleitung.\n\n## Fazit\n\nVerdient gewonnen.' });
+    legeSpiel({ starts_at: new Date(Date.now() - 90 * 60 * 1000).toISOString(), status: 'finished', score_home: 30, score_away: 22, report_url: 'https://handball360.isquad.de/pdf?id=1' });
     const f = quelle({
       '/lineups': { data: { local: { team: { id: 96254, name: 'HSG WÖLFE VOREIFEL' }, players: [{ player: { id: 'p-x' }, number: 9, goals: 3 }], staff: [] }, visitor: { team: { id: 96300, name: 'HV ERFTSTADT' }, players: [], staff: [] } } },
       '/additional-info': { data: [{ chronicle: '<h2>Erste Halbzeit</h2><p>Früh in Führung.</p>' }] },

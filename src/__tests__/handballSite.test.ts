@@ -203,7 +203,6 @@ describe('Handball-Microsite', () => {
         { minute: 40, home: 25, away: 20, goal: true, block: '2. Halbzeit' },
       ]),
       halftime_home: 12, halftime_away: 10,
-      report_text: '## Erste Halbzeit\n\nEskil Lieck traf siebenmal.',
     }).where(eq(schema.handball_team_match.id, `${TEAM}:m2`)).run();
     try {
       const html = (await get(`/${TEAM}/`)).body;
@@ -226,7 +225,7 @@ describe('Handball-Microsite', () => {
       expect(html).not.toContain('<details class="more" open>');
     } finally {
       db.delete(schema.handball_opponent_form).run();
-      db.update(schema.handball_team_match).set({ events_payload: null, report_text: null, halftime_home: null, halftime_away: null }).where(eq(schema.handball_team_match.id, `${TEAM}:m2`)).run();
+      db.update(schema.handball_team_match).set({ events_payload: null, halftime_home: null, halftime_away: null }).where(eq(schema.handball_team_match.id, `${TEAM}:m2`)).run();
     }
   });
 

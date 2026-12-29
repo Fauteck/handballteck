@@ -75,6 +75,8 @@ const TABELLE = { data: [
 function quelle(spiele: unknown[] = [spiel()]) {
   const f = vi.fn().mockImplementation((url: string) => {
     const u = String(url);
+    // Eine zugestellte Meldung: Sonst gälte sie nicht als gemeldet (OBS-2-300).
+    if (u.includes('api.telegram.org')) return Promise.resolve(antwort({ ok: true, result: { message_id: 1 } }));
     if (!u.includes('/api/new/')) return Promise.resolve(antwort(SEITE));
     if (u.includes('/seasons')) return Promise.resolve(antwort({ data: [{ id: 2627, name: 'Saison 2026/2027', is_active: true }] }));
     if (u.includes('/matches?')) return Promise.resolve(antwort({ data: spiele }));
@@ -97,8 +99,6 @@ function trageTeamEin(ids = TEAM) {
   process.env.TEAM_IDS = ids;
 }
 
-/** Die Meldungen an den Betreiber (lib/alerts.ts) — statt Todotecks `sync_error`. */
-const betreiber: Array<{ chatId: string; text: string }> = [];
 function erlaube(): void {
   process.env.TELEGRAM_BOT_TOKEN = '123:test';
   process.env.TELEGRAM_ADMIN_CHAT_IDS = '4711';
@@ -149,7 +149,6 @@ beforeEach(() => {
   delete process.env.TEAM_IDS;
   delete process.env.TELEGRAM_BOT_TOKEN;
   delete process.env.TELEGRAM_ADMIN_CHAT_IDS;
-  betreiber.length = 0;
   alerts.__resetAlertsForTests();
 });
 
@@ -549,6 +548,65 @@ describe('Tageslauf', () => {
   });
 });
 
+describe('Meldungen an den Betreiber', () => {
+  /** Die an Telegram geschickten Texte; `geht` schaltet den Versand ab und an. */
+  function telegram(geht: () => boolean = () => true) {
+    const texte: string[] = [];
+    let versuche = 0;
+    global.fetch = vi.fn().mockImplementation((url: string, init?: { body?: string }) => {
+      const u = String(url);
+      if (u.includes('api.telegram.org')) {
+        versuche++;
+        if (!geht()) return Promise.reject(new Error('Netz weg'));
+        texte.push((JSON.parse(init!.body!) as { text: string }).text);
+        return Promise.resolve(antwort({ ok: true, result: { message_id: 1 } }));
+      }
+      return Promise.resolve(String(u).includes('/api/new/') ? antwort({ error: 'kaputt' }, 503) : antwort(SEITE));
+    }) as unknown as typeof fetch;
+    return { texte, versuche: () => versuche };
+  }
+
+  it('wiederholt eine Meldung, die niemanden erreicht hat (OBS-2-300)', async () => {
+    erlaube();
+    let geht = false;
+    const t = telegram(() => geht);
+    expect(await alerts.meldeBetreiber('k', 'Titel', 'Text')).toBe(false);
+    geht = true;
+    expect(await alerts.meldeBetreiber('k', 'Titel', 'Text')).toBe(true);
+    expect(await alerts.meldeBetreiber('k', 'Titel', 'Text')).toBe(false);
+    expect(t.texte).toHaveLength(1);
+  });
+
+  it('merkt sich ohne Admin-Chat nichts (OBS-2-300)', async () => {
+    const t = telegram();
+    expect(await alerts.meldeBetreiber('k', 'Titel', 'Text')).toBe(false);
+    erlaube();
+    expect(await alerts.meldeBetreiber('k', 'Titel', 'Text')).toBe(true);
+    expect(t.texte).toHaveLength(1);
+  });
+
+  it('sendet bei gleichzeitigen Aufrufen nur einmal', async () => {
+    erlaube();
+    const t = telegram();
+    await Promise.all([alerts.meldeBetreiber('k', 'Titel', 'Text'), alerts.meldeBetreiber('k', 'Titel', 'Text')]);
+    expect(t.versuche()).toBe(1);
+  });
+
+  it('meldet einen anhaltenden Ausfall einmal und nach einem Erfolg wieder (OBS-2-301)', async () => {
+    trageTeamEin();
+    erlaube();
+    const t = telegram();
+    for (let i = 0; i < 5; i++) expect((await mod.syncHandballTeams(true)).status).toBe('transient_error');
+    await vi.waitFor(() => expect(t.texte).toHaveLength(1));
+    expect(t.texte[0]).toContain('Vorübergehender Fehler:');
+    quelle();
+    expect((await mod.syncHandballTeams(true)).status).toBe('ok');
+    const danach = telegram();
+    for (let i = 0; i < 5; i++) await mod.syncHandballTeams(true);
+    await vi.waitFor(() => expect(danach.texte).toHaveLength(1));
+  });
+});
+
 describe('Unvollständiger Tageslauf (OBS-3-106)', () => {
   /** Wie `quelle`, aber Tabelle und Kader sind schaltbar; zählt die Abrufe je Teil. */
   function schaltbar(stand: { tabelle: number; kader: number; spiele: unknown[]; tabellenBody?: unknown }) {
@@ -587,6 +645,22 @@ describe('Unvollständiger Tageslauf (OBS-3-106)', () => {
     uhr(40);
     await mod.syncHandballTeams();
     expect(zahl).toEqual(bisher);
+  });
+
+  it('versucht auch den Spielplan des Gegners höchstens sechsmal (ARC-3-329)', async () => {
+    trageTeamEin();
+    const zahl = schaltbar({ tabelle: 200, kader: 200, spiele: [spiel({ date: quellzeit(mittag.getTime() + 30 * 3600_000) })] });
+    const davor = vi.mocked(global.fetch).getMockImplementation()!;
+    let gegner = 0;
+    vi.mocked(global.fetch).mockImplementation((url, init) => {
+      if (!String(url).includes('/matches?team_id=96300')) return davor(url, init);
+      gegner++;
+      return Promise.resolve(antwort({ error: 'weg' }, 503));
+    });
+    await mod.syncHandballTeams();
+    for (let min = 10; min < 600; min += 10) { uhr(min); await mod.syncHandballTeams(); }
+    expect(zahl.tabelle).toBe(1);
+    expect(gegner).toBe(6);
   });
 
   it('versucht es höchstens sechsmal und nennt die fehlende Tabelle im Betriebsstand', async () => {
@@ -910,14 +984,10 @@ describe('Aufstellungen und Bilanz', () => {
     // Zeile von heute → der Tageslauf gilt als gelaufen; die Aufstellung fehlt trotzdem.
     legeSpiel({ status: 'finished', score_home: 30, score_away: 22, starts_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString() });
     const f = quelle();
-    f.mockImplementation((url: string) => {
-      const u = String(url);
-      if (!u.includes('/api/new/')) return Promise.resolve(antwort(SEITE));
-      if (u.includes('/lineups')) {
-        return Promise.resolve(antwort({ data: { local: { team: { id: 96254, name: 'HSG WÖLFE VOREIFEL' }, players: [{ player: { id: 'p-lieck' }, number: 25, goals: 5 }], staff: [] }, visitor: { team: { id: 96300, name: 'HV ERFTSTADT' }, players: [], staff: [] } } }));
-      }
-      return Promise.resolve(antwort({ error: 'nope' }, 404));
-    });
+    const davor = f.getMockImplementation()!;
+    f.mockImplementation((url: string) => String(url).includes('/lineups')
+      ? Promise.resolve(antwort({ data: { local: { team: { id: 96254, name: 'HSG WÖLFE VOREIFEL' }, players: [{ player: { id: 'p-lieck' }, number: 25, goals: 5 }], staff: [] }, visitor: { team: { id: 96300, name: 'HV ERFTSTADT' }, players: [], staff: [] } } }))
+      : davor(url));
     const r = await mod.syncHandballTeams();
     expect(r.status).toBe('ok');
     expect(f.mock.calls.filter(c => String(c[0]).includes('/seasons'))).toHaveLength(0);
@@ -927,7 +997,9 @@ describe('Aufstellungen und Bilanz', () => {
 
   it('holt im Tageslauf die Aufstellungen beendeter Spiele nach — je Spiel einmal', async () => {
     trageTeamEin();
-    const f = quelle([spiel({ status: { id: 1, name: 'Finalizado', is_live: false, is_finished: true }, result: { local: 30, visitor: 22 }, date: quellzeit(Date.now() - 3 * 24 * 60 * 60 * 1000) })]);
+    const logo = (id: number) => `https://handball360.isquad.de/images/afiliacion_clubs/${id}/square_x.jpg`;
+    const beendet = () => spiel({ local: { id: 96254, name: 'HSG WÖLFE VOREIFEL', club: { logo: logo(8466) } }, visitor: { id: 96300, name: 'HV ERFTSTADT', club: { logo: logo(1) } }, status: { id: 1, name: 'Finalizado', is_live: false, is_finished: true }, result: { local: 30, visitor: 22 }, date: quellzeit(Date.now() - 3 * 24 * 60 * 60 * 1000) });
+    const f = quelle([beendet()]);
     f.mockImplementation((url: string) => {
       const u = String(url);
       if (u.includes('/lineups')) {
@@ -935,7 +1007,7 @@ describe('Aufstellungen und Bilanz', () => {
       }
       if (!u.includes('/api/new/')) return Promise.resolve(antwort(SEITE));
       if (u.includes('/seasons')) return Promise.resolve(antwort({ data: [{ id: 2627, name: 'S', is_active: true }] }));
-      if (u.includes('/matches?')) return Promise.resolve(antwort({ data: [spiel({ status: { id: 1, name: 'Finalizado', is_live: false, is_finished: true }, result: { local: 30, visitor: 22 }, date: quellzeit(Date.now() - 3 * 24 * 60 * 60 * 1000) })] }));
+      if (u.includes('/matches?')) return Promise.resolve(antwort({ data: [beendet()] }));
       if (u.includes('/standings?')) return Promise.resolve(antwort(TABELLE));
       return Promise.resolve(antwort({ error: 'nope' }, 404));
     });
@@ -950,7 +1022,7 @@ describe('Aufstellungen und Bilanz', () => {
     expect(mod.logoDataUri('96300')).toBe('data:image/jpeg;base64,AQID');
     // Die Logo-URLs beider Seiten stehen am Spiel.
     const zeile = dbRef.select().from(schemaRef.handball_team_match).all()[0];
-    expect(zeile).toMatchObject({ home_logo_url: null, away_logo_url: null });
+    expect(zeile).toMatchObject({ home_logo_url: logo(8466), away_logo_url: logo(1) });
   });
 });
 
@@ -993,11 +1065,7 @@ describe('Torfolge und Gegner-Spielplan für die Microsite', () => {
     trageTeamEin();
     const vorGestern = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
     legeSpiel({ status: 'finished', score_home: 30, score_away: 22, starts_at: vorGestern, lineup_stored_at: vorGestern });
-    dbRef.insert(schemaRef.handball_team_match).values({
-      id: `${TEAM}:m2`, team_id: TEAM, match_id: 'm2', season_id: 2627, starts_at: vorGestern, status: 'finished', status_name: 'Finalizado', round: 3, phase_id: 12800,
-      competition_name: 'Kreisoberliga mB', championship_name: 'B-Jugend', home_id: '96300', home_name: 'HV Erftstadt', away_id: TEAM, away_name: 'HSG Wölfe Voreifel',
-      score_home: 20, score_away: 25, lineup_stored_at: vorGestern, notified_upcoming: true, notified_result: true, updated_at: new Date().toISOString(),
-    } as never).run();
+    legeSpiel({ id: `${TEAM}:m2`, match_id: 'm2', status: 'finished', round: 3, home_id: '96300', home_name: 'HV Erftstadt', away_id: TEAM, away_name: 'HSG Wölfe Voreifel', score_home: 20, score_away: 25, starts_at: vorGestern, lineup_stored_at: vorGestern });
     const f = quelle();
     f.mockImplementation((url: string) => {
       const u = String(url);
@@ -1015,6 +1083,16 @@ describe('Torfolge und Gegner-Spielplan für die Microsite', () => {
     f.mockClear();
     await mod.syncHandballTeams();
     expect(f.mock.calls.filter(c => String(c[0]).includes('/events')).length).toBe(0);
+  });
+
+  it('speichert die Torfolge nicht als leer, wenn schon die Startseite beim Token-Abruf 404 antwortet (ARC-4-462)', async () => {
+    trageTeamEin();
+    const vorGestern = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
+    legeSpiel({ status: 'finished', score_home: 30, score_away: 22, starts_at: vorGestern, lineup_stored_at: vorGestern });
+    resetToken();
+    quelle().mockImplementation(() => Promise.resolve(antwort({ error: 'weg' }, 404)));
+    await mod.syncHandballTeams();
+    expect(dbRef.select().from(schemaRef.handball_team_match).all()[0].events_payload).toBeNull();
   });
 
 });
@@ -1226,6 +1304,8 @@ describe('Vereinsfarben und Mannschaften aus der Umgebung', () => {
     expect(mod.automatischesLabel('HSG Wölfe Voreifel', [r('Oberliga weibliche Jugend C', 'C-Jugend')])).toBe('wC-Jugend');
     expect(mod.automatischesLabel('HSG Wölfe Voreifel', [r('Kreisliga', 'D-Jugend')])).toBe('D-Jugend');
     expect(mod.automatischesLabel('HSG Wölfe Voreifel', [r('Testspiele Senioren m/w')])).toBeNull();
+    // Mehr Testspiele als Pflichtspiele: Die Pflichtspiele entscheiden (ARC-4-386).
+    expect(mod.automatischesLabel('Wölfe Voreifel', [r('Testspiele Senioren m/w'), r('Testspiele Senioren m/w'), r('Oberliga Männer Gr. 1')])).toBe('1. Herren');
     expect(mod.automatischesLabel('HSG Wölfe Voreifel', [])).toBeNull();
   });
 
@@ -1416,6 +1496,13 @@ describe('Zahlen und Namen stimmen (Labels, maskierte Namen, Testspiele)', () =>
     legeSpiel({ competition_name: 'Kreisoberliga wD', championship_name: 'D-Jugend' });
     legeSpiel({ id: '96300:m2', match_id: 'm2', team_id: '96300', home_id: '96300', competition_name: 'Kreisliga wD', championship_name: 'D-Jugend' });
     expect(mod.handballOverview().teams.map(t => t.label)).toEqual(['D-Jugend (RTV) · Kreisoberliga wD', 'D-Jugend (RTV) · Kreisliga wD']);
+  });
+
+  it('wiederholt den Namen nicht, wenn das Label ihn schon trägt', () => {
+    trageTeamEin('96254=HSG Wölfe Voreifel,96300=HSG Wölfe Voreifel');
+    legeSpiel({ competition_name: 'Kreisoberliga wD' });
+    legeSpiel({ id: '96300:m2', match_id: 'm2', team_id: '96300', home_id: '96300', competition_name: 'Kreisliga wD' });
+    for (const t of mod.handballOverview().teams) expect(t.name).toBe(t.label);
   });
 
   it('nummeriert gleiche Labels in derselben Liga und lässt gleiche Labels verschiedener Bereiche in Ruhe', () => {
