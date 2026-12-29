@@ -143,13 +143,8 @@ export async function svgAlsPng(svg: string, scale = 2): Promise<Buffer> {
   return (await zwischengespeichert(inhaltsSchluessel('png', scale, svg), () => rastern('png', scale, svg)))!;
 }
 
-/** Ein SVG als JPEG — für den Inline-Modus, der nur JPEG annimmt. */
-export async function svgAlsJpeg(svg: string, scale = 2): Promise<Buffer> {
-  return (await zwischengespeichert(inhaltsSchluessel('jpeg', scale, svg), () => rastern('jpeg', scale, svg)))!;
-}
-
 /**
- * Wie `svgAlsPng`/`svgAlsJpeg`, aber mit Kurzweg: Gilt `kurzweg` noch und
+ * Wie `svgAlsPng`, aber auch als JPEG und mit Kurzweg: Gilt `kurzweg` noch und
  * liegt sein Bild im Speicher, wird das SVG gar nicht erst gebaut.
  * `svgBauen` liefert null, wenn es nichts zu zeichnen gibt.
  */

@@ -248,7 +248,7 @@ describe('Halbzeitstand aus dem Live-Takt (ARC-3-101)', () => {
     expect(zeile.kickoff_estimated_at).toBeTruthy();
     expect(zeile.live_payload).not.toContain('kurz');
 
-    sitePush.saveSiteSubscription(TEAM, { endpoint: 'https://fcm.googleapis.com/fcm/send/x', p256dh: 'p', auth: 'a', lead: '1h', mode: 'all', topics: ['halftime'] });
+    sitePush.saveSiteSubscription(TEAM, { endpoint: 'https://fcm.googleapis.com/fcm/send/x', p256dh: 'p', auth: 'a', lead: '1h', topics: ['halftime'] });
     const gesendet: string[] = [];
     await sitePush.pushHandballSite(new Date(), { send: async (_s: unknown, p: { title: string; body: string }) => { gesendet.push(`${p.title} ${p.body}`); return { status: 'sent' }; } } as never);
     expect(gesendet).toHaveLength(1);

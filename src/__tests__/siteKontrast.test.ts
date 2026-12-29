@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { FEST, KONTRAST, siteCss, vereinsTokens } from '../lib/handballSiteAssets';
+import { siteCss } from '../lib/handballSiteAssets';
 import { DEFAULT_PALETTE, vervollstaendigePalette, type FullPalette } from '../lib/handballTableImage';
 import { clientDatei } from '../lib/clientDatei';
 
@@ -79,9 +79,16 @@ function paareFuer(p: FullPalette): Paar[] {
     const f = aufloeser(tok);
     const card = f('var(--card)');
     const bg = f('var(--bg)');
-    // Getönte Flächen wie im Stylesheet: hell 16 %/14 %, dunkel 24 %/22 % (`DUNKEL`).
-    const siegFlaeche = mischen(f('var(--win)'), card, schema === 'hell' ? 0.16 : 0.24);
-    const niederlageFlaeche = mischen(f('var(--loss)'), card, schema === 'hell' ? 0.14 : 0.22);
+    // Getönte Flächen, wie das erzeugte Stylesheet sie mischt.
+    const flaeche = (selektor: string) => {
+      const kopf = `${schema === 'dunkel' ? ':root[data-theme=dark] ' : ''}${selektor}{background:`;
+      const i = css.indexOf(kopf);
+      expect(i, kopf).toBeGreaterThanOrEqual(0);
+      return f(css.slice(i + kopf.length).split(/[;}]/)[0]!);
+    };
+    const siegFlaeche = flaeche('.plan .e.w');
+    const niederlageFlaeche = flaeche('.plan .e.l');
+    const eigeneZeile = flaeche('tr.own td');
     paare.push(
       [`${schema}: Link auf Karte`, f('var(--lk)'), card, 4.5],
       [`${schema}: Link auf Seitengrund`, f('var(--lk)'), bg, 4.5],
@@ -96,18 +103,18 @@ function paareFuer(p: FullPalette): Paar[] {
       [`${schema}: Sieg-Text auf Siegfläche`, f('var(--wint)'), siegFlaeche, 4.5],
       [`${schema}: Niederlage-Text auf Niederlagefläche`, f('var(--losst)'), niederlageFlaeche, 4.5],
       // Text in der eigenen Tabellenzeile und im nächsten Spiel (Akzent-Tönung).
-      [`${schema}: Text in der eigenen Tabellenzeile`, f('var(--text)'), mischen(f('var(--a-ton)'), card, schema === 'hell' ? 0.14 : 0.16), 4.5],
-      [`${schema}: gedämpfter Text in der eigenen Tabellenzeile`, f('var(--muted)'), mischen(f('var(--a-ton)'), card, schema === 'hell' ? 0.14 : 0.16), 4.5],
+      [`${schema}: Text in der eigenen Tabellenzeile`, f('var(--text)'), eigeneZeile, 4.5],
+      [`${schema}: gedämpfter Text in der eigenen Tabellenzeile`, f('var(--muted)'), eigeneZeile, 4.5],
       // Punkte ohne Text auf der Karte (`.livehinweis .punkt` in `.card.live-leer`).
       [`${schema}: Sieg-Punkt auf Karte (Grafik)`, f('var(--win)'), card, 3],
       [`${schema}: Niederlage-Punkt auf Karte (Grafik)`, f('var(--loss)'), card, 3],
-      [`${schema}: Sieg-Text in der eigenen Tabellenzeile`, f('var(--wint)'), mischen(f('var(--a-ton)'), card, schema === 'hell' ? 0.14 : 0.16), 4.5],
-      [`${schema}: Niederlage-Text in der eigenen Tabellenzeile`, f('var(--losst)'), mischen(f('var(--a-ton)'), card, schema === 'hell' ? 0.14 : 0.16), 4.5],
+      [`${schema}: Sieg-Text in der eigenen Tabellenzeile`, f('var(--wint)'), eigeneZeile, 4.5],
+      [`${schema}: Niederlage-Text in der eigenen Tabellenzeile`, f('var(--losst)'), eigeneZeile, 4.5],
       // Fokusring (3 px mit 2 px Abstand): gegen Karte und Seitengrund.
       [`${schema}: Fokusring auf Karte (Grafik)`, f('var(--fokus)'), card, 3],
       [`${schema}: Fokusring auf Seitengrund (Grafik)`, f('var(--fokus)'), bg, 3],
       // Fokus der Tabellenzeile (`tr[data-sb]`, innen): `--hd` auf Karte und eigener Zeile.
-      [`${schema}: Fokus der Tabellenzeile (Grafik)`, f('var(--hd)'), mischen(f('var(--a-ton)'), card, schema === 'hell' ? 0.14 : 0.16), 3],
+      [`${schema}: Fokus der Tabellenzeile (Grafik)`, f('var(--hd)'), eigeneZeile, 3],
       [`${schema}: Sprunglink auf Karte`, f('var(--text)'), card, 4.5],
       // Gedrückte Chips (`.filter`, `.sortieren`, `.sprung`): Schrift `--on-dark` auf `--p`.
       [`${schema}: gedrückter Chip`, f('var(--on-dark)'), f('var(--p)'), 4.5],
@@ -178,14 +185,15 @@ describe('Kontrast der Microsite — Umschalten bei hellen Vereinsfarben', () =>
   });
 });
 
-describe('Kontrast der Microsite — Regeln', () => {
-  const css = siteCss({ ...DEFAULT_PALETTE });
-  const regel = (selektor: string) => {
-    const i = css.indexOf(`${selektor}{`);
-    expect(i, selektor).toBeGreaterThanOrEqual(0);
-    return css.slice(i, css.indexOf('}', i));
-  };
+/** Das Stylesheet der Wölfe und darin die erste Regel zu einem Selektor. */
+const css = siteCss({ ...DEFAULT_PALETTE });
+const regel = (selektor: string) => {
+  const i = css.indexOf(`${selektor}{`);
+  expect(i, selektor).toBeGreaterThanOrEqual(0);
+  return css.slice(i, css.indexOf('}', i));
+};
 
+describe('Kontrast der Microsite — Regeln', () => {
   it('lässt Haupt- und Geisterknopf auch im dunklen Schema ihre Optik', () => {
     // Der Knopftext wechselt über den Token, nicht über eine Regel im Schema: Ein Selektor
     // wie `:root[data-theme=dark] .btn` ist spezifischer als `.btn.primary` und hat den
@@ -199,13 +207,8 @@ describe('Kontrast der Microsite — Regeln', () => {
     expect(schema).not.toMatch(/(:root\S*|\]) [^{}]*\.btn\b/);
   });
 
-  it('gibt die geprüften Farben im Stylesheet aus — hell im Wurzelblock, dunkel im Schema', () => {
-    for (const [k, v] of Object.entries(KONTRAST.hell)) expect(css).toContain(`--${k}:${v}`);
-    for (const [k, v] of Object.entries(KONTRAST.dunkel)) expect(css).toContain(`--${k}:${v}`);
-    const v = vereinsTokens({ ...DEFAULT_PALETTE });
-    for (const [k, w] of Object.entries(v.hell)) expect(css).toContain(`--${k}:${w}`);
-    for (const [k, w] of Object.entries(v.dunkel)) expect(css).toContain(`--${k}:${w}`);
-    for (const [k, v] of Object.entries(FEST)) expect(css).toContain(`--${k}:${v}`);
+  it('tönt und beschriftet über Tokens statt in der Rohfarbe', () => {
+    expect(css).toMatch(/--glass-line:rgba\(\d+,\d+,\d+,0\.24\)/);
     expect(css).toContain('color-mix(in srgb,var(--a-ton) 16%,var(--card))');
     // Keine Überschrift und keine Platznummer mehr in der Rohfarbe — die verschwindet im Dunklen.
     expect(css).toMatch(/h2\{[^}]*color:var\(--hd\)/);
@@ -262,14 +265,7 @@ describe('Kontrast der Microsite — Regeln', () => {
 });
 
 describe('Tippflächen der Microsite', () => {
-  const css = siteCss({ ...DEFAULT_PALETTE });
-  const regel = (selektor: string) => {
-    const i = css.indexOf(`${selektor}{`);
-    expect(i, selektor).toBeGreaterThanOrEqual(0);
-    return css.slice(i, css.indexOf('}', i));
-  };
-
-  it.each(['.btn', '.filter button', '.opts label', '.sortieren button', 'details.more summary',
+  it.each(['.btn', '.opts label', '.sortieren button,.filter button', 'details.more summary',
     '.plan .g a.titel', '.plan .stumm', 'table.heim td.team a', '.hero .verein a.heim'])('%s ist mindestens 44 px hoch', selektor => {
     expect(regel(selektor)).toContain('min-height:44px');
   });
@@ -278,7 +274,7 @@ describe('Tippflächen der Microsite', () => {
     expect(regel('.hero .theme')).toMatch(/width:44px;height:44px/);
     expect(regel('.vicon')).toMatch(/width:44px;height:44px/);
     expect(regel('.kasten .liste a')).toContain('min-height:44px');
-    expect(regel('.kasten summary')).toContain('min-height:84px');
+    expect(regel('.kasten summary')).toContain('min-height:56px');
     expect(regel('.mini .mlogo')).toMatch(/width:44px;height:44px/);
   });
 

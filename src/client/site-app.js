@@ -8,10 +8,17 @@
   var vomServer = { kopf: alsText(document.querySelector('.hero .stats')) };
   LIVE_ABSCHNITTE.forEach(function (id) { vomServer[id] = alsText(document.getElementById(id)); });
 
+  // Was nur dieses Gerät betrifft, merkt sich der Browser selbst — und wo er das nicht darf, eben nichts.
+  function merkLesen(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function merkSchreiben(k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} }
+
   // Der Service Worker gehört zur Seite, nicht nur zum Push: Er hält die
   // zuletzt geladene Fassung für den Fall ohne Netz vor.
-  // Nur die Mannschaftsseite trägt ein Manifest; Spiel- und Übersichtsseite liegen eine Ebene tiefer und haben keinen eigenen Worker.
+  // Nur Mannschafts- und Startseite tragen ein Manifest; die Spielseite hat keinen eigenen Worker.
   if ('serviceWorker' in navigator && document.querySelector('link[rel=manifest]')) navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function () {});
+
+  // Im Rahmen der Vereinsseite (iFrame) verhält sich manches anders.
+  var eingebettet = window.top !== window.self;
 
   // Eingebettet in die Vereinsseite (?kompakt=1, ?farbe=…): beide Angaben wandern mit jedem Verweis innerhalb der Seite.
   var mitnehmen = ['kompakt=1'];
@@ -20,7 +27,7 @@
   if (!/[?&]kompakt=1(&|$)/.test(location.search)) mitnehmen.shift();
   function verweiseErgaenzen(wurzel) {
     // Im Rahmen fragt kein Browser nach der Erlaubnis: Verweise auf das Abo-Fenster öffnen wie die Glocke einen eigenen Tab.
-    if (window.top !== window.self) Array.prototype.forEach.call(wurzel.querySelectorAll('a[href$="?benachrichtigungen=1"]'), function (a) { a.target = '_blank'; a.rel = 'noopener'; });
+    if (eingebettet) Array.prototype.forEach.call(wurzel.querySelectorAll('a[href$="?benachrichtigungen=1"]'), function (a) { a.target = '_blank'; a.rel = 'noopener'; });
     if (mitnehmen.length === 0) return;
     Array.prototype.forEach.call(wurzel.querySelectorAll('a[href]'), function (a) {
       var href = a.getAttribute('href') || '';
@@ -37,9 +44,7 @@
   // Das Skript der Vereinsseite (README → Einbetten) passt damit den Rahmen an und springt nach
   // einem Klick zum Anfang des Rahmens. Es meldet zurück, welcher Teil des Rahmens gerade zu sehen
   // ist; daran richten sich Fenster, Hinweis und Sprungleiste aus. Ohne dieses Skript bleibt alles wie bisher.
-  var imRahmen = true;
-  try { imRahmen = window.top !== window.self; } catch (e) {}
-  if (imRahmen && window.parent && typeof window.parent.postMessage === 'function') {
+  if (eingebettet) {
     var melden = function (nachricht) { nachricht.quelle = 'woelfe-live'; try { window.parent.postMessage(nachricht, '*'); } catch (e) {} };
     var letzteHoehe = 0, hoeheGeplant = false;
     var hoeheMelden = function () {
@@ -78,14 +83,15 @@
     themeKnopf.title = 'Farbschema: ' + t[1] + ' (antippen zum Wechseln)';
   }
   var themeWahl = 'auto';
-  try { var gespeichert = localStorage.getItem(THEME_KEY); if (gespeichert === 'light' || gespeichert === 'dark') themeWahl = gespeichert; } catch (e) {}
+  var gespeichert = merkLesen(THEME_KEY);
+  if (gespeichert === 'light' || gespeichert === 'dark') themeWahl = gespeichert;
   if (farbeVorgabe) themeWahl = farbeVorgabe[1] === 'dunkel' ? 'dark' : 'light';
   themeZeigen(themeWahl);
   if (themeKnopf) {
     themeKnopf.hidden = false;
     themeKnopf.addEventListener('click', function () {
       themeWahl = themeWahl === 'auto' ? 'light' : themeWahl === 'light' ? 'dark' : 'auto';
-      try { if (themeWahl === 'auto') localStorage.removeItem(THEME_KEY); else localStorage.setItem(THEME_KEY, themeWahl); } catch (e) {}
+      merkSchreiben(THEME_KEY, themeWahl === 'auto' ? null : themeWahl);
       themeZeigen(themeWahl);
     });
   }
@@ -204,11 +210,7 @@
     return (name || 'spiel') + '.png';
   }
   var teilDialog = null;
-  function teilFenster(k) {
-    var url = k.getAttribute('data-url') || location.href;
-    var titel = k.getAttribute('data-titel') || document.title;
-    var text = k.getAttribute('data-text') || titel;
-    var rel = k.getAttribute('data-bild');
+  function teilFenster(url, titel, text, rel) {
     var bildHref = rel ? new URL(rel, location.href).href : null;
     if (!teilDialog) {
       teilDialog = document.createElement('dialog');
@@ -261,14 +263,14 @@
     var titel = k.getAttribute('data-titel') || document.title;
     var text = k.getAttribute('data-text') || titel;
     var rel = k.getAttribute('data-bild');
-    if (!navigator.share) { teilFenster(k); return; }
+    if (!navigator.share) { teilFenster(url, titel, text, rel); return; }
     bildOderNichts(rel).then(function (blob) {
       var datei = null;
       try { datei = blob ? new File([blob], bildName(titel), { type: 'image/png' }) : null; } catch (e) {}
       var mitBild = datei && navigator.canShare && navigator.canShare({ files: [datei] });
       // Mit Datei geht der Link in den Text: Viele Ziele verwerfen url, sobald eine Datei dabei ist.
       return navigator.share(mitBild ? { files: [datei], title: titel, text: text + ' ' + url } : { title: titel, text: text, url: url });
-    }).catch(function (e) { if (!e || e.name !== 'AbortError') teilFenster(k); });
+    }).catch(function (e) { if (!e || e.name !== 'AbortError') teilFenster(url, titel, text, rel); });
   });
 
   // Countdown: „In 2 Std. 14 Min." für das nächste Spiel, solange es weniger als 36 Stunden sind;
@@ -298,7 +300,7 @@
   // Spielplan: Liste oder Monatskalender, filtern und zum nächsten Spiel springen.
   var filterWahl = 'alle';
   var ansicht = 'liste';
-  try { if (localStorage.getItem('handball-site-ansicht') === 'kalender') ansicht = 'kalender'; } catch (e) {}
+  if (merkLesen('handball-site-ansicht') === 'kalender') ansicht = 'kalender';
   var monatWahl = null;
   function monateZeigen() {
     var monate = Array.prototype.slice.call(document.querySelectorAll('#spielplan [data-monat]'));
@@ -339,7 +341,7 @@
     if (!t) return;
     if (t.hasAttribute('data-ansicht')) {
       ansicht = t.getAttribute('data-ansicht') === 'kalender' ? 'kalender' : 'liste';
-      try { localStorage.setItem('handball-site-ansicht', ansicht); } catch (e) {}
+      merkSchreiben('handball-site-ansicht', ansicht);
       planAnwenden();
       return;
     }
@@ -402,7 +404,7 @@
       knopf.setAttribute('aria-expanded', zu ? 'false' : 'true');
       knopf.textContent = sec.id === 'spielplan' ? (zu ? 'Ganzer Spielplan' : 'Kürzer') : (zu ? 'Aufklappen' : 'Zuklappen');
     }
-    if (merken) { try { localStorage.setItem(klappeSchluessel(sec), zu ? 'zu' : 'auf'); } catch (e) {} }
+    if (merken) merkSchreiben(klappeSchluessel(sec), zu ? 'zu' : 'auf');
   }
   function klappenAnwenden() {
     Array.prototype.forEach.call(document.querySelectorAll('[data-klappe]'), function (sec) {
@@ -416,11 +418,8 @@
         if (sec.id) b.setAttribute('aria-controls', sec.id);
         h2.appendChild(b);
       }
-      var gemerkt = null;
-      try { gemerkt = localStorage.getItem(klappeSchluessel(sec)); } catch (e) {}
-      klappeSetzen(sec, gemerkt !== 'auf', false);
+      klappeSetzen(sec, merkLesen(klappeSchluessel(sec)) !== 'auf', false);
     });
-    ankerOeffnen(location.hash);
   }
   function ankerOeffnen(hash) {
     if (!hash || hash.length < 2) return;
@@ -435,10 +434,11 @@
     if (t.tagName === 'A') { ankerOeffnen(t.getAttribute('href')); return; }
     var sec = t.closest('[data-klappe]');
     klappeSetzen(sec, !sec.classList.contains('zu'), true);
-    if (sec.id === 'spielplan' && typeof planAnwenden === 'function') planAnwenden();
+    if (sec.id === 'spielplan') planAnwenden();
   });
   window.addEventListener('hashchange', function () { ankerOeffnen(location.hash); });
   klappenAnwenden();
+  ankerOeffnen(location.hash);
 
   // Bereichskästen im Kopf: Die Liste liegt als Overlay über der Seite — ein Klick daneben oder Esc schließt sie.
   function kaestenSchliessen(ausser) {
@@ -534,8 +534,6 @@
       return out;
     };
     // Was dieses Gerät meldet: Vibration an/aus und welche Mannschaften stumm sind — nur im Browser gemerkt.
-    var merkLesen = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
-    var merkSchreiben = function (k, v) { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) {} };
     var vibrationAn = function () { return merkLesen('hb-vibration') !== 'aus'; };
     var stummeTeams = function () { return (merkLesen('hb-stumm') || '').split(',').filter(Boolean); };
     // Die Knöpfe tragen beide Zustände (Icon und Text) und zeigen den passenden.
@@ -853,13 +851,11 @@
   // Dort öffnet der Knopf die volle Seite in einem eigenen Tab (?installieren=1), und die
   // zeigt gleich das Fenster. Chrome und Co. melden mit beforeinstallprompt, dass sie
   // installieren können; Safari auf iPhone und iPad kann das nur über „Teilen“.
-  var eingebettet = true;
-  try { eingebettet = window.top !== window.self; } catch (e) {}
+  var apfel = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  var installiert = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
   var installKnopf = document.querySelector('[data-install]');
   var installFenster = document.getElementById('installieren');
   if (installKnopf && installFenster && document.querySelector('link[rel=manifest]')) {
-    var installiert = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
-    var apfel = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     var angebot = null;
     var teil = function (name, an) { var el = installFenster.querySelector('[data-install-' + name + ']'); if (el) el.hidden = !an; };
     var installStand = function () {
@@ -942,13 +938,11 @@
   var iosHint = root.querySelector('[data-ios]');
   var aktiv = document.querySelector('[data-aktiv]');
   var say = function (text) { status.textContent = text; };
-  var isIos = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  var standalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
   var supported = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
   if (root.getAttribute('data-push') !== '1') return;
   if (!supported) {
-    if (isIos && !standalone) { say('Auf diesem Gerät geht das nur vom Home-Bildschirm aus.'); iosHint.hidden = false; }
+    if (apfel && !installiert) { say('Auf diesem Gerät geht das nur vom Home-Bildschirm aus.'); iosHint.hidden = false; }
     else say('Dieser Browser kann keine Benachrichtigungen — der Kalender unten geht trotzdem.');
     return;
   }
@@ -967,10 +961,10 @@
   }
   function merken(v) {
     v.label = root.getAttribute('data-label') || '';
-    try { localStorage.setItem(KEY, JSON.stringify(v)); } catch (e) {}
+    merkSchreiben(KEY, JSON.stringify(v));
     andere();
   }
-  function vergessen() { try { localStorage.removeItem(KEY); } catch (e) {} andere(); }
+  function vergessen() { merkSchreiben(KEY, null); andere(); }
   // Was dieses Gerät sonst noch abonniert hat (jede Seite hat ihren eigenen Worker, also eine eigene Anmeldung).
   var andereZeile = root.querySelector('[data-andere]');
   function andere() {

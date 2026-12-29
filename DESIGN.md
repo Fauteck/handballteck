@@ -161,7 +161,7 @@ Der Kopf trägt als Ornament feine Diagonalstreifen und einen großen Kreisring 
 |---|---|---|
 | Kopf der Mannschafts- und Spielseite | `header.hero`, `.kicker`, `.teaminfo`, `.stats`/`.stat`, `.form`, `.theme`, `.initialen` | `heroHtml()` (`handballSite.ts`) |
 | Kopf der Start- und Tafelseite (im Hallenmonitor ohne Farbschalter und Bereichskästen) | `header.hero.start` | `renderStartHtml()`, `renderTafelHtml()` (`handballSitePages.ts`) |
-| Bereichskästen (Navigation) | `nav.kaesten(.flach)`, `.kasten`, `.kasten.alle`, `.kasten.leer`, `.liste` | `gruppenKaesten()` |
+| Bereichskästen (Navigation) | `nav.kaesten`, `.kasten`, `.kasten.alle`, `.kasten.leer`, `.liste` | `gruppenKaesten()` |
 | Minileiste beim Scrollen | `.mini` | `heroHtml()`, gesteuert von `site-app.js` |
 | Sprungleiste | `nav.sprung` | `sprungleisteHtml()` (`handballSiteBasis.ts`) |
 | Karte / dunkle Spielkarte | `section.card`, `section.card.dark` (`.next`, `.live`, `.fazit`) | die `*Html()`-Funktionen je Abschnitt |
@@ -175,7 +175,7 @@ Der Kopf trägt als Ornament feine Diagonalstreifen und einen großen Kreisring 
 | Spielseite vor und nach dem Spiel | `#spiel` mit `.spielstand` (`.tore-gross` oder `.gegen`), `.info`, `.ort` (Symbol und Halle in einer Zeile) | `renderSpielHtml()` |
 | Live und Fazit | `.livestand`, `.tore-gross`, `.livetore`, `.reiter` (Reiter nur mit CSS), `.livehinweis` (mit rotem Punkt, erst ab 24 Stunden vor Anwurf) | `liveSpielHtml()`, `fazitHtml()` (`handballSiteLive.ts`) |
 | Wege, nichts zu verpassen | `.verpassen`, `.vicon` | `verpassenHtml()` |
-| Listen der Start- und Tafelseite | `table.heim`, `table.stand`, `table.tafel`, `.mannschaften` | `handballSitePages.ts` |
+| Listen der Start- und Tafelseite | `table.heim`, `table.stand`, `table.tafel` | `handballSitePages.ts` |
 | Hinweise | `.toast`, `.offline`, `.vorschau-band`, `.skip` | `site-app.js`, Seitenrahmen |
 | Veralteter Stand (über 36 Stunden) am Anfang des ersten Abschnitts | `.stand-hinweis` | `standHinweisHtml()` (`handballSiteBasis.ts`) |
 | Kleine Abstände statt `style="…"` | `.mt-3`, `.mt-14`, `.abs-*`, `.zwischen`, `.h2-zusatz` | im Markup |

@@ -29,15 +29,16 @@ import fs from 'node:fs';
 import { z } from 'zod';
 import { siteConfig, siteRootUrl, istLiveFenster, LIVE_ABFRAGE_S } from '../lib/handballSiteBasis';
 import { siteTeam, renderSiteHtml, fotoFreigegeben, type SiteTeamLink } from '../lib/handballSite';
-import { renderStartManifest, renderFeedXml, renderSiteIcs, renderManifest } from '../lib/handballSiteFeeds';
+import { renderStartManifest, renderFeedXml, renderManifest } from '../lib/handballSiteFeeds';
 import { siteImagePng, siteImageWebp, siteImageFehlt, bildBreite, wochenendePng, wochenendeVorschauPng, siteLogoPng, siteFontPath, istBildArt, siteCssText } from '../lib/handballSiteDateien';
 import { SITE_SW_JS, SITE_APP_JS, SITE_THEME_JS, inhaltsHash } from '../lib/handballSiteAssets';
 import { renderSpielHtml, renderStartHtml, renderTafelHtml } from '../lib/handballSitePages';
 import { fotoJpeg } from '../lib/clubdesk';
 import { timingSafeEqual } from 'node:crypto';
 import {
-  sitePushConfig, saveSiteSubscription, deleteSiteSubscription, siteSubscriptionExists, countSiteSubscribers, sendSiteWelcome, istLead, istMode, bereinigeThemen, CLUB, type SiteSubscriber,
+  sitePushConfig, saveSiteSubscription, deleteSiteSubscription, siteSubscriptionExists, countSiteSubscribers, sendSiteWelcome, istLead, bereinigeThemen, CLUB, type SiteSubscriber,
 } from '../lib/handballSitePush';
+import { icsKalender } from '../lib/handballBotTexts';
 import { logoDataUri, logoVersion } from '../lib/handballLogos';
 import { offeneBilder, zwischengespeichert } from '../lib/bildCache';
 import sharp from 'sharp';
@@ -59,8 +60,10 @@ const THEME_JS_HASH = inhaltsHash(SITE_THEME_JS);
 function vorschauAus(query: unknown): string | null {
   const soll = sitePreviewToken();
   const ist = (query as { vorab?: unknown } | undefined)?.vorab;
-  if (!soll || typeof ist !== 'string' || ist.length !== soll.length) return null;
-  return timingSafeEqual(Buffer.from(ist), Buffer.from(soll)) ? ist : null;
+  if (!soll || typeof ist !== 'string') return null;
+  // Verglichen werden Bytes: Mit Umlauten ist ein Schlüssel gleicher Zeichenzahl länger, und `timingSafeEqual` würfe.
+  const a = Buffer.from(ist), b = Buffer.from(soll);
+  return a.length === b.length && timingSafeEqual(a, b) ? ist : null;
 }
 
 /**
@@ -81,7 +84,6 @@ const subscribeSchema = z.object({
     keys: z.object({ p256dh: p256dhSchema, auth: authSchema }),
   }),
   lead: z.string().optional(),
-  mode: z.string().optional(),
   topics: z.array(z.string().max(20)).max(12).optional(),
 });
 
@@ -145,6 +147,17 @@ export async function siteRoutes(fastify: FastifyInstance) {
     reply.header('ETag', etag);
     if (schonDa(request, etag)) return reply.code(304).send();
     return reply.send(text);
+  }
+
+  /** Eine gerenderte Seite: ohne Änderung ein 304 statt des HTML. */
+  function sendeSeite(request: { headers: Record<string, unknown> }, reply: FastifyReply, s: { html: string; etag: string }, cacheControl: string) {
+    reply
+      .header('Content-Type', 'text/html; charset=utf-8')
+      .header('Cache-Control', cacheControl)
+      .header('X-Robots-Tag', 'noindex, nofollow')
+      .header('ETag', s.etag);
+    if (schonDa(request, s.etag)) return reply.code(304).send();
+    return reply.send(s.html);
   }
 
   /** Ein berechnetes Bild: nach fünf Minuten nachfragen, ohne Änderung ein 304 statt der Bytes (PRF-3-103). */
@@ -222,19 +235,12 @@ export async function siteRoutes(fastify: FastifyInstance) {
    */
   fastify.get('/', limit(SEITEN_LIMIT), async (request, reply) => {
     const sicht = seitenUebersicht();
-    const erste = sicht.configured ? sicht.teams[0] : undefined;
-    if (!sicht.configured || !erste || !siteConfig(erste.team_id).enabled) return nichtDa(reply);
+    if (!sicht.configured || !vereinDa()) return nichtDa(reply);
     const baseUrl = `${siteRootUrl()}/`;
     const pushEnabled = sitePushConfig().enabled;
     const s = seite(sicht, `start|${baseUrl}|${pushEnabled}`, () => renderStartHtml(sicht.teams, { teams: mannschaftswahl(), baseUrl, stand: sicht.updated_at, pushEnabled }));
     const live = sicht.teams.some(t => istLiveFenster(t.next_match));
-    reply
-      .header('Content-Type', 'text/html; charset=utf-8')
-      .header('Cache-Control', live ? 'public, max-age=15' : 'public, max-age=60')
-      .header('X-Robots-Tag', 'noindex, nofollow')
-      .header('ETag', s.etag);
-    if (schonDa(request, s.etag)) return reply.code(304).send();
-    return reply.send(s.html);
+    return sendeSeite(request, reply, s, live ? 'public, max-age=15' : 'public, max-age=60');
   });
 
   /**
@@ -252,28 +258,20 @@ export async function siteRoutes(fastify: FastifyInstance) {
     const monitor = request.query.monitor === '1';
     const baseUrl = `${siteRootUrl()}/`;
     const s = seite(sicht, `tafel|${baseUrl}|${monitor}`, () => renderTafelHtml(sicht.teams, { baseUrl, stand: sicht.updated_at, monitor }));
-    reply
-      .header('Content-Type', 'text/html; charset=utf-8')
-      .header('Cache-Control', 'public, max-age=30')
-      .header('X-Robots-Tag', 'noindex, nofollow')
-      .header('ETag', s.etag);
-    if (schonDa(request, s.etag)) return reply.code(304).send();
-    return reply.send(s.html);
+    return sendeSeite(request, reply, s, 'public, max-age=30');
   });
 
   // Das Wochenende als Bild zum Weiterschicken — ein Cache-Eintrag je Wochenende, wie die Bilder der Mannschaften.
   fastify.get('/bild/wochenende.png', limit(BILD_LIMIT), async (request, reply) => {
     const sicht = seitenUebersicht();
-    const erste = sicht.configured ? sicht.teams[0] : undefined;
-    if (!sicht.configured || !erste || !siteConfig(erste.team_id).enabled) return nichtDa(reply);
+    if (!sicht.configured || !vereinDa()) return nichtDa(reply);
     return sendeBild(request, reply, await wochenendePng(sicht.teams), 'image/png');
   });
 
   // Dasselbe Wochenende in 1600×900 für die Vorschau eines geteilten Links (`og:image` der Startseite).
   fastify.get('/bild/wochenende-vorschau.png', limit(BILD_LIMIT), async (request, reply) => {
     const sicht = seitenUebersicht();
-    const erste = sicht.configured ? sicht.teams[0] : undefined;
-    if (!sicht.configured || !erste || !siteConfig(erste.team_id).enabled) return nichtDa(reply);
+    if (!sicht.configured || !vereinDa()) return nichtDa(reply);
     return sendeBild(request, reply, await wochenendeVorschauPng(sicht.teams), 'image/png');
   });
 
@@ -286,9 +284,7 @@ export async function siteRoutes(fastify: FastifyInstance) {
   });
 
   fastify.get('/sw.js', limit(DATEI_LIMIT), async (_request, reply) => {
-    const sicht = handballOverview();
-    const erste = sicht.configured ? sicht.teams[0] : undefined;
-    if (!erste || !siteConfig(erste.team_id).enabled) return nichtDa(reply);
+    if (!vereinDa()) return nichtDa(reply);
     return reply.header('Content-Type', 'application/javascript; charset=utf-8').header('Cache-Control', 'no-cache').send(SITE_SW_JS);
   });
 
@@ -329,13 +325,7 @@ export async function siteRoutes(fastify: FastifyInstance) {
     const s = seite(seitenUebersicht(), `spiel|${t.team.team_id}|${spiel.match_id}|${t.cfg.baseUrl}|${pushEnabled}`, () => renderSpielHtml(t.team, spiel.match_id, {
       baseUrl: t.cfg.baseUrl, pushEnabled, stand: t.stand, teams: mannschaftswahl(),
     }) ?? '');
-    reply
-      .header('Content-Type', 'text/html; charset=utf-8')
-      .header('Cache-Control', istLiveFenster(spiel) ? 'public, max-age=15' : 'public, max-age=60')
-      .header('X-Robots-Tag', 'noindex, nofollow')
-      .header('ETag', s.etag);
-    if (schonDa(request, s.etag)) return reply.code(304).send();
-    return reply.send(s.html);
+    return sendeSeite(request, reply, s, istLiveFenster(spiel) ? 'public, max-age=15' : 'public, max-age=60');
   });
 
   fastify.get<{ Params: { teamId: string } }>('/:teamId/app.js', limit(DATEI_LIMIT), async (request, reply) => {
@@ -464,7 +454,7 @@ export async function siteRoutes(fastify: FastifyInstance) {
     const t = freigegeben(request.params.teamId);
     if (!t) return nichtDa(reply);
     reply.header('Content-Type', 'text/calendar; charset=utf-8').header('Cache-Control', 'public, max-age=900');
-    return mitEtag(request, reply, renderSiteIcs(t.team));
+    return mitEtag(request, reply, icsKalender(t.team));
   });
 
   // --- Web-Push ---
@@ -480,7 +470,7 @@ export async function siteRoutes(fastify: FastifyInstance) {
     if (!sitePushConfig().enabled) return reply.code(503).send({ error: 'push_disabled', message: 'Benachrichtigungen sind auf diesem Server nicht eingerichtet.' });
     const parsed = subscribeSchema.safeParse(request.body);
     if (!parsed.success) return reply.code(400).send({ error: 'invalid_body', message: 'Die Anmeldung ist unvollständig.' });
-    const { subscription, lead, mode, topics } = parsed.data;
+    const { subscription, lead, topics } = parsed.data;
     // Eine neue Anmeldung nur, solange Platz ist; wer schon drin ist, darf seine Wahl ändern.
     const neu = !siteSubscriptionExists(subscription.endpoint);
     if (neu && countSiteSubscribers() >= sitePushMax()) {
@@ -488,7 +478,7 @@ export async function siteRoutes(fastify: FastifyInstance) {
     }
     const abo: SiteSubscriber = saveSiteSubscription(scope, {
       endpoint: subscription.endpoint, p256dh: subscription.keys.p256dh, auth: subscription.keys.auth,
-      lead: istLead(lead) ? lead : '1h', mode: istMode(mode) ? mode : 'all',
+      lead: istLead(lead) ? lead : '1h',
       topics: bereinigeThemen(topics, scope === CLUB),
     });
     // SEC-3-004: Eine neue Anmeldung zählt erst, wenn der Push-Dienst die Bestätigung annimmt — sonst
@@ -500,11 +490,12 @@ export async function siteRoutes(fastify: FastifyInstance) {
     } catch (err) {
       serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[site] Bestätigung nicht zustellbar');
     }
-    if (neu && !zugestellt) {
+    // Dasselbe gilt, wenn der Push-Dienst die bestehende Anmeldung als abgelaufen meldet und die Zeile schon fort ist.
+    if (!zugestellt && (neu || !siteSubscriptionExists(subscription.endpoint))) {
       deleteSiteSubscription(subscription.endpoint);
       return reply.code(400).header('Cache-Control', 'no-store').send({ error: 'push_failed', message: 'Der Browser hat die Bestätigung nicht angenommen — bitte noch einmal versuchen.' });
     }
-    return reply.header('Cache-Control', 'no-store').send({ ok: true, lead: abo.lead, mode: abo.mode, topics: abo.topics });
+    return reply.header('Cache-Control', 'no-store').send({ ok: true, lead: abo.lead, topics: abo.topics });
   }
 
   /**

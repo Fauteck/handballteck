@@ -5,7 +5,7 @@
  */
 
 type Rgb = [number, number, number];
-const rgb = (c: string): Rgb => [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16)) as Rgb;
+export const rgb = (c: string): Rgb => [1, 3, 5].map(k => parseInt(c.slice(k, k + 2), 16)) as Rgb;
 const hexAus = (c: Rgb) => `#${c.map(v => v.toString(16).padStart(2, '0')).join('')}`;
 const kanal = (v: number) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; };
 const leuchte = ([r, g, b]: Rgb) => 0.2126 * kanal(r) + 0.7152 * kanal(g) + 0.0722 * kanal(b);
@@ -27,7 +27,7 @@ export function mischen(a: string, b: string, anteil: number): string {
   return hexAus(x.map((v, i) => Math.round(v * anteil + y[i] * (1 - anteil))) as Rgb);
 }
 
-/** `farbe` in Schritten zu `ziel` ziehen, bis sie auf allen `gruende` `soll` erreicht. */
+/** `farbe` in Schritten zu `ziel` ziehen, bis sie auf allen `gruende` 4,5:1 erreicht. */
 export function bisLesbar(farbe: string, ziel: string, gruende: string[], soll = 4.5): string {
   for (let t = 1; t >= 0; t -= 0.05) {
     const f = mischen(farbe, ziel, t);
@@ -36,9 +36,9 @@ export function bisLesbar(farbe: string, ziel: string, gruende: string[], soll =
   return ziel;
 }
 
-/** Die erste der `kandidaten`, die auf `grund` `soll` erreicht, sonst die beste. */
-export function schriftAuf(grund: string, kandidaten: string[] = [DUNKELSCHRIFT, WEISS], soll = 4.5): string {
-  return kandidaten.find(c => kontrast(c, grund) >= soll)
+/** Die erste der `kandidaten`, die auf `grund` 4,5:1 erreicht, sonst die beste. */
+export function schriftAuf(grund: string, kandidaten: string[] = [DUNKELSCHRIFT, WEISS]): string {
+  return kandidaten.find(c => kontrast(c, grund) >= 4.5)
     ?? [...kandidaten, DUNKELSCHRIFT, WEISS].sort((x, y) => kontrast(y, grund) - kontrast(x, grund))[0];
 }
 

@@ -17,7 +17,7 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import qrcode from 'qrcode-generator';
-import { adminUser, adminPassword, adminPort, publicUrl, siteUrl, sitePreviewToken, botToken, configOverride, teamIds, adminChatIds } from '../config';
+import { adminUser, adminPassword, adminPort, publicUrl, siteUrl, sitePreviewToken, botToken, teamIds, adminChatIds } from '../config';
 import { EINSTELLUNGEN, GRUPPEN, STATUS_GEHEIMNISSE, findeEinstellung } from '../lib/settingsRegistry';
 import { speichere, protokoll, protokollAnzahl, alsEnvBlock, quelleVon, wirksamerText, syncJetzt, type Aenderung } from '../lib/settingsStore';
 import { settingsHtml, SETTINGS_JS, SETTINGS_SW, SETTINGS_CSS } from '../lib/settingsPage';

@@ -11,7 +11,7 @@
 import { createHash } from 'node:crypto';
 import type { FullPalette } from './handballTableImage';
 import { clientDatei } from './clientDatei';
-import { bisLesbar, DUNKELSCHRIFT, kontrast, mischen, schriftAuf, schriftFuerVerlauf, SCHWARZ, WEISS } from './farbkontrast';
+import { bisLesbar, DUNKELSCHRIFT, kontrast, mischen, rgb, schriftAuf, schriftFuerVerlauf, SCHWARZ, WEISS } from './farbkontrast';
 
 /** Kurzer Inhaltshash für `?v=` und ETag. */
 export function inhaltsHash(text: string | Buffer): string {
@@ -59,7 +59,7 @@ export function vereinsTokens(p: FullPalette): { hell: Record<string, string>; d
   const gruende = [g, pp, ss];
   const alle = flaechen(schrift, gruende);
   const gedaempft = bisLesbar(g, schrift, alle);
-  const [r, gr, b] = [1, 3, 5].map(k => parseInt(schrift.slice(k, k + 2), 16));
+  const [r, gr, b] = rgb(schrift);
   const glas = (a: number) => `rgba(${r},${gr},${b},${a})`;
   // Akzent-Schrift steht auf dem Verlauf und auf Glas 1 (`.gegner`); auf Glas 2 nur groß (Initialen, 3:1).
   const ag = bisLesbar(p.accent, schrift, gruende.flatMap(x => [x, mischen(schrift, x, 0.08)]));

@@ -6,14 +6,14 @@
  * zu lange Namen gekürzt statt in die Nachbarspalte zu laufen.
  *
  * **Zwei Themen, ein Rahmen** (seit 27.09.2026, „Matchday-Optik"): Die
- * **Karten** — Endstand, nächstes Spiel, Kader — stehen dunkel auf dem
+ * **Karten** — Endstand, nächstes Spiel, Kader, Wochenende, Saisonbilanz — stehen dunkel auf dem
  * Petrol-Verlauf des Vereins, mit dem Wolfskopf als Wasserzeichen, dem
  * Hallenmotiv (Torraum-Halbkreis und Freiwurflinie) blass am Rand und
  * feinen Diagonalstreifen; sie sind 800×450, weil Telegram hohe Bilder in der
- * Chat-Vorschau beschneidet. **Tabelle und Diagramme** bleiben hell — zehn
+ * Chat-Vorschau beschneidet — nur die Höhe des Kaders wächst mit der Spielerzahl. **Tabelle und Diagramme** bleiben hell — zehn
  * Zeilen Zahlen liest man auf Weiß besser. Beide teilen Kopf (Logo,
- * Wettbewerb, Datum) und Fuß (Stand, Bot-Name), damit sechs Bilder wie eine
- * Serie aussehen und nicht wie sechs Bilder.
+ * Wettbewerb, Datum) und Fuß (Stand, Bot-Name), damit die Bilder wie eine
+ * Serie aussehen und nicht wie lauter einzelne.
  *
  * **Farben im Vereins-CD, nicht im Todoteck-CD**: Die Bilder gehen an Leute,
  * die die Mannschaft kennen und Todoteck nicht — sie sollen aussehen wie ein
@@ -85,16 +85,9 @@ export function istHexFarbe(v: unknown): v is string {
   return typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v.trim());
 }
 
-/** Eine Farbe um `anteil` in Richtung Schwarz ziehen (0 = unverändert, 1 = Schwarz). */
-export function abdunkeln(hex: string, anteil: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  const k = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(c => Math.round(c * (1 - anteil)));
-  return `#${k.map(c => c.toString(16).padStart(2, '0')).join('')}`;
-}
-
 /** Sehr dunkle Fassung des Primärtons für den Kartengrund — Wölfe: `#001f2b`. */
 function grundton(primary: string): string {
-  return primary.toLowerCase() === DEFAULT_PALETTE.primary ? '#001f2b' : abdunkeln(primary, 0.5);
+  return primary.toLowerCase() === DEFAULT_PALETTE.primary ? '#001f2b' : mischen(SCHWARZ, primary, 0.5);
 }
 
 /**
@@ -110,7 +103,7 @@ export function vervollstaendigePalette(roh?: Partial<HandballPalette> | null): 
   const dunkelRoh = roh?.accentDark;
   const accentDark = istHexFarbe(dunkelRoh)
     ? dunkelRoh.trim().toLowerCase()
-    : accent === DEFAULT_PALETTE.accent ? DEFAULT_PALETTE.accentDark : abdunkeln(accent, 0.33);
+    : accent === DEFAULT_PALETTE.accent ? DEFAULT_PALETTE.accentDark : mischen(SCHWARZ, accent, 0.33);
   return { primary, secondary, accent, accentDark };
 }
 
@@ -125,13 +118,6 @@ interface DarkTheme {
 }
 /** Die beiden Themen eines Bildes — hell (Tabelle, Diagramme) und dunkel (Karten) — aus einer Palette. */
 export interface Theme { L: LightTheme; D: DarkTheme }
-
-/** Sehr helle Fassung des Akzents für die eigene Zeile — Wölfe: `#e4fbfa`. */
-function aufhellen(hex: string, anteil: number): string {
-  const n = parseInt(hex.slice(1), 16);
-  const k = [(n >> 16) & 255, (n >> 8) & 255, n & 255].map(c => Math.round(c + (255 - c) * anteil));
-  return `#${k.map(c => c.toString(16).padStart(2, '0')).join('')}`;
-}
 
 /** Zeilengründe der hellen Bilder: Weiß, Zebra, „nächster Gegner“. */
 const ZEILEN_HELL = ['#ffffff', '#f1f6f7', '#fdf3e1'];
@@ -154,9 +140,10 @@ export function themeFor(roh?: Partial<HandballPalette> | null): Theme {
   const standard = p.primary === DEFAULT_PALETTE.primary && p.accent === DEFAULT_PALETTE.accent;
   const header = bisLesbar(p.primary, SCHWARZ, ['#ffffff']);
   const headerEnd = bisLesbar(p.secondary, SCHWARZ, ['#ffffff']);
-  let own = standard ? '#e4fbfa' : aufhellen(p.accent, 0.86);
+  // Sehr helle Fassung des Akzents für die eigene Zeile.
+  let own = standard ? '#e4fbfa' : mischen(WEISS, p.accent, 0.86);
   const schriftHell = [TEXT_COLOR, MUTED_HELL, COLOR_DOWN];
-  for (let t = 0.86; t <= 1 && !schriftHell.every(c => kontrast(c, own) >= 4.5); t += 0.02) own = aufhellen(p.accent, t);
+  for (let t = 0.86; t <= 1 && !schriftHell.every(c => kontrast(c, own) >= 4.5); t += 0.02) own = mischen(WEISS, p.accent, t);
   const accentHell = bisLesbar(p.accentDark, SCHWARZ, [...ZEILEN_HELL, own]);
   const ownBar = bisLesbar(p.accent, SCHWARZ, ['#ffffff', own], 3);
   const { schrift, gruende: [bg0, bg1, bg2] } = schriftFuerVerlauf([grundton(p.primary), p.primary, p.secondary], 0.08);
@@ -262,8 +249,8 @@ function diagonalStreifen(th: Theme, height: number): string {
  * Grundlinie und Tor — blass, als Ornament. Ein Motiv, das nur Handball
  * sein kann.
  */
-function halle(th: Theme, x: number, y: number, r: number, opacity = 0.13): string {
-  return `<g fill="none" stroke="${th.D.accent}" stroke-width="2" opacity="${opacity}">`
+function halle(th: Theme, x: number, y: number, r: number): string {
+  return `<g fill="none" stroke="${th.D.accent}" stroke-width="2" opacity="0.13">`
     + `<path d="M ${x - r} ${y} A ${r} ${r} 0 0 1 ${x + r} ${y}"/>`
     + `<path d="M ${x - r * 1.5} ${y} A ${r * 1.5} ${r * 1.5} 0 0 1 ${x + r * 1.5} ${y}" stroke-dasharray="14 10"/>`
     + `<line x1="${x - r * 1.7}" y1="${y}" x2="${x + r * 1.7}" y2="${y}"/>`
@@ -314,8 +301,8 @@ function trikot(th: Theme, x: number, y: number, s: number, nummer: string, fill
     + text(x + s / 2, y + s * 0.72, s * 0.5, nummer, { cond: true, weight: 700, fill: th.D.text, anchor: 'middle' });
 }
 
-function marke(th: Theme, x: number, y: number, label: string, fill: string, textFill = th.D.bg0): string {
-  textFill = schriftAuf(fill, [textFill]);
+function marke(th: Theme, x: number, y: number, label: string, fill: string): string {
+  const textFill = schriftAuf(fill, [th.D.bg0]);
   const w = 12 + label.length * 8;
   return `<rect x="${x}" y="${y - 12}" width="${w}" height="16" rx="4" fill="${fill}"/>` + text(x + w / 2, y, 11, label, { cond: true, weight: 700, fill: textFill, anchor: 'middle', ls: 1 });
 }
@@ -345,12 +332,29 @@ function kopfDunkel(th: Theme, parts: string[], links: string, rechts: string | 
   parts.push(`<line x1="${PAD}" y1="52" x2="${WIDTH - PAD}" y2="52" stroke="${th.D.text}" stroke-width="1" opacity="0.15"/>`);
 }
 
-/** Kopf eines hellen Bildes: Titel, Untertitel, Logo oben rechts; gibt die y-Kante darunter zurück. */
-function kopfHell(th: Theme, parts: string[], title: string, subtitle: string | null | undefined, logoUri: string | null | undefined): number {
+/** Die y-Kante unter dem Kopf eines hellen Bildes — vor dem Rahmen gebraucht, weil sie die Bildhöhe mitbestimmt. */
+function kopfHoehe(subtitle: string | null | undefined): number {
+  return PAD + TITLE_SIZE + (subtitle ? SUB_SIZE + 10 : 0) + 18;
+}
+
+/** Kopf eines hellen Bildes: Titel, Untertitel, Logo oben rechts. */
+function kopfHell(th: Theme, parts: string[], title: string, subtitle: string | null | undefined, logoUri: string | null | undefined): void {
   const frei = logoHell(parts, logoUri);
   parts.push(text(PAD, PAD + TITLE_SIZE - 6, TITLE_SIZE, kuerzen(title, TITLE_SIZE, WIDTH - 2 * PAD - frei, true, true), { cond: true, weight: 700, fill: th.L.header }));
   if (subtitle) parts.push(text(PAD, PAD + TITLE_SIZE + SUB_SIZE + 4, SUB_SIZE, subtitle, { cond: true, weight: 500, fill: th.L.accent, ls: 1 }));
-  return PAD + TITLE_SIZE + (subtitle ? SUB_SIZE + 10 : 0) + 18;
+}
+
+/** Kleines Logo im Kreis auf hellem Grund, sonst die Initialen. */
+function logoRund(th: Theme, parts: string[], cx: number, cy: number, r: number, uri: string | null | undefined, name: string): void {
+  if (!uri) {
+    parts.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="${th.L.zebra}" stroke="${th.L.line}" stroke-width="1"/>`);
+    parts.push(text(cx, cy + 4, 10, initialen(name), { cond: true, weight: 700, fill: th.L.muted, anchor: 'middle' }));
+    return;
+  }
+  const id = `kl${++clipZaehler}`;
+  parts.push(`<clipPath id="${id}"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath>`);
+  parts.push(`<circle cx="${cx}" cy="${cy}" r="${r}" fill="#ffffff" stroke="${th.L.line}" stroke-width="1"/>`);
+  parts.push(`<image href="${uri}" x="${cx - r}" y="${cy - r}" width="${2 * r}" height="${2 * r}" clip-path="url(#${id})" preserveAspectRatio="xMidYMid slice"/>`);
 }
 
 function rahmenHell(th: Theme, height: number): string[] {
@@ -425,7 +429,7 @@ export function renderStandingsSvg(input: StandingsImageInput): string {
   const th = themeFor(input.palette);
   const rows = [...input.rows].sort((a, b) => a.position - b.position);
   const vorher = new Map((input.previousRows ?? []).map(r => [r.teamId, r.position]));
-  const top = PAD + TITLE_SIZE + (input.subtitle ? SUB_SIZE + 10 : 0) + 18;
+  const top = kopfHoehe(input.subtitle);
   const naechster = input.nextOpponentId && rows.some(r => r.teamId === input.nextOpponentId) ? input.nextOpponentId : null;
   const meisteSpiele = Math.max(0, ...rows.map(r => r.played));
   const unvollstaendig = rows.some(r => r.played < meisteSpiele);
@@ -456,16 +460,7 @@ export function renderStandingsSvg(input: StandingsImageInput): string {
     // Logo im Kreis, sonst Initialen — jede Zeile bekommt dasselbe Maß, damit die Namen fluchten.
     const cx = PAD + 46 + ROW_LOGO / 2;
     const cy = y + ROW_H / 2;
-    const uri = input.logos?.[r.teamId];
-    if (uri) {
-      const id = `tl${++clipZaehler}`;
-      parts.push(`<clipPath id="${id}"><circle cx="${cx}" cy="${cy}" r="${ROW_LOGO / 2}"/></clipPath>`);
-      parts.push(`<circle cx="${cx}" cy="${cy}" r="${ROW_LOGO / 2}" fill="#ffffff" stroke="${th.L.line}" stroke-width="1"/>`);
-      parts.push(`<image href="${uri}" x="${cx - ROW_LOGO / 2}" y="${cy - ROW_LOGO / 2}" width="${ROW_LOGO}" height="${ROW_LOGO}" clip-path="url(#${id})" preserveAspectRatio="xMidYMid slice"/>`);
-    } else {
-      parts.push(`<circle cx="${cx}" cy="${cy}" r="${ROW_LOGO / 2}" fill="${th.L.zebra}" stroke="${th.L.line}" stroke-width="1"/>`);
-      parts.push(text(cx, cy + 4, 10, initialen(r.teamName), { cond: true, weight: 700, fill: th.L.muted, anchor: 'middle' }));
-    }
+    logoRund(th, parts, cx, cy, ROW_LOGO / 2, input.logos?.[r.teamId], r.teamName);
     const name = truncateToWidth(r.teamName, ROW_SIZE, NAME_MAX_WIDTH, bold);
     const werte: Record<string, string> = {
       pos: String(r.position),
@@ -558,7 +553,7 @@ function wochenendeKuerzen(tage: WeekendImageInput['days'], platz: number): { ta
  */
 export function renderWeekendSvg(input: WeekendImageInput): string {
   const th = themeFor(input.palette);
-  const top = PAD + TITLE_SIZE + (input.subtitle ? SUB_SIZE + 10 : 0) + 18;
+  const top = kopfHoehe(input.subtitle);
   const alle = input.days.filter(d => d.games.length > 0);
   const unten = (input.brand ? FUSS_H : 0) + PAD;
   const { tage, rest } = input.height ? wochenendeKuerzen(alle, input.height - top - unten) : { tage: alle, rest: 0 };
@@ -1089,14 +1084,14 @@ function kurve(pts: Array<{ x: number; y: number }>): string {
 export function renderPositionChartSvg(input: PositionChartInput): string {
   const th = themeFor(input.palette);
   const pts = [...input.points].sort((a, b) => a.round - b.round);
-  const top = PAD + TITLE_SIZE + (input.subtitle ? SUB_SIZE + 10 : 0) + 18;
+  const top = kopfHoehe(input.subtitle);
   const height = top + CHART_H + AXIS_BOTTOM_LABELS + (input.brand ? FUSS_H : 0) + PAD;
   const parts = rahmenHell(th, height);
   kopfHell(th, parts, input.teamName, input.subtitle, input.logo);
 
   const teams = Math.max(2, ...pts.map(p => p.teams), ...pts.map(p => p.position));
   const letzteRunde = Math.max(1, ...pts.map(p => p.round));
-  const runden = Math.max(letzteRunde, input.totalRounds ?? 0, input.nextOpponent ? letzteRunde + 1 : 1, 1);
+  const runden = Math.max(letzteRunde, input.totalRounds ?? 0, input.nextOpponent ? letzteRunde + 1 : 1);
   const x0 = AXIS_LEFT;
   const x1 = WIDTH - PAD;
   const bandH = CHART_H / teams;
@@ -1148,7 +1143,7 @@ export function renderPositionChartSvg(input: PositionChartInput): string {
       parts.push(text(x1, unten + 72, 12, `Bestwert Platz ${best.position} (${best.round}. Spieltag) · Tiefstwert Platz ${worst.position} (${worst.round}. Spieltag)`, { cond: true, weight: 500, fill: th.L.muted, anchor: 'end', ls: 0.5 }));
     }
   }
-  if (input.nextOpponent && pts.length > 0 && letzteRunde + 1 <= runden) {
+  if (input.nextOpponent && pts.length > 0) {
     const von = xy[xy.length - 1];
     const x = xVon(letzteRunde + 1);
     parts.push(`<line x1="${von.x}" y1="${von.y}" x2="${x}" y2="${von.y}" stroke="${th.L.muted}" stroke-width="1.5" stroke-dasharray="5 4"/>`);
@@ -1206,7 +1201,7 @@ const SCORER_VALUE_W = 44;
 export function renderScorersSvg(input: ScorersImageInput): string {
   const th = themeFor(input.palette);
   const scorers = input.scorers.filter(s => s.goals > 0).slice(0, SCORER_MAX);
-  const top = PAD + TITLE_SIZE + (input.subtitle ? SUB_SIZE + 10 : 0) + 18;
+  const top = kopfHoehe(input.subtitle);
   const fussH = FOOT_SIZE + 14;
   const height = top + Math.max(1, scorers.length) * SCORER_ROW_H + fussH + (input.brand ? FUSS_H : 0) + PAD;
   const parts = rahmenHell(th, height);
@@ -1271,7 +1266,7 @@ export function renderPlayerChartSvg(input: PlayerChartInput): string {
   const games = input.games;
   const mitLogo = games.some(g => g.logo);
   const labelH = PLAYER_LABEL_H + (mitLogo ? PLAYER_LOGO + 8 : 0);
-  const top = PAD + TITLE_SIZE + (input.subtitle ? SUB_SIZE + 10 : 0) + 18;
+  const top = kopfHoehe(input.subtitle);
   const height = top + PLAYER_CHART_H + labelH + (input.brand ? FUSS_H : 0) + PAD;
   const parts = rahmenHell(th, height);
   kopfHell(th, parts, `${input.name} (Nr. ${input.number})`, input.subtitle, input.logo);
@@ -1298,15 +1293,7 @@ export function renderPlayerChartSvg(input: PlayerChartInput): string {
     let ly = unten + 16;
     if (mitLogo) {
       const lcy = unten + 8 + PLAYER_LOGO / 2;
-      if (g.logo) {
-        const id = `pl${++clipZaehler}`;
-        parts.push(`<clipPath id="${id}"><circle cx="${cx}" cy="${lcy}" r="${PLAYER_LOGO / 2}"/></clipPath>`);
-        parts.push(`<circle cx="${cx}" cy="${lcy}" r="${PLAYER_LOGO / 2}" fill="#ffffff" stroke="${th.L.line}" stroke-width="1"/>`);
-        parts.push(`<image href="${g.logo}" x="${cx - PLAYER_LOGO / 2}" y="${lcy - PLAYER_LOGO / 2}" width="${PLAYER_LOGO}" height="${PLAYER_LOGO}" clip-path="url(#${id})" preserveAspectRatio="xMidYMid slice"/>`);
-      } else {
-        parts.push(`<circle cx="${cx}" cy="${lcy}" r="${PLAYER_LOGO / 2}" fill="${th.L.zebra}" stroke="${th.L.line}" stroke-width="1"/>`);
-        parts.push(text(cx, lcy + 4, 10, initialen(g.opponent), { cond: true, weight: 700, fill: th.L.muted, anchor: 'middle' }));
-      }
+      logoRund(th, parts, cx, lcy, PLAYER_LOGO / 2, g.logo, g.opponent);
       ly += PLAYER_LOGO + 8;
     }
     const gegner = truncateToWidth(`${g.isHome ? 'gg.' : 'bei'} ${g.opponent}`, 11, Math.max(30, slot - 6), false);
@@ -1423,5 +1410,5 @@ export async function logoAccentColor(dataUri: string | null | undefined): Promi
   return `#${[r, g, b].map(n => n.toString(16).padStart(2, '0')).join('')}`;
 }
 
-/** Nur zur Sicherheit für Aufrufer, die die geschätzte Breite prüfen wollen. */
+/** Nur für Tests. */
 export const __nameMaxWidthForTests = { NAME_MAX_WIDTH, ROSTER_NAME_MAX_WIDTH, ROW_SIZE, estimateTextWidth };

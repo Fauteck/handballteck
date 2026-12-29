@@ -181,9 +181,9 @@ export function playerMatchLog(teamId: string, playerId: string): HandballPlayer
   const spiele = new Map(db.select().from(handball_team_match).where(eq(handball_team_match.team_id, teamId)).all().map(r => [r.match_id, r]));
   return saisonAufstellungen(teamId).filter(z => z.player_id === playerId)
     .map(z => {
-      const m = spiele.get(z.match_id);
-      const heim = m ? m.home_id === teamId : true;
-      return { matchId: z.match_id, startsAt: m?.starts_at ?? '', opponent: m ? (heim ? anzeigeName(m.away_id, m.away_name) : anzeigeName(m.home_id, m.home_name)) : '?', opponentId: m ? (heim ? m.away_id : m.home_id) : null, isHome: heim, goals: z.goals };
+      const m = spiele.get(z.match_id)!;
+      const heim = m.home_id === teamId;
+      return { matchId: z.match_id, startsAt: m.starts_at, opponent: heim ? anzeigeName(m.away_id, m.away_name) : anzeigeName(m.home_id, m.home_name), opponentId: heim ? m.away_id : m.home_id, isHome: heim, goals: z.goals };
     })
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }
