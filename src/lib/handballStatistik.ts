@@ -81,10 +81,6 @@ export function playerStats(teamId: string, opts: { excludeMatchId?: string } = 
   return [...out.values()].sort((a, b) => b.goals - a.goals || a.name.localeCompare(b.name, 'de'));
 }
 
-// ---------------------------------------------------------------------------
-// Zeitzonen-Selbsttest (Wiki „Handball-Verfolgung (handball.net)“ §6, Grenze 2)
-// ---------------------------------------------------------------------------
-
 export interface HandballRosterName {
   playerId: string;
   name: string;

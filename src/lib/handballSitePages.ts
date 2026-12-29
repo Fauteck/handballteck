@@ -5,17 +5,18 @@
  */
 
 import { vervollstaendigePalette } from './handballTableImage';
-import { readPalette, changesFor } from './handballTeam';
+import { changesFor } from './handballTeam';
 import { vereinsName } from './handballNamen';
 import { matchPlayers, playerNames } from './handballStatistik';
-import { h, ico, routenLinks, statusWort, DATUM_LANG, ZEIT, teilenHtml, STAND, TAG_ISO, standHeimGast, gegnerVon, DATUM_KURZ, SITE_TITEL, LIVE_ABFRAGE_S, punkteText, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, liveAttribute, sprungleisteHtml, logoPfad, inTagen, bildHtml, standHinweisHtml, anAbschnittsanfang, terminTitel, datumKurz, liveHinweisFaellig, vibrationsText } from './handballSiteBasis';
+import { h, ico, routenLinks, statusWort, DATUM_LANG, teilenHtml, STAND, TAG_ISO, standHeimGast, DATUM_KURZ, SITE_TITEL, LIVE_ABFRAGE_S, punkteText, spielWochenende, naechstesWochenende, ergebnisWochenende, tagMonat, klappe, verschiebeTag, liveAttribute, sprungleisteHtml, logoPfad, inTagen, bildHtml, standHinweisHtml, anAbschnittsanfang, terminTitel, liveHinweisFaellig, vibrationsText } from './handballSiteBasis';
+import { ZEIT, gegnerVon, datum } from './handballBotTexts';
 import { siteCssText } from './handballSiteDateien';
 import { rechtlichesHtml, type SiteTeamLink, type SiteRenderOptions, heroHtml, verpassenHtml, gruppenKaesten } from './handballSite';
 import { spielverlaufSvg, spielGeschichteHtml, torfolgeText, VIBRATION_KNOPF, tickerEreignisse, ereignisKlartext, liveSpielHtml, fazitHtml } from './handballSiteLive';
 import { inhaltsHash, SITE_THEME_JS, SITE_APP_JS } from './handballSiteAssets';
 import { type HandballTeamView, HANDBALL_GROUPS } from './handballSicht';
 import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
-import { clubName } from '../config';
+import { clubName, palette as configPalette } from '../config';
 
 // ---------------------------------------------------------------------------
 // Unterseiten: Spielseite und Übersicht aller Mannschaften
@@ -29,7 +30,7 @@ import { clubName } from '../config';
  * gehört der Mannschaftsseite.
  */
 function unterseiteHtml(o: { refresh?: number; dialog?: string; breit?: boolean; ogLogo?: boolean; app?: { titel: string; manifest: string }; live?: string; titel: string; beschreibung: string; url: string; ogBild: string | null; dateien: string; kopf: string; inhalt: string; fuss: string }): string {
-  const palette = vervollstaendigePalette(readPalette());
+  const palette = vervollstaendigePalette(configPalette());
   return `<!doctype html>
 <html lang="de">
 <head>
@@ -228,7 +229,7 @@ export function renderStartHtml(teams: HandballTeamView[], opts: { teams: SiteTe
   const botLink = handballBotLink();
   const botName = getHandballBotUsername();
   const anwurfText = naechster
-    ? `<b>Nächster Anwurf:</b> ${h(datumKurz(new Date(naechster.m.starts_at), now))}, ${h(ZEIT.format(new Date(naechster.m.starts_at)))} Uhr, ${h(naechster.t.label)} ${naechster.m.is_home ? 'gegen' : 'bei'} ${h(gegnerVon(naechster.m))}.` : '';
+    ? `<b>Nächster Anwurf:</b> ${h(datum(new Date(naechster.m.starts_at), now))}, ${h(ZEIT.format(new Date(naechster.m.starts_at)))} Uhr, ${h(naechster.t.label)} ${naechster.m.is_home ? 'gegen' : 'bei'} ${h(gegnerVon(naechster.m))}.` : '';
   const leerText = !naechster ? `<p>Gerade ist Pause: Für keine Mannschaft ist ein Spiel angesetzt. Sobald handball.net neue Termine hat, stehen sie hier.</p>
   <div class="row mt-14">
     <a class="btn" href="#stand">Zu den Tabellenplätzen</a>

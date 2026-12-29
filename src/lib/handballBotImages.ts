@@ -9,14 +9,14 @@ import {
   renderStandingsSvg, renderRosterSvg, renderResultSvg, renderFixtureSvg, renderPositionChartSvg, renderScorersSvg, renderPlayerChartSvg,
   renderSeasonSummarySvg, renderGif, logoAccentColor, type ImageBrand,
 } from './handballTableImage';
-import { siteUrl, publicUrl } from '../config';
+import { siteUrl, publicUrl, palette } from '../config';
 import { punkteText } from './handballSiteBasis';
 import { rosterFor, playerStats, playerMatchLog, playerGames, positionHistory, tendenzReferenz, type HandballPlayerStats } from './handballStatistik';
 import { logoDataUri } from './handballLogos';
-import { readPalette, saisonVorbei } from './handballTeam';
+import { saisonVorbei } from './handballTeam';
 import { type HandballMatchView, type HandballTeamView, type HandballStandingsView, aktuellesSpiel } from './handballSicht';
 import { ohneTestspiele } from './handballSaison';
-import { DATUM, DATUM_KURZ, ZEIT, datum, gegnerId, gegnerVon } from './handballBotTexts';
+import { DATUM, DATUM_MIT_JAHR, ZEIT, datum, gegnerId, gegnerVon, bilanz, hoechsterSieg } from './handballBotTexts';
 
 /**
  * Fußzeile aller Bilder: Stand und die Adresse der Seite (ohne https://) —
@@ -41,12 +41,6 @@ export function wettbewerbVon(team: HandballTeamView): string | null {
   return team.standings[0]?.competition_name ?? aktuellesSpiel(team.matches)?.competition_name ?? null;
 }
 
-// ---------------------------------------------------------------------------
-// Die Bilder — je eines für Bot und Cockpit-Tab (routes/handball.ts).
-// Jede Funktion liefert das SVG oder null, wenn es nichts zu zeichnen gibt;
-// die Sender fallen dann auf den Text zurück, die Route antwortet 404.
-// ---------------------------------------------------------------------------
-
 /** Die Tabelle einer Staffel, mit Tendenz, nächstem Gegner und Logos. */
 export function bildTabelle(team: HandballTeamView, s: HandballStandingsView): string {
   const spieltag = s.rows[0]?.round;
@@ -60,7 +54,7 @@ export function bildTabelle(team: HandballTeamView, s: HandballStandingsView): s
     nextOpponentId: team.next_match && !team.next_match.is_live ? gegnerId(team.next_match) : null,
     logos: Object.fromEntries(s.rows.map(r => [r.teamId, logoDataUri(r.teamId)])),
     brand: bildMarke(),
-    palette: readPalette(),
+    palette: palette(),
   });
 }
 
@@ -78,7 +72,7 @@ export function bildKader(team: HandballTeamView): string | null {
     footnote: ausAufstellung > 0 ? 'Dunkles Trikot: Nummer aus der letzten Aufstellung' : null,
     logo: logoDataUri(team.team_id),
     brand: bildMarke(),
-    palette: readPalette(),
+    palette: palette(),
   });
 }
 
@@ -89,12 +83,12 @@ export async function bildSpiel(m: HandballMatchView): Promise<string> {
     competitionName: m.competition_name,
     subtitle: m.round ? `${m.round}. Spieltag` : null,
     homeName: m.home_name, awayName: m.away_name, ownIsHome: m.is_home,
-    dateLabel: DATUM_KURZ.format(start), timeLabel: `${ZEIT.format(start)} Uhr`,
+    dateLabel: DATUM_MIT_JAHR.format(start), timeLabel: `${ZEIT.format(start)} Uhr`,
     venue: [m.venue_name, m.venue_address].filter(Boolean).join(', ') || null,
     homeLogo: logoDataUri(m.home_id), awayLogo: logoDataUri(m.away_id),
     opponentColor: await logoAccentColor(logoDataUri(gegnerId(m))),
     brand: bildMarke(),
-    palette: readPalette(),
+    palette: palette(),
   });
 }
 
@@ -112,7 +106,7 @@ export function bildVerlauf(team: HandballTeamView): string | null {
     totalRounds: spieltage > 0 ? spieltage : null,
     nextOpponent: team.next_match ? { name: gegnerVon(team.next_match), logo: logoDataUri(gegnerId(team.next_match)) } : null,
     brand: bildMarke(),
-    palette: readPalette(),
+    palette: palette(),
   });
 }
 
@@ -129,7 +123,7 @@ export function bildTorjaeger(team: HandballTeamView, stats: HandballPlayerStats
     scorers: mitTor.map(p => ({ name: p.name, goals: p.goals, sevenMeterGoals: p.sevenMeterGoals, games: p.games })),
     totalGoals: tore,
     brand: bildMarke(),
-    palette: readPalette(),
+    palette: palette(),
   });
 }
 
@@ -144,7 +138,7 @@ export function bildSpieler(team: HandballTeamView, p: HandballPlayerStats, now 
     logo: logoDataUri(team.team_id),
     games: verlauf.map(v => ({ opponent: v.opponent, dateLabel: v.startsAt ? datum(new Date(v.startsAt), now) : '', goals: v.goals, isHome: v.isHome, logo: v.opponentId ? logoDataUri(v.opponentId) : null })),
     brand: bildMarke(),
-    palette: readPalette(),
+    palette: palette(),
   });
 }
 
@@ -164,14 +158,10 @@ export function saisonName(seasonId: number | undefined): string | null {
 export function bildSaison(team: HandballTeamView, now = new Date()): string | null {
   const gespielt = ohneTestspiele(team.matches.filter(m => (m.status === 'finished' || m.rated) && m.score_home !== null && m.score_away !== null));
   if (gespielt.length === 0) return null;
-  const eigene = (m: HandballMatchView) => (m.is_home ? m.score_home! : m.score_away!);
-  const andere = (m: HandballMatchView) => (m.is_home ? m.score_away! : m.score_home!);
-  const s = gespielt.filter(m => m.won === true).length;
-  const n = gespielt.filter(m => m.won === false).length;
-  const u = gespielt.length - s - n;
+  const { s, u, n, tf, ta } = bilanz(gespielt);
   const staffel = team.standings[0];
   const zeile = staffel?.rows.find(r => r.teamId === team.team_id);
-  const bester = gespielt.filter(m => !m.rated).sort((a, b) => (eigene(b) - andere(b)) - (eigene(a) - andere(a)))[0];
+  const bester = hoechsterSieg(gespielt);
   const koenig = playerStats(team.team_id).find(p => p.goals > 0);
   return renderSeasonSummarySvg({
     teamName: team.name,
@@ -180,28 +170,20 @@ export function bildSaison(team: HandballTeamView, now = new Date()): string | n
     position: zeile?.position ?? null,
     teams: staffel ? staffel.rows.length : null,
     won: s, drawn: u, lost: n,
-    goalsFor: gespielt.reduce((a, m) => a + eigene(m), 0),
-    goalsAgainst: gespielt.reduce((a, m) => a + andere(m), 0),
+    goalsFor: tf,
+    goalsAgainst: ta,
     points: zeile?.points ?? s * 2 + u,
     minusPoints: zeile ? 2 * zeile.lost + zeile.drawn : 2 * n + u,
     topScorer: koenig ? `${koenig.name} · ${koenig.goals} Tor${koenig.goals === 1 ? '' : 'e'}` : null,
-    biggestWin: bester && eigene(bester) > andere(bester) ? `${bester.score_home}:${bester.score_away} ${bester.is_home ? 'gegen' : 'bei'} ${gegnerVon(bester)}` : null,
+    biggestWin: bester ? `${bester.score_home}:${bester.score_away} ${bester.is_home ? 'gegen' : 'bei'} ${gegnerVon(bester)}` : null,
     positions: staffel ? positionHistory(staffel, team.team_id).map(p => ({ round: p.round, position: p.position })) : null,
     logo: logoDataUri(team.team_id),
     brand: bildMarke(),
-    palette: readPalette(),
+    palette: palette(),
     zwischenstand: !saisonVorbei(team, now).vorbei,
   });
 }
 
-/**
- * Der Endstand als Karte (seit 27.09.2026): die Logos beider Vereine, der
- * Stand groß, Halbzeit, Sieg/Niederlage als Pille — im Vereins-CD. Keine
- * Torschützen im Bild, die stehen im Text darunter: Der bisherige Text wird
- * zur Bildunterschrift; ist er zu lang
- * für eine (1024 Zeichen), geht er als zweite Nachricht hinterher. Ohne
- * Bild-Weg oder bei einem Fehlschlag kommt der Text allein.
- */
 export interface EndstandKarteExtras {
   /** „Eskil Lieck · 12 Tore" */
   playerOfMatch?: string | null;
@@ -229,7 +211,7 @@ function endstandEingabe(team: HandballTeamView, m: HandballMatchView, extras: E
   return {
     competitionName: m.competition_name,
     subtitle: m.round ? `${m.round}. Spieltag` : null,
-    dateLabel: `${DATUM_KURZ.format(start)} · ${ZEIT.format(start)}`,
+    dateLabel: `${DATUM_MIT_JAHR.format(start)} · ${ZEIT.format(start)}`,
     homeName: m.home_name,
     awayName: m.away_name,
     scoreHome: m.score_home ?? 0,
@@ -245,11 +227,15 @@ function endstandEingabe(team: HandballTeamView, m: HandballMatchView, extras: E
     streak: siegesserie(team, m),
     standing: tabellenStand(team),
     brand: bildMarke(),
-    palette: readPalette(),
+    palette: palette(),
   };
 }
 
-/** Die Endstand-Karte als SVG — fertig, ohne Animation. */
+/**
+ * Die Endstand-Karte als SVG, ohne Animation: die Logos beider Vereine, der Stand groß,
+ * Halbzeit, Ausgang als Pille und der Spieler des Spiels. Die Torschützenliste steht im
+ * Text dazu, im Bild nur der beste.
+ */
 export async function endstandBild(team: HandballTeamView, m: HandballMatchView, extras: EndstandKarteExtras = {}): Promise<string> {
   return renderResultSvg(endstandEingabe(team, m, extras, await logoAccentColor(logoDataUri(gegnerId(m)))));
 }

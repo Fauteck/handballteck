@@ -17,14 +17,14 @@
 import crypto from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import qrcode from 'qrcode-generator';
-import { adminUser, adminPassword, adminPort, publicUrl, siteUrl, sitePreviewToken, botToken, teamIds } from '../config';
+import { adminUser, adminPassword, adminPort, publicUrl, siteUrl, sitePreviewToken, botToken, configOverride, teamIds, adminChatIds } from '../config';
 import { EINSTELLUNGEN, GRUPPEN, STATUS_GEHEIMNISSE, findeEinstellung } from '../lib/settingsRegistry';
 import { speichere, protokoll, protokollAnzahl, alsEnvBlock, quelleVon, wirksamerText, syncJetzt, type Aenderung } from '../lib/settingsStore';
 import { settingsHtml, SETTINGS_JS, SETTINGS_SW, SETTINGS_CSS } from '../lib/settingsPage';
 import { fetchActiveSeason, fetchTeamMatches, HandballKeinSpielplanError } from '../lib/handballNetClient';
 import { getHandballHealth, handballBackoffStand } from '../lib/handballTeam';
 import { automatischeBereiche, HANDBALL_GROUPS } from '../lib/handballSicht';
-import { isHandballBotEnabled, getHandballBotUsername, getHandballWebhookState, listSubscribers, handballBotLink, adminChatIds } from '../lib/handballBotBasis';
+import { isHandballBotEnabled, getHandballBotUsername, webhookZustand, listSubscribers, handballBotLink } from '../lib/handballBotBasis';
 import { sendMessage } from '../lib/telegramClient';
 import { countSiteSubscribers } from '../lib/handballSitePush';
 import { getVapidPublicKey, sendPush, SETTING_PRIVATE_KEY } from '../lib/webPush';
@@ -294,7 +294,7 @@ export async function settingsRoutes(fastify: FastifyInstance): Promise<void> {
     const s = await geschuetzt(request, reply);
     if (!s) return reply;
     const snapshot = handballBackoffStand();
-    const webhook = getHandballWebhookState();
+    const webhook = webhookZustand;
     // Vor der Antwort: Er erzeugt das Schlüsselpaar beim ersten Mal, und `vapidHerkunft` soll es sehen.
     const vapidKey = getVapidPublicKey();
     return reply.send({

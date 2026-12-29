@@ -11,7 +11,8 @@ import { playerStats, matchPlayers } from './handballStatistik';
 import { type HandballTeamView, handballOverview } from './handballSicht';
 import { DATUM, ZEIT, botIdentity, gegnerVon } from './handballBotTexts';
 import { bildKader, bildSpiel, bildTabelle, bildTorjaeger, endstandBild, wettbewerbVon } from './handballBotImages';
-import { inlineAn, getHandballBotToken, istAbonnent, meineTeams, ensureHandballBotSecrets, publicUrl, setzeInlineAn } from './handballBotBasis';
+import { inlineAn, istAbonnent, meineTeams, ensureHandballBotSecrets, setzeInlineAn } from './handballBotBasis';
+import { botToken, publicUrl } from '../config';
 import { HandballBotDeps } from './handballBotSenden';
 
 /** Was der Inline-Modus anbietet — je Art ein Bild, das es auch als Befehl gibt. */
@@ -164,7 +165,7 @@ export async function antwortInline(q: TelegramInlineQuery, deps: HandballBotDep
 /** Für `/status`: ob der Inline-Modus eingeschaltet ist — einmal je Prozess erfragt. */
 export async function inlineStandErfragen(): Promise<void> {
   if (inlineAn !== null) return;
-  const token = getHandballBotToken();
+  const token = botToken();
   if (!token) return;
   try {
     const ich = await getMe(token);
@@ -172,7 +173,3 @@ export async function inlineStandErfragen(): Promise<void> {
     setzeInlineAn(typeof ich.supports_inline_queries === 'boolean' ? ich.supports_inline_queries : null);
   } catch { /* bleibt „unbekannt" */ }
 }
-
-// ---------------------------------------------------------------------------
-// Meldungen von sich aus
-// ---------------------------------------------------------------------------

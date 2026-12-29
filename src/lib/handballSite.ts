@@ -37,20 +37,20 @@
  * am Stand der Übersicht (`updated_at`) und an einer kurzen Frist.
  */
 
-import { sitePhotos, siteImprintUrl, sitePrivacyUrl, clubName } from '../config';
+import { sitePhotos, siteImprintUrl, sitePrivacyUrl, clubName, palette as configPalette } from '../config';
 import { vereinsName } from './handballNamen';
 import { playerNames, playerStats, playerMatchLog, rosterFor, tendenzReferenz, type HandballPlayerStats } from './handballStatistik';
-import { readPalette, opponentFormFor } from './handballTeam';
+import { opponentFormFor } from './handballTeam';
 import { seitenUebersicht, aktuellesSpiel, HANDBALL_GROUPS, NACHLAUF_FEST_MS, type HandballGroup, type HandballTeamView, type HandballMatchView } from './handballSicht';
 import { ohneTestspiele } from './handballSaison';
 import { vervollstaendigePalette, SCORER_MAX } from './handballTableImage';
 import { bildKader, bildVerlauf, bildSaison } from './handballBotImages';
-import { textSaison, alsKlartext } from './handballBotTexts';
+import { textSaison, alsKlartext, ZEIT, datum, gegnerVon } from './handballBotTexts';
 import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
 import type { HandballStandingRow } from './handballNetClient';
 import { inhaltsHash, SITE_APP_JS, SITE_THEME_JS } from './handballSiteAssets';
 import { hatGruppenbild, portraits } from './clubdesk';
-import { SITE_TITEL, LIVE_ABFRAGE_S, bildHtml, logoPfad, h, DATUM_LANG, DATUM_KURZ, ZEIT, STAND, datumKurz, saisonLabel, gegnerVon, punkteText, standHeimGast, statusWort, routenLinks, eigeneZeile, gespielt, sprungleisteHtml, klappe, liveAttribute, ICON, ico, teilenHtml, TAG_ISO, tageBis, inTagen, standHinweisHtml, anAbschnittsanfang, liveHinweisFaellig, vibrationsText } from './handballSiteBasis';
+import { SITE_TITEL, LIVE_ABFRAGE_S, bildHtml, logoPfad, h, DATUM_LANG, DATUM_KURZ, STAND, saisonLabel, punkteText, standHeimGast, statusWort, routenLinks, eigeneZeile, gespielt, sprungleisteHtml, klappe, liveAttribute, ICON, ico, teilenHtml, TAG_ISO, tageBis, inTagen, standHinweisHtml, anAbschnittsanfang, liveHinweisFaellig, vibrationsText } from './handballSiteBasis';
 import { siteCssText } from './handballSiteDateien';
 import { spielDetailsHtml, liveSpielHtml, vorabKaderHtml, fazitHtml } from './handballSiteLive';
 
@@ -199,7 +199,7 @@ function steckbriefHtml(team: HandballTeamView, gid: string, name: string, ausse
       const heim = g.homeId === gid;
       const eigene = heim ? g.scoreHome! : g.scoreAway!;
       const andere = heim ? g.scoreAway! : g.scoreHome!;
-      return { klasse: eigene > andere ? 'w' : eigene < andere ? 'l' : '', text: `${g.scoreHome}:${g.scoreAway} ${heim ? 'gegen' : 'bei'} ${heim ? g.awayName : g.homeName}`, datum: datumKurz(new Date(g.startsAt), now) };
+      return { klasse: eigene > andere ? 'w' : eigene < andere ? 'l' : '', text: `${g.scoreHome}:${g.scoreAway} ${heim ? 'gegen' : 'bei'} ${heim ? g.awayName : g.homeName}`, datum: datum(new Date(g.startsAt), now) };
     });
   const duelle = team.matches.filter(h => h.match_id !== ausser && (h.status === 'finished' || h.rated) && (h.is_home ? h.away_id : h.home_id) === gid
     && h.score_home !== null && h.score_away !== null);
@@ -371,7 +371,7 @@ function spielplanHtml(team: HandballTeamView, now: Date): string {
     }
     const gespieltEintrag = mitStand && !m.is_live;
     return `<li${m.match_id === naechstesId ? ' class="next"' : ''}${kurz.has(m.match_id) ? ' data-kurz' : ''} data-ha="${m.is_home ? 'heim' : 'aus'}" data-st="${gespieltEintrag ? 'gespielt' : 'kommend'}">
-      <span class="d">${h(datumKurz(start, now))}<small>${m.round ? `${m.round}. Spieltag` : h(ZEIT.format(start))}</small></span>
+      <span class="d">${h(datum(start, now))}<small>${m.round ? `${m.round}. Spieltag` : h(ZEIT.format(start))}</small></span>
       <span class="g"><a class="titel" href="${h(`./spiel/${encodeURIComponent(m.match_id)}`)}">${h(gegnerVon(m))}</a><div class="ha">${m.is_home ? 'Heim' : 'Auswärts'}${m.venue_name ? ` · ${h(m.venue_name)}` : ''}${status && mitStand ? ` · ${h(status)}` : ''}</div></span>
       ${ergebnis}
       ${mitStand && !m.is_live ? spielDetailsHtml(m) : ''}
@@ -683,7 +683,7 @@ export function renderSiteHtml(team: HandballTeamView, opts: SiteRenderOptions):
   const now = opts.now ?? new Date();
   // In der Vorschau trägt jeder Verweis innerhalb der Seite den Schlüssel weiter.
   const anhang = opts.vorschau ? `?vorab=${encodeURIComponent(opts.vorschau)}` : '';
-  const palette = vervollstaendigePalette(readPalette());
+  const palette = vervollstaendigePalette(configPalette());
   const logo = logoPfad(team.team_id, './');
   const naechstes = team.next_match;
   const letztes = team.last_match;
@@ -776,10 +776,6 @@ ${verpassen.dialog}
 </html>
 `;
 }
-
-// ---------------------------------------------------------------------------
-// Manifest, Service Worker, Skript
-// ---------------------------------------------------------------------------
 
 /** Die Mannschaft aus der Übersicht samt ihrem eigenen Stand, oder null, wenn sie nicht eingetragen ist. */
 export function siteTeam(teamId: string): { team: HandballTeamView; stand: string | null } | null {

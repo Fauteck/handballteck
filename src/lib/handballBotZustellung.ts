@@ -12,7 +12,7 @@ import { handball_bot_sent, handball_bot_delivery } from '../db/schema';
 import { TelegramApiError, type InlineKeyboard } from './telegramClient';
 import { serviceLog } from './serviceLogger';
 import { listSubscribers, unsubscribe, type HandballSubscriber, verfolgt, type Zustellung } from './handballBotBasis';
-import { CAPTION_MAX_CHARS, SendExtras, HandballBotDeps, CHAT_WEG } from './handballBotSenden';
+import { CAPTION_MAX_CHARS, SendExtras, HandballBotDeps, CHAT_WEG, istChatWeg } from './handballBotSenden';
 import { alsFortsetzung, istNetzfehler, nieAngekommen, type Versandrunde } from './handballBotRunde';
 
 export function merke(id: string): void {
@@ -24,10 +24,6 @@ export function vergiss(id: string): void {
   db.delete(handball_bot_sent).where(eq(handball_bot_sent.id, id)).run();
 }
 
-/**
- * An alle Abonnenten. Wer den Bot blockiert hat (403), fliegt aus der Liste —
- * sonst kostet jede Meldung einen Fehlversuch mehr, für immer.
- */
 type Empfaenger = (abo: HandballSubscriber) => boolean;
 
 /** Alle; und nur die, die alles wollen — Ankündigung, Aufstellung und Halbzeit gehen nicht an „nur Ergebnisse". */
@@ -115,7 +111,7 @@ export async function rundsendenBild(png: Buffer, text: string, filename: string
         try {
           id = await alsAnimation(chatId, bewegt);
         } catch (err) {
-          if (istNetzfehler(err) || err instanceof TelegramApiError && (err.status === 403 || err.status === 400 && CHAT_WEG.test(err.message))) throw err;
+          if (istNetzfehler(err) || istChatWeg(err)) throw err;
           serviceLog.warn({ err: err instanceof Error ? err.message : String(err), chat: chatId }, '[handball-bot] Animation nicht zustellbar — Foto');
           id = await alsFoto(chatId, foto);
         }
@@ -169,9 +165,7 @@ export async function mitEffekt<T>(chatId: string, effekt: string | null, sende:
  * immer einen Fehlversuch mehr.
  */
 export function zustellungGescheitert(chatId: string, err: unknown): void {
-  const weg = err instanceof TelegramApiError
-    && (err.status === 403 || (err.status === 400 && CHAT_WEG.test(err.message)));
-  if (weg) {
+  if (istChatWeg(err)) {
     unsubscribe(chatId);
     serviceLog.info({ chat: chatId }, '[handball-bot] Chat nicht mehr erreichbar (blockiert oder entfernt) — ausgetragen');
     return;

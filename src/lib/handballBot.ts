@@ -32,26 +32,11 @@
  *   **Routen-Knopf** unter der Ankündigung und darin ein **Gegner-Steckbrief**
  *   (Tabellenplatz, letzte drei Ergebnisse, Hinspiel).
  *
- * Was man ihn fragen kann: /spiele, /ergebnisse, /tabelle, /kader, /spieler,
- * /saison, /live, /kalender, /erinnerung, /modus, /feedback, /hilfe,
- * /stop — und der Betreiber /status und /rundruf. In Gruppen dasselbe mit
+ * Was man ihn fragen kann, steht in `textHilfe`; dazu kommen für den Betreiber
+ * /status, /rundruf und /erledigt. In Gruppen dasselbe mit
  * `@botname`; dort abonniert `/start` die Gruppe, und Freitext bleibt
  * unbeantwortet. Unter den Meldungen liegen Inline-Knöpfe, die dieselben
  * Befehle auslösen (`cmd:<befehl>[:<argument>]` als Callback).
- *
- * Seit dem 27.09.2026 (dritte Runde): Vorlauf der Ankündigung je Chat
- * (`/erinnerung`), Modus „nur Ergebnisse" (`/modus`), Saisonbilanz,
- * Tabellenbewegung und Spieler des Spiels im Endstand, Direktvergleich im
- * Steckbrief, Spielplan als Kalenderdatei, `/live` als Zwischenstand auf
- * Nachfrage, das nächste Spiel als Karte, Tendenzpfeile in der Tabelle, eine
- * 🏆-Reaktion auf den Sieg, Rundruf und Feedback.
- *
- * Sechste Runde (27.09.2026, Telegram-Funktionen): Admin-Befehle nur im Menü
- * der Admin-Chats, „schickt ein Foto …" während ein Bild entsteht, die Halle
- * als Ort hinter `/halle` (unter der Ankündigung seit 29.11.2026 stattdessen
- * der Knopf zur Live-Seite), der Inline-Modus
- * (`@bot tab` in jedem Chat, Bilder über signierte Links), Konfetti zum Sieg
- * im Privatchat und Beschreibung/Kurzbeschreibung aus dem Stand.
  *
  * Das Token kommt aus der Umgebung (`TELEGRAM_BOT_TOKEN`): ein Instanz-Geheimnis, kein
  * Nutzer-Geheimnis, und ein Backup-Restore in eine andere Umgebung darf den
@@ -64,8 +49,8 @@
 import { and, eq, gte } from 'drizzle-orm';
 import { db } from '../db';
 import { handball_bot_feedback, handball_site_subscription } from '../db/schema';
-import { clubName } from '../config';
-import { escapeHtml, type TelegramUpdate } from './telegramClient';
+import { clubName, inviteCode, adminChatIds } from '../config';
+import { escapeHtml, type TelegramUpdate, type TelegramUser } from './telegramClient';
 import { fetchMatchEvents, sourceTimeToUtc } from './handballNetClient';
 import { backlogFor, getHandballHealth, laeuftGerade } from './handballTeam';
 import { playerGames } from './handballStatistik';
@@ -73,7 +58,7 @@ import { merkeAnwurfSchaetzung, zeitzonenStand } from './handballZeitzone';
 import { type HandballTeamView, handballOverview } from './handballSicht';
 import { serviceLog } from './serviceLogger';
 import { DATUM, ZEIT, botIdentity, datum, erinnerungTastatur, hilfeTastatur, icsKalender, modusTastatur, statusTastatur, teamsTastatur, textErgebnisse, textLive, textRekorde, textSpiele, textTeams } from './handballBotTexts';
-import { listSubscribers, offeneRueckmeldungen, zustellBilanz, inlineAn, botRegistrationState, webhookZustand, handballWebhookBefund, inviteCode, subscribe, setTeams, istAbonnent, touch, unsubscribe, abonnent, DEFAULT_LEAD, LEADS, type Lead, setLead, setMode, adminChatIds, istAdmin, refreshHandballWebhookInfo, meineTeams, type Mode, __resetHandballBotBasisForTests } from './handballBotBasis';
+import { listSubscribers, offeneRueckmeldungen, zustellBilanz, inlineAn, isHandballBotEnabled, webhookZustand, handballWebhookBefund, subscribe, setTeams, istAbonnent, touch, unsubscribe, abonnent, DEFAULT_LEAD, LEADS, type Lead, setLead, setMode, istAdmin, refreshHandballWebhookInfo, meineTeams, type Mode, __resetHandballBotBasisForTests } from './handballBotBasis';
 import { HandballBotDeps, DEFAULT_DEPS, zeigeAktivitaet } from './handballBotSenden';
 import { ALLE, rundsenden } from './handballBotZustellung';
 import { antwortInline, inlineStandErfragen } from './handballBotInline';
@@ -92,7 +77,7 @@ function textBegruessung(teams: HandballTeamView[], neu: boolean): string {
 }
 
 function textHilfe(teams: HandballTeamView[]): string {
-  const namen = teams.map(t => t.name).join(', ') || 'die eingetragene Mannschaft';
+  const namen = teams.map(t => t.name).join(', ');
   return [
     `Ich melde die Spiele von <b>${escapeHtml(namen)}</b>: vor dem Anwurf (mit Route und Gegner-Steckbrief), die Aufstellung zum Anwurf, den Halbzeitstand, den Endstand mit Torschützen — und wenn ein Spiel verlegt oder abgesetzt wird.${teams.length > 1 ? ' Mit /teams wählst du, welche Mannschaften du verfolgst.' : ''}`,
     '',
@@ -178,13 +163,11 @@ function micrositeZeile(now = new Date()): string {
   return teile.join(', ');
 }
 
-/** Eine Zeile zum Webhook für `/status` — dieselbe Quelle wie die Einstellungsseite. */
+/** Eine Zeile zum Webhook für `/status`. */
 function webhookZeile(): string {
-  const state = botRegistrationState();
-  if (state.source === null) return 'kein Token';
-  if (!state.registeredHere) return `nicht für diese Instanz registriert${state.storedFor ? ` (gespeichert für ${state.storedFor})` : ''}`;
+  if (!isHandballBotEnabled()) return 'kein Token';
   if (webhookZustand && !webhookZustand.ok) return `Registrierung gescheitert: ${webhookZustand.error ?? 'unbekannt'}`;
-  const beiTelegram = handballWebhookBefund().zeile;
+  const beiTelegram = handballWebhookBefund();
   return `${webhookZustand ? 'registriert' : 'registriert (in diesem Prozess nicht erneuert)'} · bei Telegram: ${escapeHtml(beiTelegram)}`;
 }
 
@@ -303,7 +286,8 @@ async function antwortAufBefehl(text: string, chatId: string, name: string | nul
 
   if (befehl === '/stop') {
     unsubscribe(chatId);
-    await deps.send(chatId, 'Alles klar, keine Meldungen mehr. /start holt dich zurück.');
+    // Mit Einladungscode nimmt ein nacktes /start niemanden an — dann führt nur der Link zurück.
+    await deps.send(chatId, `Alles klar, keine Meldungen mehr. ${inviteCode() ? 'Über deinen Einladungslink kommst du zurück.' : '/start holt dich zurück.'}`);
     return;
   }
 
@@ -504,7 +488,7 @@ async function antwortAufBefehl(text: string, chatId: string, name: string | nul
         const bogen = letztes?.report_url ? `\n<a href="${escapeHtml(letztes.report_url)}">Spielberichtsbogen (PDF)</a>` : '';
         return `<b>${escapeHtml(team.name)}</b>\nDen Spielbericht gibt es hier nicht mehr.${bogen}`;
       });
-      if (teile.length > 0) await deps.send(chatId, teile.join('\n\n'));
+      await deps.send(chatId, teile.join('\n\n'));
       return;
     }
     case '/hilfe':
@@ -536,10 +520,21 @@ function istGruppe(chat: { type: string }): boolean {
   return chat.type === 'group' || chat.type === 'supergroup';
 }
 
+/** Unter welchem Namen ein Chat abonniert: die Gruppe mit Titel, sonst die Person. */
+function abonnentenName(chat: { type: string; title?: string }, von: TelegramUser): string | null {
+  if (istGruppe(chat)) return chat.title ? `Gruppe: ${chat.title}` : 'Gruppe';
+  return von.first_name ?? von.username ?? null;
+}
+
+/** ARC-3-311: `/stop@anderer_bot` gilt nicht uns. Solange der eigene Name unbekannt ist, gilt jeder Befehl. */
+function anAnderenBot(text: string): boolean {
+  const ziel = /^\/[^\s@]*@(\S+)/.exec(text)?.[1];
+  return !!ziel && !!botIdentity.username && ziel.toLowerCase() !== botIdentity.username.toLowerCase();
+}
+
 /**
- * Ein Update aus dem Webhook. Textnachrichten in privaten Chats und in
- * Gruppen; alles andere wird still verworfen — der Bot hat keine Knöpfe
- * (bis auf Links) und keine Dialoge.
+ * Ein Update aus dem Webhook. Verarbeitet werden Textnachrichten, Knopfdrücke,
+ * Inline-Anfragen und der Rauswurf aus Gruppen; alles andere wird still verworfen.
  *
  * In einer Gruppe ist der Bot der Kanal, den nicht jeder einzeln abonnieren
  * muss: `/start` trägt die Gruppe ein (unter ihrem Titel), Befehle kommen
@@ -574,7 +569,7 @@ export async function handleHandballUpdate(update: TelegramUpdate, deps: Handbal
     const chat = cb.message?.chat;
     if (!m || !chat) return;
     const chatId = String(chat.id);
-    const name = istGruppe(chat) ? (chat.title ? `Gruppe: ${chat.title}` : 'Gruppe') : (cb.from.first_name ?? cb.from.username ?? null);
+    const name = abonnentenName(chat, cb.from);
     try {
       await antwortAufBefehl(`/${m[1]}${m[2] ? ` ${m[2]}` : ''}`, chatId, name, deps, String(cb.from.id));
     } catch (err) {
@@ -585,12 +580,10 @@ export async function handleHandballUpdate(update: TelegramUpdate, deps: Handbal
   const message = update.message;
   if (!message?.from || message.from.is_bot) return;
   const text = (message.text ?? '').trim();
-  if (!text) return;
+  if (!text || anAnderenBot(text)) return;
   const chatId = String(message.chat.id);
   const gruppe = istGruppe(message.chat);
-  const name = gruppe
-    ? (message.chat.title ? `Gruppe: ${message.chat.title}` : 'Gruppe')
-    : (message.from.first_name ?? message.from.username ?? null);
+  const name = abonnentenName(message.chat, message.from);
   try {
     if (text.startsWith('/')) {
       await antwortAufBefehl(text, chatId, name, deps, String(message.from.id));
@@ -606,7 +599,3 @@ export async function handleHandballUpdate(update: TelegramUpdate, deps: Handbal
     serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Antwort fehlgeschlagen');
   }
 }
-
-// ---------------------------------------------------------------------------
-// Inline-Modus — `@bot tab` in jedem Chat (sechste Runde, 27.09.2026)
-// ---------------------------------------------------------------------------

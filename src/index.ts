@@ -12,7 +12,7 @@ import { beiAenderung, setzeSyncAktion } from './lib/settingsStore';
 import { syncHandballTeams, naechsterAbstandMs, abrufsperrenAufheben } from './lib/handballTeam';
 import { handballOverview, spieldauerAbgleichen } from './lib/handballSicht';
 import { clubdeskHolen, clubdeskFaelligMachen } from './lib/clubdesk';
-import { registerHandballBotAtBoot, refreshHandballWebhookInfo } from './lib/handballBotBasis';
+import { registerHandballBotAtBoot, refreshHandballWebhookInfo, refreshHandballAdminMenu, holeBotNamenNach } from './lib/handballBotBasis';
 import { pflegeHandballBotBeschreibung } from './lib/handballBotBeschreibung';
 import { meldungenVersenden } from './lib/versand';
 import { serviceLog } from './lib/serviceLogger';
@@ -62,6 +62,7 @@ async function taktLauf(vonHand: boolean): Promise<void> {
         serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[bot] Beschreibung nicht gesetzt');
       }
       await refreshHandballWebhookInfo();
+      await holeBotNamenNach();
     }
     // Fotos der Vereinsseite — einmal am Tag, nach bestem Bemühen; ohne CLUBDESK_URL nichts.
     try {
@@ -117,6 +118,10 @@ async function main(): Promise<void> {
     if (fotos) clubdeskFaelligMachen();
     // Eine berichtigte Team-ID soll nicht auf das Ende der Pause warten, die die falsche ausgelöst hat.
     if (keys.includes('TEAM_IDS')) abrufsperrenAufheben();
+    // Das Befehlsmenü der Admin-Chats folgt der Einstellung sofort, nicht erst nach einem Neustart.
+    if (keys.includes('TELEGRAM_ADMIN_CHAT_IDS')) {
+      void refreshHandballAdminMenu().catch((err: unknown) => fastify.log.warn({ err: err instanceof Error ? err.message : String(err) }, 'Admin-Menü nicht aktualisiert'));
+    }
     if (fotos || keys.some(k => ['TEAM_IDS', 'CLUB_TEAM_IDS', 'CLUB_NAME'].includes(k))) void einTakt();
   });
   if (!adminPassword()) {

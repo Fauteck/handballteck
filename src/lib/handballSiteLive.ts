@@ -10,7 +10,8 @@ import { clubName } from '../config';
 import { playerNames } from './handballStatistik';
 import { type HandballTeamView, type HandballMatchView, type HandballLiveView } from './handballSicht';
 import type { HandballLiveSpieler, HandballMatchEventItem } from './handballNetClient';
-import { h, DATUM_LANG, ZEIT, gegnerVon, routenLinks, ico } from './handballSiteBasis';
+import { h, DATUM_LANG, routenLinks, ico } from './handballSiteBasis';
+import { ZEIT, gegnerVon } from './handballBotTexts';
 
 /** Die Spielzeit, die das letzte Tor abdeckt: 2 × 20, 25 oder 30 Minuten; null bei Verlängerung. */
 function spielDauer(letzteMinute: number): number | null {
