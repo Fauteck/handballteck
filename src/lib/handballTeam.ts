@@ -26,9 +26,9 @@
  * nicht mehr.
  */
 
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, like, or } from 'drizzle-orm';
 import { db, sqlite } from '../db';
-import { handball_team_match, handball_standings, handball_roster, handball_match_player, handball_match_change, handball_team_logo, handball_opponent_form } from '../db/schema';
+import { handball_team_match, handball_standings, handball_roster, handball_match_player, handball_match_change, handball_team_logo, handball_opponent_form, handball_bot_sent } from '../db/schema';
 import { teamIds as configTeamIds, palette as configPalette, syncLiveIntervalMs, syncIntervalMs } from '../config';
 import { HANDBALL_KIND, HANDBALL_LABEL, fetchActiveSeason, fetchTeamMatches, fetchStandingsWithHistory, fetchRoster, fetchLineups, fetchMatchEventList, fetchMatchLive, klassifiziereHandballFehler, HandballEmptyError, HandballNichtDaError, HandballKeinSpielplanError, type HandballMatch, type HandballStandingRow, type HandballLineupSide, type HandballMatchEventItem, type HandballLineup, type HandballLiveSpieler } from './handballNetClient';
 import type { HandballPalette } from './handballTableImage';
@@ -285,9 +285,14 @@ function upsertMatch(teamId: string, m: HandballMatch): void {
     ? (jetztBeendet ? { finished_seen_at: now } : {})
     : { unfinished_seen_at: now };
   db.update(handball_team_match)
-    .set({ ...(verlegt ? { ...felder, notified_upcoming: false } : felder), ...beobachtet, ics_sequence: existing.ics_sequence + (kalenderStand(existing) === kalenderStand(felder) ? 0 : 1) })
+    .set({ ...felder, ...beobachtet, ics_sequence: existing.ics_sequence + (kalenderStand(existing) === kalenderStand(felder) ? 0 : 1) })
     .where(eq(handball_team_match.id, id))
     .run();
+  if (verlegt) {
+    // Ankündigung und Spieltagsgruß dürfen zum neuen Termin noch einmal raus (Bot und `site:` für Web-Push).
+    db.delete(handball_bot_sent).where(or(...['', 'site:'].flatMap(vor => ['upcoming', 'morning']
+      .map(art => like(handball_bot_sent.id, `${vor}${id}:${art}:%`))))).run();
+  }
   if (jetztBeendet && !existing.tz_check) bewerteZeitzone(teamId, id);
   const aenderung = erkenneAenderung(existing, m, Date.parse(now));
   if (aenderung) {
@@ -487,18 +492,21 @@ export function storeLineup(teamId: string, matchId: string, seite: HandballLine
 async function aufstellungenNachholen(teamId: string): Promise<number> {
   const offen = db.select().from(handball_team_match)
     .where(and(eq(handball_team_match.team_id, teamId), eq(handball_team_match.status, 'finished'))).all()
-    .filter(r => !r.lineup_stored_at)
+    // Was die Quelle nicht liefert, wartet (TeilAbruf), damit ältere Spiele nachrücken.
+    .filter(r => !r.lineup_stored_at && (!teile.bekannt(`aufstellung:${r.id}`, Date.now()) || teile.faellig(`aufstellung:${r.id}`, Date.now())))
     .sort((a, b) => b.starts_at.localeCompare(a.starts_at))
     .slice(0, AUFSTELLUNGEN_JE_LAUF);
   let fetched = 0;
   for (const r of offen) {
+    fetched++;
     try {
       const lineup = await fetchLineups(r.match_id);
-      fetched++;
+      teile.erledigt(`aufstellung:${r.id}`);
       const seite = lineup.home.teamId === teamId ? lineup.home : lineup.away.teamId === teamId ? lineup.away : null;
       if (seite) storeLineup(teamId, r.match_id, seite);
       else db.update(handball_team_match).set({ lineup_stored_at: new Date().toISOString() }).where(eq(handball_team_match.id, r.id)).run();
     } catch (err) {
+      teilGescheitert(`aufstellung:${r.id}`, err);
       serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Aufstellung für Spiel ${r.match_id} nicht abrufbar`);
     }
   }

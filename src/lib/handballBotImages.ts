@@ -172,7 +172,7 @@ export function bildSaison(team: HandballTeamView, now = new Date()): string | n
   const u = gespielt.length - s - n;
   const staffel = team.standings[0];
   const zeile = staffel?.rows.find(r => r.teamId === team.team_id);
-  const bester = [...gespielt].sort((a, b) => (eigene(b) - andere(b)) - (eigene(a) - andere(a)))[0];
+  const bester = gespielt.filter(m => !m.rated).sort((a, b) => (eigene(b) - andere(b)) - (eigene(a) - andere(a)))[0];
   const koenig = playerStats(team.team_id).find(p => p.goals > 0);
   return renderSeasonSummarySvg({
     teamName: team.name,

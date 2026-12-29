@@ -56,6 +56,13 @@ export interface HandballBotDeps {
 /** Telegrams Obergrenze je Nachricht; etwas Luft für Entities. */
 const TELEGRAM_MAX_CHARS = 4000;
 
+/** Der harte Schnitt, zurückgesetzt vor eine angefangene Entity („&amp;“) oder ein halbes Emoji. */
+function hartVor(text: string, max: number): number {
+  const und = text.lastIndexOf('&', max - 1);
+  const schnitt = und > max - 10 && !text.slice(und, max).includes(';') ? und : max;
+  return /[\uD800-\uDBFF]/.test(text.charAt(schnitt - 1)) ? schnitt - 1 : schnitt;
+}
+
 /**
  * Eine zu lange Nachricht in Teile schneiden — an Absätzen, sonst an Zeilen,
  * damit kein HTML-Tag zerreißt. Telegram lehnt über 4096 Zeichen ab, und
@@ -68,9 +75,10 @@ export function stuecke(text: string, max = TELEGRAM_MAX_CHARS): string[] {
   while (rest.length > max) {
     let schnitt = rest.lastIndexOf('\n\n', max);
     if (schnitt < max / 2) schnitt = rest.lastIndexOf('\n', max);
-    if (schnitt < max / 2) schnitt = max;
+    if (schnitt < max / 2) schnitt = rest.lastIndexOf(' ', max);
+    if (schnitt < max / 2) schnitt = hartVor(rest, max);
     out.push(rest.slice(0, schnitt));
-    rest = rest.slice(schnitt).replace(/^\n+/, '');
+    rest = rest.slice(schnitt).replace(/^(\n+| )/, '');
   }
   if (rest) out.push(rest);
   return out;
