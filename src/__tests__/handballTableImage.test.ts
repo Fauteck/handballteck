@@ -56,7 +56,6 @@ describe('Tabelle als Bild', () => {
     expect(mitLogo).not.toContain('Telegram-Bot');
     // Sortiert nach Platz: die Wölfe stehen vor Siebengebirge.
     expect(svg.indexOf('Wölfe')).toBeLessThan(svg.indexOf('Siebengebirge'));
-    // Eigene Zeile: Türkis-Balken im Vereins-CD.
     // Balken der eigenen Zeile: der Akzent, so weit abgedunkelt, dass er 3:1 hält (`themeFor`).
     expect(svg).toContain(`fill="${themeFor(null).L.ownBar}"`);
     // Der lange Name ist gekürzt — und die Kürzung passt in die Spalte.
@@ -234,9 +233,9 @@ describe('Tendenz und nächster Gegner', () => {
     expect(ohne).not.toContain('▲');
     expect(ohne).not.toContain('nächster Gegner');
     // Weniger Spiele als die Spitze: Sp grau und die Fußzeile sagt es.
-    const ungleich = renderStandingsSvg({ competitionName: 'K', ownTeamId: '1', rows: [zeile(1, '1', 'A', 6), { ...zeile(2, '2', 'B', 4), played: 2 }] });
+    const ungleich = renderStandingsSvg({ competitionName: 'K', ownTeamId: '1', rows: [{ ...zeile(1, '1', 'A', 6), played: 8 }, { ...zeile(2, '2', 'B', 4), played: 7 }] });
     expect(ungleich).toContain('Spieltag noch nicht komplett');
-    expect(ungleich).toMatch(/fill="#5b6b73" text-anchor="end">2<\/text>/);
+    expect(ungleich).toMatch(/fill="#5b6b73" text-anchor="end">7<\/text>/);
   });
 });
 
@@ -267,7 +266,7 @@ describe('Diagramme', () => {
       points: [{ round: 1, position: 5, points: 2, teams: 10 }, { round: 2, position: 2, points: 4, teams: 10 }, { round: 3, position: 1, points: 6, teams: 10 }],
     });
     expect(svg).toContain('Tabellenplatz je Spieltag');
-    // Zehn Plätze auf der Achse, die Linie als Pfad, drei Punkte mit Platz darin.
+    // Zehn Plätze auf der Achse.
     expect(svg).toContain('>10.<');
     // Drei Punkte mit Platz darin, der letzte mit Glanz; Kurve und Fläche als Pfade.
     expect((svg.match(/<circle [^>]*r="13"/g) ?? []).length).toBe(3);
@@ -409,7 +408,7 @@ describe('Saisonabschluss als Karte', () => {
 
   it('kommt ohne Tabelle, Torschützen und Verlauf aus', () => {
     const svg = renderSeasonSummarySvg({ teamName: 'A', competitionName: 'Liga', position: null, teams: null, won: 2, drawn: 0, lost: 1, goalsFor: 70, goalsAgainst: 60, points: 4, minusPoints: 2, palette: { accent: '#ff8800' } });
-    expect(svg).toContain('SAISON');
+    expect(svg).toContain('>SAISON</text>');
     expect(svg).not.toContain('MEISTER');
     expect(svg).not.toContain('Torschützenkönig');
     expect(svg).not.toContain('TABELLENPLATZ');
