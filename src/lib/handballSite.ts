@@ -7,7 +7,7 @@
  * Alles, was die Seite zeigt, liegt schon in der Datenbank (Spielplan,
  * Tabelle, Bilder des Bots). Ein eigener React-Build hätte eine zweite
  * Auslieferung gebraucht — hier ist es eine Route, die HTML zurückgibt.
- * Kein Bundler: Das CSS steht in `handballSiteAssets.ts`
+ * Kein Bundler: Das CSS steht in `src/client/site.css`
  * und nimmt die Vereinsfarben aus derselben Palette wie die Bilder
  * (`themeFor`), die Schrift ist dieselbe Barlow.
  *
@@ -33,8 +33,8 @@
  *
  * **Die Bilder werden zwischengespeichert.** Ein PNG kostet ein paar hundert
  * Millisekunden `sharp`; eine öffentliche Route, die bei jedem Aufruf rendert,
- * wäre ein offener Bild-Generator auf Kosten dieses Servers. Der Cache hängt
- * am Stand der Übersicht (`updated_at`) und an einer kurzen Frist.
+ * wäre ein offener Bild-Generator auf Kosten dieses Servers. Woran der
+ * Zwischenspeicher hängt, steht in `bildCache.ts` (`standVon`).
  */
 
 import { sitePhotos, siteImprintUrl, sitePrivacyUrl, clubName } from '../config';
@@ -44,13 +44,13 @@ import { readPalette, opponentFormFor } from './handballTeam';
 import { seitenUebersicht, aktuellesSpiel, HANDBALL_GROUPS, NACHLAUF_FEST_MS, type HandballGroup, type HandballTeamView, type HandballMatchView } from './handballSicht';
 import { ohneTestspiele } from './handballSaison';
 import { vervollstaendigePalette, SCORER_MAX } from './handballTableImage';
-import { bildKader, bildVerlauf, bildSaison } from './handballBotImages';
-import { textSaison, alsKlartext } from './handballBotTexts';
+import { bildKader, bildVerlauf, bildSaison, saisonName } from './handballBotImages';
+import { textSaison, alsKlartext, gegnerDaten } from './handballBotTexts';
 import { handballBotLink, getHandballBotUsername } from './handballBotBasis';
 import type { HandballStandingRow } from './handballNetClient';
 import { inhaltsHash, SITE_APP_JS, SITE_THEME_JS } from './handballSiteAssets';
 import { hatGruppenbild, portraits } from './clubdesk';
-import { SITE_TITEL, LIVE_ABFRAGE_S, bildHtml, logoPfad, h, DATUM_LANG, DATUM_KURZ, ZEIT, STAND, datumKurz, saisonLabel, gegnerVon, punkteText, standHeimGast, statusWort, routenLinks, eigeneZeile, gespielt, sprungleisteHtml, klappe, liveAttribute, ICON, ico, teilenHtml, TAG_ISO, tageBis, inTagen, standHinweisHtml, anAbschnittsanfang, liveHinweisFaellig, vibrationsText } from './handballSiteBasis';
+import { SITE_TITEL, LIVE_ABFRAGE_S, bildHtml, logoPfad, h, DATUM_LANG, DATUM_KURZ, ZEIT, STAND, datumKurz, gegnerVon, punkteText, standHeimGast, statusWort, mapsKnopf, initialenVon, eigeneZeile, gespielt, sprungleisteHtml, klappe, liveAttribute, ICON, ico, teilenHtml, TAG_ISO, tageBis, inTagen, standHinweisHtml, anAbschnittsanfang, liveHinweisFaellig, vibrationsText } from './handballSiteBasis';
 import { siteCssText } from './handballSiteDateien';
 import { spielDetailsHtml, liveSpielHtml, vorabKaderHtml, fazitHtml } from './handballSiteLive';
 
@@ -86,6 +86,58 @@ export interface SiteRenderOptions {
   vorschau?: string | null;
 }
 
+export interface SeitenKopf {
+  titel: string;
+  beschreibung: string;
+  url: string;
+  ogBild: string | null;
+  /** Das Vorschaubild ist das quadratische Logo statt einer 16:9-Karte. */
+  ogLogo?: boolean;
+  /** Weg zu Stil, Skript, Logo und Schrift — sie liegen unter der Mannschaft. */
+  dateien: string;
+  app?: { titel: string; manifest: string };
+  /** Sekunden bis zum Neuladen (Hallenmonitor). */
+  refresh?: number;
+  feed?: { titel: string; url: string };
+}
+
+/** Der `<head>` aller Seiten; die Rümpfe von Mannschafts- und Unterseiten bleiben getrennt. */
+export function kopfHtml(o: SeitenKopf): string {
+  const palette = vervollstaendigePalette(readPalette());
+  const zeilen = [
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">',
+    `<title>${h(o.titel)}</title>`,
+    `<meta name="description" content="${h(o.beschreibung)}">`,
+    '<meta name="robots" content="noindex, nofollow">',
+    o.refresh ? `<meta http-equiv="refresh" content="${o.refresh}">` : '',
+    `<meta name="theme-color" content="${palette.primary}">`,
+    '<meta name="color-scheme" content="light dark">',
+    '<meta property="og:type" content="website">',
+    `<meta property="og:title" content="${h(o.titel)}">`,
+    `<meta property="og:description" content="${h(o.beschreibung)}">`,
+    `<meta property="og:url" content="${h(o.url)}">`,
+    ...(o.ogBild ? [
+      `<meta property="og:image" content="${h(o.ogBild)}">`,
+      `<meta property="og:image:width" content="${o.ogLogo ? 512 : 1600}">`,
+      `<meta property="og:image:height" content="${o.ogLogo ? 512 : 900}">`,
+      `<meta name="twitter:card" content="${o.ogLogo ? 'summary' : 'summary_large_image'}">`,
+    ] : []),
+    `<link rel="icon" href="${o.dateien}logo.png" type="image/png">`,
+    ...(o.app ? [
+      '<meta name="apple-mobile-web-app-capable" content="yes">',
+      `<meta name="apple-mobile-web-app-title" content="${h(o.app.titel)}">`,
+      '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">',
+      `<link rel="manifest" href="${h(o.app.manifest)}">`,
+      `<link rel="apple-touch-icon" href="${o.dateien}logo.png">`,
+    ] : []),
+    o.feed ? `<link rel="alternate" type="application/rss+xml" title="${h(o.feed.titel)}" href="${h(o.feed.url)}">` : '',
+    `<script src="${o.dateien}theme.js?v=${inhaltsHash(SITE_THEME_JS)}"></script>`,
+    `<link rel="stylesheet" href="${o.dateien}site.css?v=${siteCssText().hash}">`,
+  ];
+  return `<head>\n${zeilen.filter(Boolean).join('\n')}\n</head>`;
+}
+
 /** Impressum und Datenschutzhinweis des Vereins — der Schluss des Footers jeder Seite, auch eingebettet. */
 export function rechtlichesHtml(): string {
   const verweis = (url: string, text: string) => `<a href="${h(url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
@@ -100,33 +152,27 @@ function formStrip(team: HandballTeamView): string {
 }
 
 /**
- * Die Navigation jeder Seite, oben im Kopf über Logo und Titel: fünf große
- * Kästen (Herren, Damen, Jugend männlich, Jugend weiblich, Kinder), ein Klick klappt darunter die
- * Mannschaften auf. Reine `<details>` — kein Skript nötig; mit `name` ist
- * immer nur einer offen, beim Laden keiner (Platz); auf der Mannschaftsseite
- * ist der eigene Bereich markiert und die Kästen sind flacher. Eine
- * Gruppe ohne Mannschaft bleibt als gedämpfter Kasten stehen, damit die fünf
- * immer da sind. Die Verweise sind relativ (`url` je Seite), `anhang` trägt
- * den Vorschau-Schlüssel weiter.
+ * Die Navigation jeder Seite, oben im Kopf über Logo und Titel: Vorne „Alle", der Weg zur Startseite mit
+ * allen Mannschaften (`start` ist ihre Adresse von hier aus; auf der Startseite selbst `null`, dann ist der
+ * Kasten markiert), dann die fünf Bereiche (Herren, Damen, Jugend männlich, Jugend weiblich, Kinder); ein
+ * Klick klappt darunter die Mannschaften auf. Reine `<details>` — kein Skript nötig; mit `name` ist immer
+ * nur einer offen, beim Laden keiner (Platz); der Bereich der eigenen Mannschaft ist markiert. Ein Bereich
+ * ohne Mannschaft bleibt als gedämpfter Kasten stehen, damit die fünf immer da sind. Die Verweise sind
+ * relativ (`url` je Seite), `anhang` trägt den Vorschau-Schlüssel weiter.
  */
-/**
- * Die Bereichskästen im Kopf. Vorne „Alle": der Weg zur Startseite mit allen
- * Mannschaften (`start` ist ihre Adresse von hier aus; auf der Startseite
- * selbst `null`, dann ist der Kasten markiert).
- */
-export function gruppenKaesten(teams: SiteTeamLink[], aktuell: string | null, anhang = '', flach = false, start: string | null = null): string {
+export function gruppenKaesten(teams: SiteTeamLink[], aktuell: string | null, anhang = '', start: string | null = null): string {
   const spalten: Array<{ id: string; label: string; teams: SiteTeamLink[] }> = HANDBALL_GROUPS.map(g => ({ id: g.id, label: g.label, teams: teams.filter(t => t.group === g.id) }));
   const weitere = teams.filter(t => t.group === null);
   if (weitere.length > 0) spalten.push({ id: 'weitere', label: 'Weitere', teams: weitere });
   const alle = start === null
-    ? `<a class="kasten alle aktiv" href="./" aria-current="page"><span class="kopf"><b>Alle</b><small>alle Mannschaften</small></span></a>`
-    : `<a class="kasten alle" href="${h(start + anhang)}"><span class="kopf"><b>Alle</b><small>alle Mannschaften</small></span></a>`;
-  return `<nav class="kaesten${flach ? ' flach' : ''}" aria-label="Mannschaften nach Bereich">${alle}${spalten.map(g => {
+    ? `<a class="kasten alle aktiv" href="./" aria-current="page"><span class="kopf"><b>Alle</b></span></a>`
+    : `<a class="kasten alle" href="${h(start + anhang)}"><span class="kopf"><b>Alle</b></span></a>`;
+  return `<nav class="kaesten" aria-label="Mannschaften nach Bereich">${alle}${spalten.map(g => {
     const offen = g.teams.some(t => t.id === aktuell);
     return g.teams.length === 0
-      ? `<div class="kasten leer" aria-disabled="true"><span class="kopf"><b>${h(g.label)}</b><small>keine Mannschaft</small></span></div>`
+      ? `<div class="kasten leer" aria-disabled="true"><span class="kopf"><b>${h(g.label)}</b></span></div>`
       : `<details class="kasten${offen ? ' aktiv' : ''}" name="bereich" data-bereich="${h(g.id)}">
-    <summary><span class="kopf"><b>${h(g.label)}</b><small>${g.teams.length} ${g.teams.length === 1 ? 'Mannschaft' : 'Mannschaften'}</small></span></summary>
+    <summary><span class="kopf"><b>${h(g.label)}</b></span></summary>
     <ul class="liste">${g.teams.map(t => `<li><a href="${h(t.url + anhang)}"${t.id === aktuell ? ' aria-current="page"' : ''}>${h(t.label)}</a></li>`).join('')}</ul>
   </details>`;
   }).join('')}</nav>`;
@@ -134,15 +180,15 @@ export function gruppenKaesten(teams: SiteTeamLink[], aktuell: string | null, an
 
 /**
  * Der Kopf: Logo, Name, Wettbewerb — und die Saison in Kacheln (Platz,
- * Punkte, Bilanz, Tore, Form, nächstes Spiel), damit die Frage „wie
+ * Form, nächstes Spiel), damit die Frage „wie
  * stehen wir?" beantwortet ist, bevor jemand scrollt.
  */
 export function heroHtml(team: HandballTeamView, logo: string | null, now: Date, mannschaften: SiteTeamLink[], anhang = '', startUrl = '../', verpassen = ''): string {
   const zeile = eigeneZeile(team);
   const aktuell = aktuellesSpiel(team.matches);
-  const saison = saisonLabel(aktuell?.season_id);
+  const saison = saisonName(aktuell?.season_id);
   const wettbewerb = [team.championship_name, team.standings[0]?.competition_name ?? aktuell?.competition_name].filter(Boolean).join(' · ');
-  const initialen = team.name.split(/\s+/).filter(w => /^[A-ZÄÖÜ]/.test(w)).map(w => w[0]).join('').slice(0, 3) || 'HB';
+  const initialen = initialenVon(team.name);
   const naechstes = team.next_match;
   const teams = team.standings[0]?.rows.length ?? 0;
   const form = formStrip(team);
@@ -161,7 +207,7 @@ export function heroHtml(team: HandballTeamView, logo: string | null, now: Date,
   ${verpassen}
   <a class="heim" href="${h(startUrl + anhang)}" aria-label="Zur Startseite">${logo ? `<img class="logo" src="${logo}" alt="">` : `<div class="initialen" aria-hidden="true">${h(initialen)}</div>`}</a>
   <div class="verein"><a class="heim titel" href="${h(startUrl + anhang)}"><span class="kicker">${h(clubName())}</span></a></div>
-  ${gruppenKaesten(mannschaften, team.team_id, anhang, true, startUrl)}
+  ${gruppenKaesten(mannschaften, team.team_id, anhang, startUrl)}
   <div class="teaminfo">
     <h1>${h(team.label)}</h1>
     <div class="sub">${h(wettbewerb)}${saison ? ` · Saison ${h(saison)}` : ''}</div>
@@ -177,35 +223,18 @@ export function heroHtml(team: HandballTeamView, logo: string | null, now: Date,
 }
 
 /**
- * Der Gegner-Steckbrief unter dem nächsten Spiel — dieselben drei Dinge wie
- * in der Ankündigung des Bots (`gegnerSteckbrief`): seine Tabellenzeile, seine
- * letzten Ergebnisse (aus dem Spielplan, den der Tageslauf für ihn geholt
- * hat — die Seite selbst holt nichts) und der Direktvergleich aus den
- * eigenen Spielen. Leer, wenn es zu ihm nichts zu sagen gibt.
+ * Der Gegner-Steckbrief (unter dem nächsten Spiel und zu jeder Tabellenzeile) — dieselben drei Dinge wie
+ * in der Ankündigung des Bots (`gegnerDaten`): seine Tabellenzeile, seine letzten Ergebnisse (aus dem
+ * Spielplan, den der Tageslauf für ihn geholt hat — die Seite selbst holt nichts) und der Direktvergleich
+ * aus den eigenen Spielen. `ausser` ist ein Spiel, das im Direktvergleich nicht mitzählt. Leer, wenn es
+ * zu ihm nichts zu sagen gibt.
  */
-function gegnerSteckbriefHtml(team: HandballTeamView, m: HandballMatchView, now: Date): string {
-  return steckbriefHtml(team, m.is_home ? m.away_id : m.home_id, gegnerVon(m), m.match_id, now);
-}
-
-/** Der Steckbrief zu einer beliebigen Mannschaft der Staffel; `ausser` ist ein Spiel, das im Direktvergleich nicht mitzählt. */
 function steckbriefHtml(team: HandballTeamView, gid: string, name: string, ausser: string, now: Date): string {
-  const zeile = team.standings.flatMap(s => s.rows).find(r => r.teamId === gid);
-  const form = opponentFormFor(gid);
-  const letzte = (form?.matches ?? [])
-    .filter(g => g.status === 'finished' && g.scoreHome !== null && g.scoreAway !== null && g.id !== ausser)
-    .sort((a, b) => b.startsAt.localeCompare(a.startsAt))
-    .slice(0, 5)
-    .map(g => {
-      const heim = g.homeId === gid;
-      const eigene = heim ? g.scoreHome! : g.scoreAway!;
-      const andere = heim ? g.scoreAway! : g.scoreHome!;
-      return { klasse: eigene > andere ? 'w' : eigene < andere ? 'l' : '', text: `${g.scoreHome}:${g.scoreAway} ${heim ? 'gegen' : 'bei'} ${heim ? g.awayName : g.homeName}`, datum: datumKurz(new Date(g.startsAt), now) };
-    });
-  const duelle = team.matches.filter(h => h.match_id !== ausser && (h.status === 'finished' || h.rated) && (h.is_home ? h.away_id : h.home_id) === gid
-    && h.score_home !== null && h.score_away !== null);
+  const { zeile, letzte: spiele, duelle } = gegnerDaten(team, gid, ausser, opponentFormFor(gid)?.matches ?? null, 5);
+  const letzte = spiele.map(({ g, heim, eigene, andere }) => ({ klasse: eigene > andere ? 'w' : eigene < andere ? 'l' : '', text: `${g.scoreHome}:${g.scoreAway} ${heim ? 'gegen' : 'bei'} ${heim ? g.awayName : g.homeName}`, datum: datumKurz(new Date(g.startsAt), now) }));
   if (!zeile && letzte.length === 0 && duelle.length === 0) return '';
   const logo = logoPfad(gid, './');
-  const initialen = name.split(/\s+/).filter(w => /^[A-ZÄÖÜ]/.test(w)).map(w => w[0]).join('').slice(0, 3) || '?';
+  const initialen = initialenVon(name, '?');
   const zeilen: string[] = [];
   if (letzte.length > 0) {
     zeilen.push(`<div class="zeile"><span class="lbl">Zuletzt</span><span class="form">${letzte.slice().reverse().map(l => `<i class="${l.klasse}" title="${h(`${l.text} · ${l.datum}`)}"></i>`).join('')}</span><span class="res">${letzte.slice(0, 3).map(l => h(l.text)).join(' · ')}</span></div>`);
@@ -242,7 +271,6 @@ function naechstesSpielHtml(team: HandballTeamView, now: Date, baseUrl: string, 
   if (m.is_live) return liveSpielHtml(team, m, now);
   const start = new Date(m.starts_at);
   const halle = [m.venue_name, m.venue_address].filter(Boolean).join(', ');
-  const routen = routenLinks(m);
   const heute = tageBis(start, now) <= 0;
   return `<section class="card dark next s-next" id="naechstes">
   <h2>Nächstes Spiel <span class="badge" data-countdown="${h(m.starts_at)}">${h(inTagen(start, now))}</span></h2>
@@ -255,10 +283,10 @@ function naechstesSpielHtml(team: HandballTeamView, now: Date, baseUrl: string, 
   </div>
   ${liveHinweisFaellig(m.starts_at, now) ? `<p class="livehinweis"><span class="punkt" aria-hidden="true"></span><span><b>Live ab Anwurf:</b> Ab ${h(ZEIT.format(start))} Uhr zeigt diese Seite hier den Spielstand und die Tore. Sie aktualisiert sich alle ${LIVE_ABFRAGE_S} Sekunden${vibrationsText(', meldet Tore mit Vibration')} und schaltet sich 20 Minuten vorher selbst um.</span></p>` : ''}
   ${m.vorab_aufstellung && m.vorab_aufstellung.length > 0 ? vorabKaderHtml(m.vorab_aufstellung, playerNames(team.team_id)) : ''}
-  ${gegnerSteckbriefHtml(team, m, now)}
+  ${steckbriefHtml(team, m.is_home ? m.away_id : m.home_id, gegnerVon(m), m.match_id, now)}
   <div class="row mt-14">
     ${teilenHtml({ url: `${baseUrl}spiel/${encodeURIComponent(m.match_id)}`, titel: `${m.home_name} gegen ${m.away_name}`, text: `${m.home_name} gegen ${m.away_name} · ${DATUM_LANG.format(start)}, ${ZEIT.format(start)} Uhr${halle ? ` · ${halle}` : ''}`, bild: './bild/spiel.png' }).replace('class="btn teilen"', 'class="btn ghost teilen"')}
-    ${routen.map(r => `<a class="btn ghost" href="${h(r.href)}" target="_blank" rel="noopener noreferrer">${ico('route')} ${h(r.label)}</a>`).join('')}
+    ${mapsKnopf(m, 'btn ghost')}
     <a class="btn ghost" href="${h(m.url)}" target="_blank" rel="noopener noreferrer">handball.net</a>
   </div>
 </section>`;
@@ -447,37 +475,35 @@ function kalenderHtml(team: HandballTeamView, now: Date): string {
   return `<div class="kal" data-kalender>${html}</div>`;
 }
 
+/** Verlaufsbild und Saisonzeilen — unter der Tabelle wie im eigenen Abschnitt. */
+function saisonRumpfHtml(zeilen: string[], hatVerlauf: boolean): string {
+  return `<div class="body">
+  ${hatVerlauf ? bildHtml({ pfad: './bild/verlauf', alt: 'Tabellenplatz je Spieltag' }) : ''}
+  <ul class="lines">${zeilen.map(z => `<li>${h(z)}</li>`).join('')}</ul>
+  </div>`;
+}
+
 /**
  * Die Saison unter der Tabelle: Tabellenplatz je Spieltag, Bilanz in Zeilen
  * und die Saisonkarte — zugeklappt als „Saisonverlauf".
  */
 function saisonTeilHtml(team: HandballTeamView): string {
+  // `textSaison` liefert nach der Kopfzeile immer mindestens eine Zeile.
   const zeilen = alsKlartext(textSaison(team)).slice(1);
-  const hatVerlauf = bildVerlauf(team) !== null;
-  const karte = bildSaison(team) !== null;
-  if (zeilen.length === 0 && !hatVerlauf && !karte) return '';
   return `<details class="more season" id="saison"><summary>Saisonverlauf</summary>
-  <div class="body">
-  ${hatVerlauf ? bildHtml({ pfad: './bild/verlauf', alt: 'Tabellenplatz je Spieltag' }) : ''}
-  ${zeilen.length > 0 ? `<ul class="lines">${zeilen.map(z => `<li>${h(z)}</li>`).join('')}</ul>` : ''}
-  </div>
-  ${karte ? bildHtml({ pfad: './bild/saison', alt: 'Saisonkarte', hoehe: 450, klasse: 'mt-14' }) : ''}
+  ${saisonRumpfHtml(zeilen, bildVerlauf(team) !== null)}
+  ${bildSaison(team) !== null ? bildHtml({ pfad: './bild/saison', alt: 'Saisonkarte', hoehe: 450, klasse: 'mt-14' }) : ''}
 </details>`;
 }
 
 /** Die Saison als eigener Abschnitt — nur, wenn es (noch) keine Tabelle gibt, unter die sie gehört. */
 function saisonHtml(team: HandballTeamView): string {
   const zeilen = alsKlartext(textSaison(team)).slice(1);
-  const hatVerlauf = bildVerlauf(team) !== null;
-  if (zeilen.length === 0 && !hatVerlauf) return '';
-  const k = klappe('saison', zeilen[0] ?? 'Tabellenplatz je Spieltag');
+  const k = klappe('saison', zeilen[0]!);
   return `<section class="card season s-season" id="saison"${k.attr}>
   <h2>Saison</h2>
   ${k.zeile}
-  <div class="body">
-  ${hatVerlauf ? bildHtml({ pfad: './bild/verlauf', alt: 'Tabellenplatz je Spieltag' }) : ''}
-  ${zeilen.length > 0 ? `<ul class="lines">${zeilen.map(z => `<li>${h(z)}</li>`).join('')}</ul>` : ''}
-  </div>
+  ${saisonRumpfHtml(zeilen, bildVerlauf(team) !== null)}
   ${bildSaison(team) ? bildHtml({ pfad: './bild/saison', alt: 'Saisonkarte', hoehe: 450, klasse: 'mt-14' }) : ''}
 </section>`;
 }
@@ -585,7 +611,7 @@ function statistikenHtml(team: HandballTeamView): string {
   const bester = stats.filter(p => p.goals > 0)[0];
   if (!bester) return '';
   const verlauf = torverlaufHtml(team);
-  const k = klappe('statistiken', `${stats.length} Spieler · Torjäger ${bester.name} mit ${bester.goals} Toren`);
+  const k = klappe('statistiken', `${stats.length} Spieler · Torjäger ${bester.name} mit ${bester.goals} ${bester.goals === 1 ? 'Tor' : 'Toren'}`);
   return `<section class="card s-stats" id="statistiken"${k.attr}>
   <h2>Statistiken</h2>
   ${k.zeile}
@@ -683,7 +709,6 @@ export function renderSiteHtml(team: HandballTeamView, opts: SiteRenderOptions):
   const now = opts.now ?? new Date();
   // In der Vorschau trägt jeder Verweis innerhalb der Seite den Schlüssel weiter.
   const anhang = opts.vorschau ? `?vorab=${encodeURIComponent(opts.vorschau)}` : '';
-  const palette = vervollstaendigePalette(readPalette());
   const logo = logoPfad(team.team_id, './');
   const naechstes = team.next_match;
   const letztes = team.last_match;
@@ -715,29 +740,11 @@ export function renderSiteHtml(team: HandballTeamView, opts: SiteRenderOptions):
   if (!abschnitte.tabelle) abschnitte.saison = saisonHtml(team);
   return `<!doctype html>
 <html lang="de">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>${h(titel)}</title>
-<meta name="description" content="${h(beschreibung)}">
-<meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="${palette.primary}">
-<meta name="color-scheme" content="light dark">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="${h(team.label)}">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta property="og:type" content="website">
-<meta property="og:title" content="${h(titel)}">
-<meta property="og:description" content="${h(beschreibung)}">
-<meta property="og:url" content="${h(opts.baseUrl)}">
-${ogBild ? `<meta property="og:image" content="${h(ogBild)}">\n<meta property="og:image:width" content="1600">\n<meta property="og:image:height" content="900">\n<meta name="twitter:card" content="summary_large_image">` : ''}
-<link rel="manifest" href="./manifest.webmanifest">
-<link rel="icon" href="./logo.png" type="image/png">
-<link rel="apple-touch-icon" href="./logo.png">
-<link rel="alternate" type="application/rss+xml" title="${h(vereinsName(team.name))} — Ergebnisse" href="./feed.xml">
-<script src="./theme.js?v=${inhaltsHash(SITE_THEME_JS)}"></script>
-<link rel="stylesheet" href="./site.css?v=${siteCssText().hash}">
-</head>
+${kopfHtml({
+    titel, beschreibung, url: opts.baseUrl, ogBild, dateien: './',
+    app: { titel: team.label, manifest: './manifest.webmanifest' },
+    feed: { titel: `${vereinsName(team.name)} — Ergebnisse`, url: './feed.xml' },
+  })}
 <body${liveAttribute(team.matches, now)}>
 <a class="skip" href="#inhalt">Zum Inhalt</a>
 ${opts.vorschau ? '<div class="vorschau-band" role="note">Vorschau — nur über deinen Vorschau-Link erreichbar. Fotos von der Vereinsseite, Rechte noch nicht geklärt.</div>' : ''}

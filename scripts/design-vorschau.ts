@@ -67,11 +67,11 @@ const BAUSTEINE = `
   <button type="button" class="theme" aria-label="Farbschema">◐</button>
   <a class="heim" href="#" aria-label="Zur Startseite"><div class="initialen" aria-hidden="true">WV</div></a>
   <div class="verein"><a class="heim titel" href="#"><span class="kicker">Vereinsname (.kicker)</span></a></div>
-  <nav class="kaesten flach" aria-label="Mannschaften nach Bereich">
-    <a class="kasten alle" href="#"><span class="kopf"><b>Alle</b><small>alle Mannschaften</small></span></a>
-    <details class="kasten aktiv"><summary><span class="kopf"><b>Herren</b><small>2 Mannschaften</small></span></summary></details>
-    <details class="kasten"><summary><span class="kopf"><b>Damen</b><small>1 Mannschaft</small></span></summary></details>
-    <div class="kasten leer" aria-disabled="true"><span class="kopf"><b>Kinder</b><small>keine Mannschaft</small></span></div>
+  <nav class="kaesten" aria-label="Mannschaften nach Bereich">
+    <a class="kasten alle" href="#"><span class="kopf"><b>Alle</b></span></a>
+    <details class="kasten aktiv"><summary><span class="kopf"><b>Herren</b></span></summary></details>
+    <details class="kasten"><summary><span class="kopf"><b>Damen</b></span></summary></details>
+    <div class="kasten leer" aria-disabled="true"><span class="kopf"><b>Kinder</b></span></div>
   </nav>
   <div class="teaminfo"><h1>Herren 1</h1><div class="sub">Verbandsliga · Saison 2026/27 (.hero .sub)</div></div>
   <div class="stats">

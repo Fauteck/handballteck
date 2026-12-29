@@ -71,35 +71,44 @@ export function gegnerId(m: HandballMatchView): string {
 }
 
 /**
+ * Was der Gegner-Steckbrief auswählt — Bot-Nachricht und Seite zeigen dasselbe, nur anders: seine
+ * Tabellenzeile, seine letzten `anzahl` Ergebnisse (neueste zuerst) und alle bisherigen Duelle der
+ * Saison. `ausser` ist das Spiel, um das es gerade geht; es zählt nicht mit.
+ */
+export function gegnerDaten(team: HandballTeamView, gid: string, ausser: string, gegnerSpiele: HandballMatch[] | null, anzahl: number) {
+  const zeile = team.standings.flatMap(s => s.rows).find(r => r.teamId === gid);
+  const letzte = (gegnerSpiele ?? [])
+    .filter(g => g.status === 'finished' && g.scoreHome !== null && g.scoreAway !== null && g.id !== ausser)
+    .sort((a, b) => b.startsAt.localeCompare(a.startsAt))
+    .slice(0, anzahl)
+    .map(g => {
+      const heim = g.homeId === gid;
+      return { g, heim, eigene: heim ? g.scoreHome! : g.scoreAway!, andere: heim ? g.scoreAway! : g.scoreHome! };
+    });
+  const duelle = team.matches.filter(h => h.match_id !== ausser && (h.status === 'finished' || h.rated) && gegnerId(h) === gid
+    && h.score_home !== null && h.score_away !== null);
+  return { zeile, letzte, duelle };
+}
+
+/**
  * Zwei Zeilen zum Gegner, aus dem, was schon da ist: seine Zeile in der
  * gespeicherten Tabelle, das Hinspiel aus dem eigenen Spielplan — und, wenn
  * der Aufrufer sie mitbringt, seine letzten drei Ergebnisse (ein Abruf seines
  * Spielplans, eine Stunde vor dem Anwurf; nach bestem Bemühen).
  */
 export function gegnerSteckbrief(team: HandballTeamView, m: HandballMatchView, gegnerSpiele: HandballMatch[] | null = null): string[] {
-  const gid = gegnerId(m);
+  const { zeile, letzte, duelle } = gegnerDaten(team, gegnerId(m), m.match_id, gegnerSpiele, 3);
   const zeilen: string[] = [];
-  const zeile = team.standings.flatMap(s => s.rows).find(r => r.teamId === gid);
   if (zeile) {
     zeilen.push(`Gegner: ${zeile.position}. Platz · ${zeile.won}-${zeile.drawn}-${zeile.lost} · ${zeile.goalsFor}:${zeile.goalsAgainst} Tore · ${zeile.points}:${2 * zeile.lost + zeile.drawn} Punkte`);
   }
-  if (gegnerSpiele) {
-    const letzte = gegnerSpiele
-      .filter(g => g.status === 'finished' && g.scoreHome !== null && g.scoreAway !== null && g.id !== m.match_id)
-      .sort((a, b) => b.startsAt.localeCompare(a.startsAt))
-      .slice(0, 3)
-      .map(g => {
-        const heim = g.homeId === gid;
-        const eigene = heim ? g.scoreHome! : g.scoreAway!;
-        const andere = heim ? g.scoreAway! : g.scoreHome!;
-        const zeichen = eigene > andere ? '✅' : eigene < andere ? '❌' : '➖';
-        return `${zeichen} ${g.scoreHome}:${g.scoreAway} ${heim ? 'gegen' : 'bei'} ${escapeHtml(heim ? g.awayName : g.homeName)}`;
-      });
-    if (letzte.length > 0) zeilen.push(`Zuletzt: ${letzte.join(' · ')}`);
+  if (letzte.length > 0) {
+    const eintraege = letzte.map(({ g, heim, eigene, andere }) => {
+      const zeichen = eigene > andere ? '✅' : eigene < andere ? '❌' : '➖';
+      return `${zeichen} ${g.scoreHome}:${g.scoreAway} ${heim ? 'gegen' : 'bei'} ${escapeHtml(heim ? g.awayName : g.homeName)}`;
+    });
+    zeilen.push(`Zuletzt: ${eintraege.join(' · ')}`);
   }
-  // Direktvergleich: alle bisherigen Duelle der Saison, nicht nur das Hinspiel.
-  const duelle = team.matches.filter(h => h.match_id !== m.match_id && (h.status === 'finished' || h.rated) && gegnerId(h) === gid
-    && h.score_home !== null && h.score_away !== null);
   if (duelle.length > 0) {
     const eintrag = duelle.map(h => `${standHeimGast(h.score_home, h.score_away)} (${h.is_home ? 'H' : 'A'})`);
     zeilen.push(`${duelle.length === 1 ? 'Hinspiel' : 'Bisher'}: ${eintrag.join(' · ')}`);

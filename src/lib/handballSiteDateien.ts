@@ -17,7 +17,7 @@ import { vervollstaendigePalette, renderWeekendSvg, type FullPalette } from './h
 import { bildMitKurzweg, bildStand, zwischengespeichert, standVon, type Format } from './bildCache';
 import { bildMarke, bildTabelle, bildKader, bildSpiel, bildVerlauf, bildTorjaeger, bildSaison, endstandBild } from './handballBotImages';
 import { siteCss, inhaltsHash } from './handballSiteAssets';
-import { h, ZEIT, gegnerVon, naechstesWochenende, spielWochenende, tagMonat, TAG_ISO, BILD_BREITEN, type BildBreite } from './handballSiteBasis';
+import { h, ZEIT, gegnerVon, naechstesWochenende, spielWochenende, tagMonat, spieleAm, initialenVon, BILD_BREITEN, type BildBreite } from './handballSiteBasis';
 
 /** Die Bilder der Seite — mit und ohne Spielernamen. */
 export const SITE_IMAGES = ['spiel', 'endstand', 'tabelle', 'verlauf', 'torjaeger', 'kader', 'saison'] as const;
@@ -56,7 +56,6 @@ async function bildSvg(team: HandballTeamView, art: SiteImageArt, matchId: strin
     case 'verlauf': return bildVerlauf(team);
     case 'torjaeger': return bildTorjaeger(team);
     case 'saison': return bildSaison(team);
-    default: return null;
   }
 }
 
@@ -97,12 +96,13 @@ export async function siteImageFehlt(team: HandballTeamView, art: SiteImageArt, 
  * die Bilder der Mannschaften, Schlüssel ist das Wochenende. `null`, wenn die
  * Übersicht keine Mannschaft hat.
  */
-export async function wochenendePng(teams: readonly HandballTeamView[], now = new Date()): Promise<Buffer | null> {
+export async function wochenendePng(teams: readonly HandballTeamView[], now = new Date(), vorschau = false): Promise<Buffer | null> {
   const erste = teams[0];
   if (!erste) return null;
   const we = spielWochenende(teams.flatMap(t => t.matches), now);
   const dieses = we.fr === naechstesWochenende(now).fr;
-  return bildMitKurzweg(`seite:*:wochenende:${we.fr}:${dieses}:${standVon(teams)}`, () => wochenendeSvg(teams, erste, we, dieses, now));
+  if (vorschau && spieleAm(teams, [we.fr, we.sa, we.so], true).length === 0) return null;
+  return bildMitKurzweg(`seite:*:wochenende${vorschau ? '-vorschau' : ''}:${we.fr}:${dieses}:${standVon(teams)}`, () => wochenendeSvg(teams, erste, we, dieses, now, vorschau ? 450 : undefined));
 }
 
 /**
@@ -110,26 +110,14 @@ export async function wochenendePng(teams: readonly HandballTeamView[], now = ne
  * Startseite. `null` ohne Heimspiel, dann steht dort das Logo.
  */
 export async function wochenendeVorschauPng(teams: readonly HandballTeamView[], now = new Date()): Promise<Buffer | null> {
-  const erste = teams[0];
-  if (!erste) return null;
-  const we = spielWochenende(teams.flatMap(t => t.matches), now);
-  const dieses = we.fr === naechstesWochenende(now).fr;
-  if (heimspieleAm(teams, [we.fr, we.sa, we.so]).length === 0) return null;
-  return bildMitKurzweg(`seite:*:wochenende-vorschau:${we.fr}:${dieses}:${standVon(teams)}`, () => wochenendeSvg(teams, erste, we, dieses, now, 450));
-}
-
-function heimspieleAm(teams: readonly HandballTeamView[], tage: readonly string[]) {
-  return teams.flatMap(t => t.matches
-    .filter(m => m.is_home && m.status !== 'cancelled' && m.status !== 'postponed' && tage.includes(TAG_ISO.format(new Date(m.starts_at))))
-    .map(m => ({ t, m })));
+  return wochenendePng(teams, now, true);
 }
 
 function wochenendeSvg(teams: readonly HandballTeamView[], erste: HandballTeamView, we: ReturnType<typeof spielWochenende>, dieses: boolean, now: Date, height?: number): string {
   const tage: Array<[string, string]> = [['Freitag', we.fr], ['Samstag', we.sa], ['Sonntag', we.so]];
   const days = tage.map(([name, iso]) => ({
     label: `${name}, ${tagMonat(iso)}`,
-    games: heimspieleAm(teams, [iso])
-      .sort((a, b) => a.m.starts_at.localeCompare(b.m.starts_at))
+    games: spieleAm(teams, [iso], true)
       .map(({ t, m }) => ({ time: `${ZEIT.format(new Date(m.starts_at))} Uhr`, team: t.label, opponent: gegnerVon(m), venue: m.venue_name?.trim() || null })),
   }));
   const anzahl = days.reduce((a, d) => a + d.games.length, 0);
@@ -153,7 +141,8 @@ function wochenendeSvg(teams: readonly HandballTeamView[], erste: HandballTeamVi
  */
 export async function siteLogoPng(team: HandballTeamView, palette: FullPalette, groesse: 192 | 512 = 512): Promise<Buffer> {
   // Die Fassung im Schlüssel: Ein neues Logo oder der Schalter „Vereinslogo“ wirkt sofort.
-  const fassung = logoVersion(team.team_id) ?? 'ohne';
+  // Das Ersatzlogo hängt an den Vereinsfarben und den Initialen.
+  const fassung = logoVersion(team.team_id) ?? `ohne:${palette.primary}${palette.secondary}${palette.accent}:${initialenVon(team.name)}`;
   if (groesse === 192) {
     return (await zwischengespeichert(`logo:${team.team_id}:${fassung}:192`, async () => sharp(await siteLogoPng(team, palette, 512)).resize(192, 192).png().toBuffer(), LOGO_FRIST_MS))!;
   }
@@ -171,7 +160,7 @@ async function logoPng512(team: HandballTeamView, palette: FullPalette): Promise
       .extend({ top: 32, bottom: 32, left: 32, right: 32, background: { r: 0, g: 0, b: 0, alpha: 0 } })
       .png().toBuffer();
   } else {
-    const initialen = team.name.split(/\s+/).filter(w => /^[A-ZÄÖÜ]/.test(w)).map(w => w[0]).join('').slice(0, 3) || 'HB';
+    const initialen = initialenVon(team.name);
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
       <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${palette.primary}"/><stop offset="1" stop-color="${palette.secondary}"/></linearGradient></defs>
       <circle cx="256" cy="256" r="248" fill="url(#g)"/>
@@ -222,7 +211,7 @@ export function siteFontPath(datei: string): { pfad: string; typ: string } | nul
 }
 
 // ---------------------------------------------------------------------------
-// Die Seite
+// Stil der Seite
 // ---------------------------------------------------------------------------
 
 let cssCache: { schluessel: string; text: string; hash: string } | null = null;

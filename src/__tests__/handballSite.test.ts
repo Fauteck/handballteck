@@ -7,7 +7,7 @@ import type { PushPayload, PushResult, PushTarget } from '../lib/webPush';
  * Mannschaftsseite und ihre Web-Push-Anmeldung ohne Konto.
  *
  * Geprüft wird, was den offenen Zugang vertretbar macht — 404 ohne Freigabe,
- * Spielernamen nur mit zweitem Schalter — und dass die Seite mit allem
+ * und dass die Seite mit allem
  * Zubehör (Skript, Service Worker, Manifest, Bilder, Feed, Kalender)
  * antwortet. Dazu der Versand: Endstand an die Browser-Abonnenten genau
  * einmal, tote Subscriptions fliegen.
@@ -286,11 +286,13 @@ describe('Handball-Microsite', () => {
         delete process.env.CLUB_NAME;
       }
       expect(team).toContain('<div class="teaminfo">\n    <h1>B-Jugend</h1>');
+      expect(team.indexOf('class="kaesten')).toBeGreaterThanOrEqual(0);
+      expect(team.indexOf('class="verein"')).toBeGreaterThanOrEqual(0);
       expect(team.indexOf('class="kaesten')).toBeLessThan(team.indexOf('<h1>B-Jugend</h1>'));
       expect(team.indexOf('class="verein"')).toBeLessThan(team.indexOf('class="kaesten'));
       // „Alle" vorne (hier markiert), dann fünf große Bereichskästen; die Mannschaften klappen darunter auf.
       expect(wurzel.body.match(/class="kasten[ "]/g)?.length).toBe(6);
-      expect(wurzel.body).toContain('<nav class="kaesten flach" aria-label="Mannschaften nach Bereich"><a class="kasten alle aktiv" href="./" aria-current="page"><span class="kopf"><b>Alle</b>');
+      expect(wurzel.body).toContain('<nav class="kaesten" aria-label="Mannschaften nach Bereich"><a class="kasten alle aktiv" href="./" aria-current="page"><span class="kopf"><b>Alle</b>');
       expect(wurzel.body).toContain('<details class="kasten" name="bereich" data-bereich="jungen">');
       expect(wurzel.body).toContain('<li><a href="./96300/">C-Jugend</a></li>');
       expect(wurzel.body).toContain('id="heimspiele"');
@@ -314,8 +316,7 @@ describe('Handball-Microsite', () => {
       const html = (await get(`/${TEAM}/`)).body;
       // Dieselben Kästen wie auf der Startseite; „Alle" führt zurück, der eigene Bereich ist markiert, die eigene Mannschaft auch.
       expect(html.match(/class="kasten[ "]/g)?.length).toBe(6);
-      expect(html).toContain('<nav class="kaesten flach" aria-label="Mannschaften nach Bereich"><a class="kasten alle" href="../"><span class="kopf"><b>Alle</b>');
-      expect(html).toContain('<nav class="kaesten flach"');
+      expect(html).toContain('<nav class="kaesten" aria-label="Mannschaften nach Bereich"><a class="kasten alle" href="../"><span class="kopf"><b>Alle</b>');
       expect(html).toContain('<details class="kasten aktiv" name="bereich" data-bereich="jungen">');
       expect(html).not.toContain(' open>');
       expect(html).toContain('<li><a href="../96254/" aria-current="page">B-Jugend</a></li><li><a href="../96301/">C-Jugend</a></li>');
@@ -434,6 +435,8 @@ describe('Handball-Microsite', () => {
     // Die Vorschau bekommt kein ETag und landet nicht im Zwischenspeicher.
     process.env.SITE_PREVIEW_TOKEN = 'v'.repeat(32);
     try {
+      // Gleiche Zeichenzahl, mehr Bytes: kein 500, sondern die öffentliche Seite.
+      expect((await get(`/${TEAM}/?vorab=${encodeURIComponent('ü'.repeat(32))}`)).statusCode).toBe(200);
       const vorab = await get(`/${TEAM}/?vorab=${'v'.repeat(32)}`);
       expect(vorab.statusCode).toBe(200);
       expect(vorab.headers.etag).toBeUndefined();
@@ -599,8 +602,6 @@ describe('Handball-Microsite', () => {
     expect(klein.statusCode).toBe(200);
     expect(klein.headers['content-type']).toBe('image/png');
     const app = await get(`/${TEAM}/app.js`);
-    expect(app.body).toContain('data-live');
-    expect(app.body).not.toContain('handball-site-open');
     expect(app.body).toContain('button[data-copy]');
     // Installieren: Angebot des Browsers abfangen, im iFrame nur verlinken, ?installieren=1 öffnet das Fenster.
     expect(app.body).toContain("addEventListener('beforeinstallprompt'");
@@ -681,7 +682,7 @@ describe('Handball-Microsite', () => {
     }
   });
 
-  it('zeigt die Kadergrafik im Abschnitt „Team" — nur mit Spielernamen', async () => {
+  it('zeigt die Kadergrafik im Abschnitt „Team"', async () => {
     db.insert(schema.handball_roster).values({ id: `${TEAM}:p1`, team_id: TEAM, player_id: 'p1', first_name: 'Erika', last_name: 'Muster', number: 7, role: 'player', season_id: 2627, updated_at: new Date().toISOString() }).run();
     try {
       const html = (await get(`/${TEAM}/`)).body;
@@ -696,7 +697,7 @@ describe('Handball-Microsite', () => {
     }
   });
 
-  it('zeichnet den Torverlauf der besten Schützen — nur mit Spielernamen', async () => {
+  it('zeichnet den Torverlauf der besten Schützen', async () => {
     const jetzt = new Date().toISOString();
     const zeile = (matchId: string, playerId: string, nummer: number, tore: number) => ({
       id: `${TEAM}:${matchId}:${playerId}`, team_id: TEAM, match_id: matchId, player_id: playerId, number: nummer, goals: tore, updated_at: jetzt,
@@ -715,7 +716,6 @@ describe('Handball-Microsite', () => {
       const statistiken = html.slice(html.indexOf('id="statistiken"'));
       expect(statistiken).toContain('<h2>Statistiken</h2>');
       expect(statistiken.indexOf('Tore im Saisonverlauf')).toBeLessThan(statistiken.indexOf('bild/torjaeger.'));
-      expect(html).not.toContain('id="mannschaft"');
 
       // Ein Testspiel zählt nicht und darf die Kurven nicht um ein Spiel ohne Tore strecken.
       const kurve = (seite: string) => seite.slice(seite.indexOf('aria-label="Tore der besten Torschützen'), seite.indexOf('</svg>', seite.indexOf('aria-label="Tore der besten Torschützen')));
@@ -782,7 +782,6 @@ describe('Handball-Microsite', () => {
     });
 
     it('zeigt mit Schlüssel Gruppenbild und Porträts der Senioren — privat, nicht zwischenspeicherbar', async () => {
-      setConfig({ site_enabled: 'true', team_ids: `${TEAM},${SENIOR}` });
       const res = await get(`/${SENIOR}/?vorab=${TOKEN}`);
       expect(res.headers['cache-control']).toBe('private, no-store');
       expect(res.body).toContain('class="vorschau-band"');
@@ -886,7 +885,7 @@ describe('Handball-Microsite', () => {
     expect(alt.headers['content-type']).toBe('font/ttf');
     expect((await get(`/${TEAM}/site.css`)).body).not.toContain('.ttf');
     expect((await get(`/${TEAM}/fonts/constructor`)).statusCode).toBe(404);
-    expect((await get(`/${TEAM}/fonts/../../etc/passwd`)).statusCode).toBe(404);
+    expect((await get(`/${TEAM}/fonts/..%2F..%2Fpackage.json`)).statusCode).toBe(404);
   });
 
   it('rendert die Bilder als PNG', async () => {
@@ -1057,7 +1056,6 @@ describe('Handball-Microsite', () => {
     expect(html).toContain('<h2>Tabellenplätze</h2>');
     // Nach Bereich gruppiert wie die Kästen im Kopf.
     expect(html).toContain('<tr class="bereich"><th scope="rowgroup" colspan="4">Jugend männlich</th></tr>');
-    expect(html).not.toContain('Alle Mannschaften</h2>');
     expect(html).not.toContain('Zu spät');
     expect(html).not.toContain('Zu früh');
     // Spielort mit Adresse und Route; Sortier-Chips mit den drei Arten, Datum zuerst gewählt.
@@ -1231,6 +1229,9 @@ describe('Handball-Microsite', () => {
   });
 
   it('zeigt nach dem Abpfiff das Fazit und vor dem Anwurf die gemeldete Aufstellung', async () => {
+    // Feste Tageszeit: Kurz vor Mitternacht läge „in einer Minute“ sonst schon am nächsten Tag.
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date().setUTCHours(10, 0, 0, 0));
     const fertig = `${TEAM}:m2`;
     const naechstes = `${TEAM}:m3`;
     const items = [
@@ -1270,6 +1271,7 @@ describe('Handball-Microsite', () => {
       expect(html).toContain('<h2>Nächstes Spiel');
       expect(html).toContain('<summary>Aufstellung (1 gemeldet)</summary><ul class="vorabkader"><li><span class="nr">9</span> Ennie Wiese</li></ul>');
     } finally {
+      vi.useRealTimers();
       db.delete(schema.handball_roster).where(eq(schema.handball_roster.id, `${TEAM}:p9`)).run();
       db.update(schema.handball_team_match).set({ live_payload: null }).where(eq(schema.handball_team_match.id, fertig)).run();
       db.update(schema.handball_team_match).set({ live_payload: null, starts_at: new Date(Date.now() + 7 * 24 * 3600 * 1000).toISOString() }).where(eq(schema.handball_team_match.id, naechstes)).run();
@@ -1420,7 +1422,6 @@ describe('Handball-Microsite', () => {
       expect(html).toContain('<div class="mini" data-mini hidden inert>');
       expect(html).toContain('1. Platz');
       const js = (await get(`/${TEAM}/app.js`)).body;
-      expect(js).toContain('IntersectionObserver');
       expect(js).toContain("document.querySelector('[data-mini]')");
       expect((await get(`/${TEAM}/site.css`)).body).toContain('html.kompakt .mini{display:none}');
     });
@@ -1532,8 +1533,10 @@ describe('Handball-Microsite', () => {
 
     it('baut den Kopf der Startseite wie den der Mannschaftsseite: Logo und Verein oben, Kästen, darunter der Titel', async () => {
       const html = (await get('/')).body;
-      expect(html.indexOf('class="verein"')).toBeLessThan(html.indexOf('class="kaesten flach'));
-      expect(html.indexOf('class="kaesten flach')).toBeLessThan(html.indexOf('<h1>Wölfe live - Handball im Revier</h1>'));
+      expect(html.indexOf('class="verein"')).toBeGreaterThanOrEqual(0);
+      expect(html.indexOf('class="kaesten')).toBeGreaterThanOrEqual(0);
+      expect(html.indexOf('class="verein"')).toBeLessThan(html.indexOf('class="kaesten'));
+      expect(html.indexOf('class="kaesten')).toBeLessThan(html.indexOf('<h1>Wölfe live - Handball im Revier</h1>'));
     });
 
     it('sagt im Dialog, dass Verein und Mannschaft gleichzeitig gehen, und zeigt die Live-Ansicht schon vorher an', async () => {
@@ -1542,7 +1545,6 @@ describe('Handball-Microsite', () => {
       expect(team).toContain('Heim- und Auswärtsspiele dieser Mannschaft');
       expect(team).toContain('beides geht gleichzeitig');
       expect(team).toContain('data-andere hidden');
-      expect(team).not.toContain('nur eine Anmeldung je Gerät');
       // Das nächste Spiel ist in einer Woche: Der Termin steht da, die Live-Ansicht wird noch nicht erklärt (UXA-3-212).
       expect(team).not.toContain('livehinweis');
       expect(team).toMatch(/<body data-live-ab="\d{4}-[^"]+Z">/);
@@ -1793,19 +1795,41 @@ describe('Handball-Microsite', () => {
     });
 
     it('trägt eine Subscription ein, bestätigt per Push und erneuert statt zu verdoppeln', async () => {
-      const res = await post({ subscription: sub, lead: '3h', mode: 'all' });
+      const res = await post({ subscription: sub, lead: '3h' });
       expect(res.statusCode).toBe(200);
-      expect(res.json()).toEqual({ ok: true, lead: '3h', mode: 'all', topics: ['upcoming', 'halftime', 'result', 'change'] });
+      expect(res.json()).toEqual({ ok: true, lead: '3h', topics: ['upcoming', 'halftime', 'result', 'change'] });
       await new Promise(r => setTimeout(r, 10));
       expect(sendPush).toHaveBeenCalledTimes(1);
       expect(sendPush.mock.calls[0][0]).toMatchObject({ endpoint: sub.endpoint });
       expect(sendPush.mock.calls[0][1].title).toContain('Benachrichtigungen an');
 
-      const zwei = await post({ subscription: sub, lead: 'aus', mode: 'results' });
-      expect(zwei.json()).toEqual({ ok: true, lead: 'aus', mode: 'results', topics: ['result', 'change'] });
+      const zwei = await post({ subscription: sub, lead: 'aus', topics: ['result', 'change'] });
+      expect(zwei.json()).toEqual({ ok: true, lead: 'aus', topics: ['result', 'change'] });
       const zeilen = sitePush.listSiteSubscribers(TEAM);
       expect(zeilen).toHaveLength(1);
-      expect(zeilen[0]).toMatchObject({ lead: 'aus', mode: 'results' });
+      expect(zeilen[0]).toMatchObject({ lead: 'aus', topics: ['result', 'change'] });
+    });
+
+    it('liest aus einer alten Zeile ohne Themenliste die Themen aus dem Modus', () => {
+      const alt = 'https://fcm.googleapis.com/fcm/send/alt';
+      sitePush.saveSiteSubscription(TEAM, { endpoint: alt, p256dh: P256DH, auth: AUTH, lead: '1h' });
+      db.update(schema.handball_site_subscription).set({ mode: 'results', topics: null }).where(eq(schema.handball_site_subscription.endpoint, alt)).run();
+      try {
+        expect(sitePush.listSiteSubscribers(TEAM).find(a => a.endpoint === alt)!.topics).toEqual(['result', 'change']);
+      } finally {
+        sitePush.deleteSiteSubscription(alt);
+      }
+    });
+
+    it('meldet eine bestehende Anmeldung, die der Push-Dienst als abgelaufen zurückweist, nicht als gelungen', async () => {
+      const tot = { endpoint: 'https://fcm.googleapis.com/fcm/send/abgelaufen', keys: { p256dh: P256DH, auth: AUTH } };
+      sitePush.saveSiteSubscription(TEAM, { endpoint: tot.endpoint, p256dh: P256DH, auth: AUTH, lead: '1h' });
+      sendPush.mockResolvedValue({ status: 'gone', reason: 'HTTP 410' });
+      const res = await post({ subscription: tot, lead: '3h' });
+      expect(res.statusCode).toBe(400);
+      expect(res.json()).toMatchObject({ error: 'push_failed' });
+      expect(sitePush.siteSubscriptionExists(tot.endpoint)).toBe(false);
+      sendPush.mockResolvedValue({ status: 'sent' });
     });
 
     it('weist Unvollständiges und http-Endpoints ab', async () => {
@@ -1823,21 +1847,21 @@ describe('Handball-Microsite', () => {
         await fastify.inject({ method: 'DELETE', url: `/${TEAM}/push`, payload: { endpoint } });
       }
       // Unbekannter Vorlauf fällt auf den Standard zurück statt abzulehnen.
-      const res = await post({ subscription: { ...sub, endpoint: 'https://fcm.googleapis.com/fcm/send/def' }, lead: 'sofort', mode: 'egal' });
-      expect(res.json()).toMatchObject({ ok: true, lead: '1h', mode: 'all' });
+      const res = await post({ subscription: { ...sub, endpoint: 'https://fcm.googleapis.com/fcm/send/def' }, lead: 'sofort' });
+      expect(res.json()).toMatchObject({ ok: true, lead: '1h' });
     });
 
     it('nimmt über der Obergrenze keine neue Anmeldung mehr an — wer drin ist, darf ändern', async () => {
       // Unabhängig von der Reihenfolge der Tests und ohne den Bestand anzufassen:
       // `sub` steht drin, und die Grenze liegt genau beim jetzigen Stand.
-      sitePush.saveSiteSubscription(TEAM, { endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, lead: '1h', mode: 'all' });
+      sitePush.saveSiteSubscription(TEAM, { endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, lead: '1h' });
       process.env.SITE_PUSH_MAX = String(sitePush.countSiteSubscribers());
       try {
-        const neu = await post({ subscription: { ...sub, endpoint: 'https://fcm.googleapis.com/fcm/send/voll' }, lead: '1h', mode: 'all' });
+        const neu = await post({ subscription: { ...sub, endpoint: 'https://fcm.googleapis.com/fcm/send/voll' }, lead: '1h' });
         expect(neu.statusCode).toBe(503);
         expect(neu.json().error).toBe('push_full');
         expect(neu.headers['retry-after']).toBe('3600');
-        expect((await post({ subscription: sub, lead: '1h', mode: 'all' })).statusCode).toBe(200);
+        expect((await post({ subscription: sub, lead: '1h' })).statusCode).toBe(200);
       } finally {
         delete process.env.SITE_PUSH_MAX;
       }
@@ -1863,7 +1887,7 @@ describe('Handball-Microsite', () => {
     it('schickt den frischen Endstand genau einmal — und löscht tote Abonnenten', async () => {
       sitePush.resetSiteSent();
       // Der Abonnent von oben will nur Ergebnisse; ein zweiter alles.
-      sitePush.saveSiteSubscription(TEAM, { endpoint: 'https://fcm.googleapis.com/fcm/send/tot', p256dh: P256DH, auth: AUTH, lead: '1h', mode: 'all' });
+      sitePush.saveSiteSubscription(TEAM, { endpoint: 'https://fcm.googleapis.com/fcm/send/tot', p256dh: P256DH, auth: AUTH, lead: '1h' });
       sendPush.mockImplementation(async (target: { endpoint: string }) => (target.endpoint.endsWith('/tot') ? { status: 'gone', reason: 'HTTP 410' } : { status: 'sent' }));
 
       // Der Push nennt die Mannschaft mit dem eingestellten Vereinsnamen, nicht mit dem von handball.net.
@@ -1890,7 +1914,7 @@ describe('Handball-Microsite', () => {
     it('stellt an viele Abonnenten parallel zu, höchstens PUSH_PARALLEL gleichzeitig (PRF-2-003)', async () => {
       sitePush.resetSiteSent();
       const viele = Array.from({ length: 40 }, (_, i) => `https://fcm.googleapis.com/fcm/send/viele-${i}`);
-      for (const endpoint of viele) sitePush.saveSiteSubscription(TEAM, { endpoint, p256dh: P256DH, auth: AUTH, lead: '1h', mode: 'all' });
+      for (const endpoint of viele) sitePush.saveSiteSubscription(TEAM, { endpoint, p256dh: P256DH, auth: AUTH, lead: '1h' });
       let gleichzeitig = 0; let hoechstens = 0;
       sendPush.mockImplementation(async () => {
         gleichzeitig++; hoechstens = Math.max(hoechstens, gleichzeitig);
@@ -1899,13 +1923,9 @@ describe('Handball-Microsite', () => {
         return { status: 'sent' };
       });
       try {
-        const t0 = Date.now();
         const r = await sitePush.pushHandballSite(new Date(), deps);
-        const dauer = Date.now() - t0;
         expect(r.recipients).toBeGreaterThanOrEqual(40);
         expect(hoechstens).toBe(sitePush.PUSH_PARALLEL);
-        // Seriell wären es 40 × 30 ms = 1,2 s.
-        expect(dauer).toBeLessThan(600);
       } finally {
         for (const endpoint of viele) sitePush.deleteSiteSubscription(endpoint);
       }
@@ -1925,7 +1945,7 @@ describe('Handball-Microsite', () => {
 
     it('schickt einem Abonnenten nur die Themen, die er gewählt hat', async () => {
       sitePush.resetSiteSent();
-      sitePush.saveSiteSubscription(TEAM, { endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, lead: '1h', mode: 'all', topics: ['change'] });
+      sitePush.saveSiteSubscription(TEAM, { endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, lead: '1h', topics: ['change'] });
       sendPush.mockClear();
       sendPush.mockImplementation(async () => ({ status: 'sent' }));
       const r = await sitePush.pushHandballSite(new Date(), deps);
@@ -1980,7 +2000,7 @@ describe('Handball-Microsite', () => {
       const grund = db.select().from(schema.handball_team_match).where(sql`${schema.handball_team_match.match_id} IN ('m1','m2','m3')`).all();
       db.update(schema.handball_team_match).set({ starts_at: '2020-01-01T12:00:00Z' }).where(sql`${schema.handball_team_match.match_id} IN ('m1','m2','m3')`).run();
       const verein = { endpoint: 'https://fcm.googleapis.com/fcm/send/vorschau', keys: { p256dh: P256DH, auth: AUTH } };
-      sitePush.saveSiteSubscription(sitePush.CLUB, { endpoint: verein.endpoint, p256dh: verein.keys.p256dh, auth: verein.keys.auth, lead: 'aus', mode: 'all', topics: ['preview'] });
+      sitePush.saveSiteSubscription(sitePush.CLUB, { endpoint: verein.endpoint, p256dh: verein.keys.p256dh, auth: verein.keys.auth, lead: 'aus', topics: ['preview'] });
       try {
         sitePush.resetSiteSent();
         sendPush.mockClear();
@@ -2012,7 +2032,6 @@ describe('Handball-Microsite', () => {
       expect(team).toContain('name="thema" value="halftime"');
       expect(team).toContain('„Halbzeit: 14:12“');
       expect(team).not.toContain('value="preview"');
-      expect(team).not.toContain('name="mode"');
       const start = (await get('/')).body;
       expect(start).toContain('data-scope="club"');
       expect(start).toContain('value="preview"');

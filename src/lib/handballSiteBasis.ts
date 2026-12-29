@@ -101,14 +101,6 @@ export function terminTitel(d: Date, now: Date): string {
   return `${tag} · ${ZEIT.format(d)} Uhr`;
 }
 
-/** `2627` → „2026/27". */
-export function saisonLabel(seasonId: number | null | undefined): string | null {
-  if (!seasonId) return null;
-  const s = String(seasonId);
-  if (s.length !== 4) return null;
-  return `20${s.slice(0, 2)}/${s.slice(2)}`;
-}
-
 export function gegnerVon(m: HandballMatchView): string {
   return m.is_home ? m.away_name : m.home_name;
 }
@@ -135,20 +127,35 @@ export function statusWort(m: HandballMatchView): string | null {
   }
 }
 
-/** Der Weg zur Halle: Google Maps, mit Koordinaten als Ziel, sonst mit der Anschrift als Suche. */
-export function routenLinks(m: HandballMatchView): Array<{ label: string; href: string }> {
-  const href = m.venue_lat !== null && m.venue_lon !== null
+/** Der Weg zur Halle: Google Maps, mit Koordinaten als Ziel, sonst mit der Anschrift als Suche; null ohne beides. */
+export function routenLink(m: HandballMatchView): string | null {
+  return m.venue_lat !== null && m.venue_lon !== null
     ? `https://www.google.com/maps/dir/?api=1&destination=${m.venue_lat},${m.venue_lon}`
     : m.venue_address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(m.venue_address)}` : null;
-  return href ? [{ label: 'Google Maps', href }] : [];
+}
+
+/** Der Knopf dazu, in den Knopfzeilen der Seiten — leer ohne Ziel. */
+export function mapsKnopf(m: HandballMatchView, klasse: string): string {
+  const href = routenLink(m);
+  return href ? `<a class="${klasse}" href="${h(href)}" target="_blank" rel="noopener noreferrer">${ico('route')} Google Maps</a>` : '';
 }
 
 export function eigeneZeile(team: HandballTeamView): HandballStandingRow | null {
   return team.standings.flatMap(s => s.rows).find(r => r.teamId === team.team_id) ?? null;
 }
 
+/** Beendet oder gewertet, mit beiden Toren: ein Spiel mit Ergebnis. */
+export function istGewertet(m: HandballMatchView): boolean {
+  return (m.status === 'finished' || m.rated) && m.score_home !== null && m.score_away !== null;
+}
+
 export function gespielt(team: HandballTeamView): HandballMatchView[] {
-  return team.matches.filter(m => (m.status === 'finished' || m.rated) && m.score_home !== null && m.score_away !== null);
+  return team.matches.filter(istGewertet);
+}
+
+/** Die Initialen eines Vereins oder einer Mannschaft für den Kreis ohne Logo. */
+export function initialenVon(name: string, ersatz = 'HB'): string {
+  return name.split(/\s+/).filter(w => /^[A-ZÄÖÜ]/.test(w)).map(w => w[0]).join('').slice(0, 3) || ersatz;
 }
 
 /**
@@ -195,8 +202,17 @@ function wochenendeVon(m: HandballMatchView): Wochenende | null {
   return [we.fr, we.sa, we.so].includes(tag) ? we : null;
 }
 
-function findetStatt(m: HandballMatchView): boolean {
+/** Weder abgesetzt noch verlegt. */
+export function findetStatt(m: HandballMatchView): boolean {
   return m.status !== 'cancelled' && m.status !== 'postponed';
+}
+
+/** Alle Heim- (`heim`) oder Auswärtsspiele, die an einem der Berliner Kalendertage `tage` stattfinden, nach Anwurf sortiert. */
+export function spieleAm(teams: readonly HandballTeamView[], tage: readonly string[], heim: boolean): Array<{ t: HandballTeamView; m: HandballMatchView }> {
+  return teams.flatMap(t => t.matches
+    .filter(m => m.is_home === heim && findetStatt(m) && tage.includes(TAG_ISO.format(new Date(m.starts_at))))
+    .map(m => ({ t, m })))
+    .sort((a, b) => a.m.starts_at.localeCompare(b.m.starts_at));
 }
 
 /**
@@ -223,7 +239,7 @@ export function spielWochenende(matches: HandballMatchView[], now: Date): Wochen
  */
 export function letztesSpielWochenende(matches: HandballMatchView[], vor: Wochenende): Wochenende {
   const letztes = matches
-    .filter(m => (m.status === 'finished' || m.rated) && m.score_home !== null && m.score_away !== null
+    .filter(m => istGewertet(m)
       && TAG_ISO.format(new Date(m.starts_at)) < vor.fr && wochenendeVon(m) !== null)
     .sort((a, b) => b.starts_at.localeCompare(a.starts_at))[0];
   return letztes ? wochenendeVon(letztes)! : { fr: verschiebeTag(vor.fr, -7), sa: verschiebeTag(vor.sa, -7), so: verschiebeTag(vor.so, -7) };
@@ -318,10 +334,6 @@ export function tagMonat(iso: string): string {
   const [, m, t] = iso.split('-');
   return `${t}.${m}.`;
 }
-
-// ---------------------------------------------------------------------------
-// Bilder mit Cache
-// ---------------------------------------------------------------------------
 
 /** Inline-Icons für die Kanäle — `currentColor`, damit sie die Farbe der Kachel nehmen. */
 export const ICON: Record<'bell' | 'send' | 'calendar' | 'rss' | 'share' | 'app' | 'pin' | 'route' | 'vibrate' | 'vibrateOff' | 'bellOff', string> = {
