@@ -1,7 +1,5 @@
-# Handballteck als eigener Container. Für den Produktivbetrieb gehört diese
-# Datei (angepasst) nach docker-configs; hier ist sie das Muster und der Weg
-# für die lokale Entwicklung: `cp .env.example .env`, Werte eintragen,
-# `docker compose up --build`.
+# Nur für die lokale Entwicklung: `cp .env.example .env`, Werte eintragen,
+# `docker compose up --build`. Produktion: deploy/vps/.
 services:
   handballteck:
     build: .
@@ -17,8 +15,3 @@ services:
       - ./data:/data
     ports:
       - "3010:3000"
-    healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:3000/healthz"]
-      interval: 30s
-      timeout: 5s
-      retries: 3

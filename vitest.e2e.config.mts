@@ -1,6 +1,6 @@
 import { defineConfig } from 'vitest/config';
 
-/** Der Browser-Test der Einstellungsseite (`npm run test:e2e`) — getrennt, weil er Chromium braucht. */
+/** Browser-Tests in Chromium (Microsite, Live-Ansicht, Einbettung, Einstellungsseite; `npm run test:e2e`), getrennt, weil sie Chromium brauchen. */
 export default defineConfig({
   test: {
     globalSetup: ['src/__tests__/aufbau/lauf.ts'],

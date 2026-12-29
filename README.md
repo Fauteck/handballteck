@@ -49,6 +49,8 @@ All state is one SQLite file under `DATA_DIR`. Configuration is the environment 
 ```bash
 cp .env.example .env        # fill in TEAM_IDS, PUBLIC_URL, tokens
 docker compose up --build   # http://localhost:3010/ — local development only
+# Linux with Docker Engine, before the first start (the container runs as uid 100, gid 101):
+#   mkdir -p data && sudo chown 100:101 data
 ```
 
 Production runs the published image `ghcr.io/fauteck/handballteck` (see *Versioning*) on the
@@ -104,7 +106,7 @@ Set `TRUST_PROXY` to the addresses (IP or CIDR, comma separated) of the proxies 
   of "Jetzt abrufen", and the change log can be filtered, paged and restore an old value as a pending change.
 - **Applying:** most values act immediately. Teams, club name and ClubDesk start a fetch; the intervals apply
   from the next tick. Every change is logged in `settings_audit` (secrets masked). "Als .env exportieren"
-  gives the effective values without secrets, to copy into `docker-configs`.
+  gives the effective values without secrets, to copy into the server's `.env`.
 - **Security:** sessions in memory (8 h, ended after 60 minutes without activity — background refreshes with
   `X-Hintergrund: 1` do not count —, lost on restart, "Überall abmelden" ends all), cookie `HttpOnly; SameSite=Strict; Path=/settings`
   (`Secure` on https), JSON-only writes with `X-CSRF-Token` and an Origin check, login limited to 5 per minute and
@@ -121,7 +123,7 @@ See `.env.example` for every variable with its default. Values saved on the sett
 | Variable | Default | Meaning |
 |---|---|---|
 | `PUBLIC_URL` | `http://localhost:3000` | External address of this service (webhook, page links). |
-| `TEAM_IDS` | – | Team IDs from handball.net, comma separated, optionally `id=Name`. Without a name the team switcher derives one from league and team name (`1. Herren`, `mB-Jugend`). The page groups the teams in two levels — Herren · Frauen · Jungen · Mädchen on top, the teams of that group below — from the competition (or the name given here: `wC-Jugend`, `2. Damen`). |
+| `TEAM_IDS` | – | Team IDs from handball.net, comma separated, optionally `id=Name`. Without a name the team switcher derives one from league and team name (`1. Herren`, `mB-Jugend`). The page groups the teams in two levels — Herren · Damen · Jugend männlich · Jugend weiblich · Kinder on top, the teams of that group below — from the competition (or the name given here: `wC-Jugend`, `2. Damen`). |
 | `TEAM_GROUPS` | – (read from competition and name) | Area per team when the automatic one is wrong: `96254=jungen,75796=herren` (`herren`, `frauen`, `jungen`, `maedchen`, `kinder`). Edited per team row on `/settings`. |
 | `CLUB_TEAM_IDS` | – | Team IDs not in `TEAM_IDS` (e.g. a club team met as an opponent) that handball.net still lists under their original club: shown everywhere (page, images, bot) as `CLUB_NAME`. Teams in `TEAM_IDS` get the club name anyway. A trailing Roman numeral of the source name (`… II`) is kept. |
 | `CLUB_NAME` | `HSG Wölfe Voreifel` | The club's name everywhere (page, push, feed, images, bot) for the own teams (`TEAM_IDS`) and for `CLUB_TEAM_IDS`, whatever handball.net calls them. A trailing Roman numeral of the source name (`… II`) is kept. |
@@ -329,7 +331,7 @@ npm run dev          # watch mode
 npm run typecheck
 npm run lint         # oxlint with type-aware rules (.oxlintrc.json), e.g. promises nobody waits for
 npm test             # vitest, test files in parallel (each its own worker and SQLite file)
-npm run test:e2e     # settings page in Chromium (playwright-core; once: npx playwright-core install chromium)
+npm run test:e2e     # browser tests in Chromium: microsite, live view, embedding, settings page (playwright-core; once: npx playwright-core install chromium)
 npm run build        # dist/
 ```
 
@@ -337,7 +339,7 @@ npm run build        # dist/
 
 Images are built only by the manual workflow **handballteck · Docker-Image**
 (`.github/workflows/publish.yml`, `workflow_dispatch`). Its `quality` job runs
-typecheck and tests; the image job needs it. The tag follows the branch chosen under
+typecheck, lint, tests, browser tests, `npm audit` and a Trivy scan; the image job needs it. The tag follows the branch chosen under
 „Use workflow from“:
 
 | Dispatch on | Tags | Rolled out |
