@@ -745,6 +745,19 @@ describe('Spiele, die nicht mehr im Spielplan stehen (ARC-3-105)', () => {
     sqlite.exec('DELETE FROM handball_bot_sent');
   });
 
+  it('vergisst bei einer Verlegung die Merker für Ankündigung und Spieltagsgruß (ARC-2-309)', async () => {
+    const { sqlite } = await import('../db');
+    await lauf([1, 2, 3, 4], 0);
+    sqlite.exec('DELETE FROM handball_bot_sent');
+    for (const id of [`${TEAM}:1:upcoming:77`, `${TEAM}:1:morning:77`, `site:${TEAM}:1:upcoming:5`, `${TEAM}:1:result:77`, `${TEAM}:12:upcoming:77`]) sqlite.prepare("INSERT INTO handball_bot_sent (id, sent_at) VALUES (?, 'x')").run(id);
+    // Dasselbe Spiel eine Woche später.
+    quelle([...plan([2, 3, 4]), spiel({ id: 1, round: 1, date: quellzeit(start + 17 * 24 * STUNDE) })]);
+    await mod.syncHandballTeams(true);
+    expect((sqlite.prepare('SELECT id FROM handball_bot_sent ORDER BY id').all() as Array<{ id: string }>).map(r => r.id))
+      .toEqual([`${TEAM}:12:upcoming:77`, `${TEAM}:1:result:77`]);
+    sqlite.exec('DELETE FROM handball_bot_sent');
+  });
+
   it('meldet auch den Rückweg zur alten Nummer als Verlegung, nicht als Absage', async () => {
     await lauf([1, 2, 3, 4], 0);
     await umnummeriert(2, 24);

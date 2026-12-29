@@ -17,7 +17,6 @@ import { serviceLog } from './serviceLogger';
 import { type HandballTeamView } from './handballSicht';
 
 /** Wie lange nach dem Anwurf `/live` ein angesetztes Spiel noch als laufend nimmt. */
-export const LIVE_WINDOW_MS = 2 * 60 * 60 * 1000;
 /** Fenster, in dem nach der Aufstellung gesehen wird. */
 export const LINEUP_FROM_MS = -5 * 60 * 1000;
 export const LINEUP_UNTIL_MS = 30 * 60 * 1000;

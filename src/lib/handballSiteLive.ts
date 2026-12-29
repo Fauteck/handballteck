@@ -12,6 +12,11 @@ import { type HandballTeamView, type HandballMatchView, type HandballLiveView } 
 import type { HandballLiveSpieler, HandballMatchEventItem } from './handballNetClient';
 import { h, DATUM_LANG, ZEIT, gegnerVon, routenLinks, ico } from './handballSiteBasis';
 
+/** Die Spielzeit, die das letzte Tor abdeckt: 2 × 20, 25 oder 30 Minuten; null bei Verlängerung. */
+function spielDauer(letzteMinute: number): number | null {
+  return [40, 50, 60].find(d => d >= letzteMinute) ?? null;
+}
+
 /**
  * Der Spielverlauf als Kurve: die Führung aus eigener Sicht je Spielminute,
  * über der Nulllinie in Grün, darunter in Rot — eine Grafik, die ohne Namen
@@ -22,7 +27,10 @@ export function spielverlaufSvg(m: HandballMatchView): string | null {
   const events = (m.events ?? []).filter(e => e.minute !== null && e.goal);
   if (events.length < 2) return null;
   const punkte = events.map(e => ({ min: Math.max(0, e.minute!), diff: m.is_home ? e.home - e.away : e.away - e.home, home: e.home, away: e.away }));
-  const ende = Math.max(60, Math.ceil(Math.max(...punkte.map(p => p.min))));
+  const letzteMinute = Math.max(...punkte.map(p => p.min));
+  const dauer = spielDauer(letzteMinute) ?? 60;
+  const ende = Math.max(dauer, Math.ceil(letzteMinute));
+  const pause = dauer / 2;
   const maxDiff = Math.max(3, ...punkte.map(p => Math.abs(p.diff)));
   const W = 600, H = 170, L = 30, R = 46, T = 14, B = 26;
   const x = (min: number) => L + (min / ende) * (W - L - R);
@@ -37,13 +45,13 @@ export function spielverlaufSvg(m: HandballMatchView): string | null {
   }
   d += ` H ${x(ende).toFixed(1)}`;
   const flaeche = `${d} V ${y0.toFixed(1)} Z`;
-  const ticks = [0, 15, 30, 45, 60].filter(t => t <= ende);
+  const ticks = dauer === 40 ? [0, 10, 20, 30, 40] : dauer === 50 ? [0, 10, 25, 40, 50] : [0, 15, 30, 45, 60];
   const halbzeit = m.halftime_home !== null && m.halftime_away !== null
     ? `${m.halftime_home}:${m.halftime_away}` : null;
   const gid = `sv${m.match_id.replace(/[^a-z0-9]/gi, '')}`;
   return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Spielverlauf: Führung je Spielminute">
 <defs><linearGradient id="${gid}" gradientUnits="userSpaceOnUse" x1="0" y1="${T}" x2="0" y2="${H - B}"><stop offset="0" stop-color="var(--win)" stop-opacity=".35"/><stop offset="${((y0 - T) / (H - T - B)).toFixed(4)}" stop-color="var(--win)" stop-opacity=".35"/><stop offset="${((y0 - T) / (H - T - B)).toFixed(4)}" stop-color="var(--loss)" stop-opacity=".35"/><stop offset="1" stop-color="var(--loss)" stop-opacity=".35"/></linearGradient></defs>
-${ticks.map(t => `<line x1="${x(t).toFixed(1)}" y1="${T}" x2="${x(t).toFixed(1)}" y2="${H - B}" stroke="var(--line)" stroke-width="1"${t === 30 ? ' stroke-dasharray="4 4"' : ''}/><text x="${x(t).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${t}${t === 30 && halbzeit ? ` · HZ ${halbzeit}` : ''}</text>`).join('')}
+${ticks.map(t => `<line x1="${x(t).toFixed(1)}" y1="${T}" x2="${x(t).toFixed(1)}" y2="${H - B}" stroke="var(--line)" stroke-width="1"${t === pause ? ' stroke-dasharray="4 4"' : ''}/><text x="${x(t).toFixed(1)}" y="${H - 8}" text-anchor="middle" font-size="11" fill="var(--muted)">${t}${t === pause && halbzeit ? ` · HZ ${halbzeit}` : ''}</text>`).join('')}
 <text x="${L - 6}" y="${(y(maxDiff) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)">+${maxDiff}</text>
 <text x="${L - 6}" y="${(y(-maxDiff) + 4).toFixed(1)}" text-anchor="end" font-size="11" fill="var(--muted)">−${maxDiff}</text>
 <line x1="${L}" y1="${y0.toFixed(1)}" x2="${W - R}" y2="${y0.toFixed(1)}" stroke="var(--muted)" stroke-width="1"/>
@@ -139,7 +147,7 @@ export function spielGeschichte(m: HandballMatchView): string[] {
   // 3. Die letzten zehn Minuten — nur, wenn jedes Tor eine Spielminute trägt.
   if (folge.every(f => f.e.minute !== null)) {
     const ende = Math.max(...folge.map(f => f.e.minute as number));
-    const dauer = [40, 50, 60].find(d => d >= ende);
+    const dauer = spielDauer(ende);
     if (dauer) {
       const schluss = folge.filter(f => (f.e.minute as number) > dauer - 10);
       const eigene = schluss.filter(f => f.eigenes).length;

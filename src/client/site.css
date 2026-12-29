@@ -411,7 +411,6 @@ img.bild+.schuetzen{margin-top:var(--space-25)}
 .schuetzen .nr,.kaderliste .nr{display:inline-block;flex:none;min-width:2.4em;color:var(--muted);font-variant-numeric:tabular-nums}
 .kaderliste{list-style:none;margin:var(--space-25) 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));column-gap:var(--space-5)}
 .kaderliste li{display:flex;padding:6px 0;border-bottom:1px solid var(--line)}
-.tag{margin:14px 0 2px}
 main.wrap.schmal{max-width:820px;grid-template-columns:minmax(0,1fr)}
 footer.wrap{color:var(--muted);font-size:var(--fs-sm);padding-bottom:32px;display:grid;gap:var(--space-15)}
 footer .rechtliches{padding-top:10px;border-top:1px solid var(--line)}

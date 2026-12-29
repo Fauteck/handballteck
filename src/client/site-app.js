@@ -780,6 +780,9 @@
         var neu = doc.querySelector('[data-sprung] a[href="' + a.getAttribute('href') + '"]');
         if (neu && neu.textContent !== a.textContent) a.textContent = neu.textContent;
       });
+      // Der mitlaufende Mini-Kopf: nur den Text setzen, Knoten und Knopf bleiben.
+      var miniNeu = doc.querySelector('[data-mini] .minfo'), miniAlt = document.querySelector('[data-mini] .minfo');
+      if (miniNeu && miniAlt && miniNeu.textContent !== miniAlt.textContent) miniAlt.textContent = miniNeu.textContent;
       if (!getauscht.length) return;
 
       sortierungEinrichten();

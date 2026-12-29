@@ -111,6 +111,8 @@ export interface HandballMatchView {
   events: HandballMatchEventItem[] | null;
   /** Die Seite des Spiels auf handball.net. */
   url: string;
+  /** Die Staffel bzw. der Wettbewerb — passt zu `HandballStandingsView.phase_id`. */
+  phase_id: number | null;
 }
 
 export interface HandballStandingsView {
@@ -236,6 +238,7 @@ function sicht(r: typeof handball_team_match.$inferSelect, rated = false): Handb
   return {
     match_id: r.match_id,
     season_id: r.season_id,
+    phase_id: r.phase_id,
     starts_at: r.starts_at,
     status: r.status,
     status_name: r.status_name,

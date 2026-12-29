@@ -66,7 +66,7 @@ async function taktLauf(vonHand: boolean): Promise<void> {
     // Fotos der Vereinsseite — einmal am Tag, nach bestem Bemühen; ohne CLUBDESK_URL nichts.
     try {
       const sicht = handballOverview();
-      const fotos = await clubdeskHolen(new Map(sicht.teams.map(t => [t.team_id, t.label])));
+      const fotos = await clubdeskHolen(new Map(sicht.teams.map(t => [t.team_id, t.label])), false, Date.now(), new Map(sicht.teams.map(t => [t.team_id, t.group])));
       if (fotos.status === 'ok') serviceLog.info({ geladen: fotos.geladen }, '[clubdesk] Fotos abgeglichen');
     } catch (err) {
       serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[clubdesk] Abruf gescheitert');

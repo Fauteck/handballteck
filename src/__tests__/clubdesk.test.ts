@@ -226,6 +226,28 @@ describe('ClubDesk lesen', () => {
     }
   });
 
+  it('behandelt eine Mannschaft ohne Eintrag in der Übersicht wie Jugend, außer sie ist eindeutig erwachsen (COM-2-301)', async () => {
+    const pfad = '/spielbetrieb/teams-und-tabellen';
+    netz.seiten.set(pfad, '<html></html>');
+    netz.seiten.set(`${pfad}/woelfe_b`, TEAMSEITE);
+    process.env.CLUBDESK_URL = 'https://verein.clubdesk.com';
+    process.env.CLUBDESK_TEAMS = '96254=woelfe_b';
+    const { db } = await import('../db');
+    const { clubdesk_photo } = await import('../db/schema');
+    const gespeichert = () => db.select({ id: clubdesk_photo.id }).from(clubdesk_photo).all().length;
+    try {
+      await cd.clubdeskHolen(new Map([['96254', 'wC']]), true);
+      expect(gespeichert()).toBe(0);
+      await cd.clubdeskHolen(new Map([['96254', 'Herren 1']]), true);
+      expect(gespeichert()).toBeGreaterThan(0);
+    } finally {
+      db.delete(clubdesk_photo).run();
+      netz.seiten.clear();
+      cd.__resetClubdeskForTests();
+      delete process.env.CLUBDESK_URL; delete process.env.CLUBDESK_TEAMS;
+    }
+  });
+
   it('behält Porträts, wenn die Seite plötzlich niemanden nennt, meldet es und versucht es früher wieder (ARC-4-108)', async () => {
     const pfad = '/spielbetrieb/teams-und-tabellen';
     netz.seiten.clear();

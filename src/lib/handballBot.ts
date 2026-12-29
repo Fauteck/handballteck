@@ -67,13 +67,13 @@ import { handball_bot_feedback, handball_site_subscription } from '../db/schema'
 import { clubName } from '../config';
 import { escapeHtml, type TelegramUpdate } from './telegramClient';
 import { fetchMatchEvents, sourceTimeToUtc } from './handballNetClient';
-import { backlogFor, getHandballHealth } from './handballTeam';
+import { backlogFor, getHandballHealth, laeuftGerade } from './handballTeam';
 import { playerGames } from './handballStatistik';
 import { merkeAnwurfSchaetzung, zeitzonenStand } from './handballZeitzone';
 import { type HandballTeamView, handballOverview } from './handballSicht';
 import { serviceLog } from './serviceLogger';
 import { DATUM, ZEIT, botIdentity, datum, erinnerungTastatur, hilfeTastatur, icsKalender, modusTastatur, statusTastatur, teamsTastatur, textErgebnisse, textLive, textRekorde, textSpiele, textTeams } from './handballBotTexts';
-import { listSubscribers, offeneRueckmeldungen, zustellBilanz, inlineAn, botRegistrationState, webhookZustand, handballWebhookBefund, inviteCode, subscribe, setTeams, istAbonnent, touch, unsubscribe, abonnent, DEFAULT_LEAD, LEADS, type Lead, setLead, setMode, adminChatIds, istAdmin, refreshHandballWebhookInfo, meineTeams, LIVE_WINDOW_MS, type Mode, __resetHandballBotBasisForTests } from './handballBotBasis';
+import { listSubscribers, offeneRueckmeldungen, zustellBilanz, inlineAn, botRegistrationState, webhookZustand, handballWebhookBefund, inviteCode, subscribe, setTeams, istAbonnent, touch, unsubscribe, abonnent, DEFAULT_LEAD, LEADS, type Lead, setLead, setMode, adminChatIds, istAdmin, refreshHandballWebhookInfo, meineTeams, type Mode, __resetHandballBotBasisForTests } from './handballBotBasis';
 import { HandballBotDeps, DEFAULT_DEPS, zeigeAktivitaet } from './handballBotSenden';
 import { ALLE, rundsenden } from './handballBotZustellung';
 import { antwortInline, inlineStandErfragen } from './handballBotInline';
@@ -164,7 +164,12 @@ function micrositeZeile(now = new Date()): string {
   if (abos.length === 0) return 'keine Browser-Abonnenten';
   const woche = now.getTime() - 7 * 24 * 60 * 60 * 1000;
   const neu = abos.filter(a => Date.parse(a.created_at) >= woche).length;
-  const nurErgebnisse = abos.filter(a => a.mode === 'results').length;
+  // Die Seite speichert Themen und lässt `mode` auf 'all'; `mode` zählt nur bei alten Zeilen ohne Themen.
+  const nurErgebnisse = abos.filter(a => {
+    if (a.topics === null) return a.mode === 'results';
+    const t = a.topics.split(',');
+    return t.includes('result') && !t.some(x => x === 'upcoming' || x === 'halftime' || x === 'preview');
+  }).length;
   const wackelig = abos.filter(a => a.failures > 0).length;
   const teile = [`${abos.length} Browser-Abonnent${abos.length === 1 ? '' : 'en'}`];
   if (neu) teile.push(`${neu} neu in 7 Tagen`);
@@ -339,7 +344,12 @@ async function antwortAufBefehl(text: string, chatId: string, name: string | nul
     if (wahl === 'alle') {
       setTeams(chatId, null);
     } else if (/^\d{1,12}$/.test(wahl) && alle.some(t => t.team_id === wahl)) {
-      const aktuell = new Set(abo?.teamIds ?? alle.map(t => t.team_id));
+      // Nicht mehr eingetragene IDs zählen nicht. Bestand die Auswahl nur aus solchen, gilt wie in
+      // meineTeams „alle“; eine leere Auswahl (nach /start) bleibt leer.
+      const gespeichert = abo?.teamIds ?? null;
+      const bisher = gespeichert?.filter(id => alle.some(t => t.team_id === id));
+      const veraltet = !!gespeichert?.length && !bisher?.length;
+      const aktuell = new Set(bisher && !veraltet ? bisher : alle.map(t => t.team_id));
       if (aktuell.has(wahl)) aktuell.delete(wahl); else aktuell.add(wahl);
       if (aktuell.size === 0) {
         // Gar keine Mannschaft ist kein Abonnement — das ist /stop, nicht /teams.
@@ -452,8 +462,7 @@ async function antwortAufBefehl(text: string, chatId: string, name: string | nul
       const jetzt = Date.now();
       let gefunden = false;
       for (const team of teams) {
-        const laufend = team.matches.find(m => (m.status === 'live' && jetzt - Date.parse(m.starts_at) <= LIVE_WINDOW_MS)
-          || (m.status === 'scheduled' && jetzt >= Date.parse(m.starts_at) && jetzt - Date.parse(m.starts_at) <= LIVE_WINDOW_MS));
+        const laufend = team.matches.find(m => laeuftGerade(m.status, m.starts_at, jetzt));
         if (!laufend) continue;
         gefunden = true;
         try {

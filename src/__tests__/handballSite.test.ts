@@ -1352,6 +1352,26 @@ describe('Handball-Microsite', () => {
     expect(js).toContain('/^(\\d+):(\\d+)$/');
   });
 
+  it('der Feed antwortet mit 304, auch wenn das nächste Spiel noch Wochen entfernt ist (PRF-3-301)', async () => {
+    const { eq } = await import('drizzle-orm');
+    const tabelle = schema.handball_team_match;
+    const angesetzt = db.select().from(tabelle).where(eq(tabelle.status, 'scheduled')).all();
+    const jetzt = Date.now();
+    for (const r of angesetzt) db.update(tabelle).set({ starts_at: new Date(jetzt + 30 * 86_400_000).toISOString() }).where(eq(tabelle.id, r.id)).run();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(jetzt);
+      const erster = await get(`/${TEAM}/feed.xml`);
+      expect(erster.body).toContain('Nächstes Spiel');
+      vi.setSystemTime(jetzt + 60_000);
+      const zweiter = await fastify.inject({ method: 'GET', url: `/${TEAM}/feed.xml`, headers: { 'if-none-match': String(erster.headers.etag) } });
+      expect(zweiter.statusCode).toBe(304);
+    } finally {
+      vi.useRealTimers();
+      for (const r of angesetzt) db.update(tabelle).set({ starts_at: r.starts_at }).where(eq(tabelle.id, r.id)).run();
+    }
+  });
+
   it('liefert Feed und Kalender', async () => {
     // Feed und Kalender: ohne neuen Stand ein 304 — auch wenn der Abruf eine Stunde später kommt (COM-3-103).
     const jetzt = Date.now();

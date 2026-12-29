@@ -166,9 +166,9 @@ async function logoPng512(team: HandballTeamView, palette: FullPalette): Promise
   if (uri) {
     const komma = uri.indexOf(',');
     const roh = Buffer.from(uri.slice(komma + 1), 'base64');
-    png = await sharp(roh).resize(448, 448, { fit: 'inside', withoutEnlargement: false })
+    // sharp kennt je Kette nur ein resize: auf 448 einpassen, extend macht daraus 512.
+    png = await sharp(roh).resize(448, 448, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
       .extend({ top: 32, bottom: 32, left: 32, right: 32, background: { r: 0, g: 0, b: 0, alpha: 0 } })
-      .resize(512, 512, { fit: 'contain', background: { r: 0, g: 0, b: 0, alpha: 0 } })
       .png().toBuffer();
   } else {
     const initialen = team.name.split(/\s+/).filter(w => /^[A-ZÄÖÜ]/.test(w)).map(w => w[0]).join('').slice(0, 3) || 'HB';

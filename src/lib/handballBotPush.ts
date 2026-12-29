@@ -304,7 +304,8 @@ async function faelligeVerschicken(out: HandballBotPushResult, sicht: HandballOv
     const ende = saisonVorbei(team, now);
     const saisonKey = `${team.team_id}:${aktuellesSpiel(team.matches)?.season_id ?? 0}:saison`;
     const eigeneZeile = team.standings[0]?.rows.find(r => r.teamId === team.team_id);
-    const gespieltZahl = team.matches.filter(m => m.status === 'finished' || m.rated).length;
+    // Nur die Spiele, die diese Tabelle zählt — Test- und Pokalspiele stehen nicht darin.
+    const gespieltZahl = team.matches.filter(m => m.phase_id === team.standings[0]?.phase_id && (m.status === 'finished' || m.rated)).length;
     const tabelleAktuell = !!eigeneZeile && eigeneZeile.played >= gespieltZahl;
     if (ende.vorbei && ende.frisch && tabelleAktuell && !schonGeschickt(saisonKey)) {
       merke(saisonKey);

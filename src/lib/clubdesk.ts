@@ -323,7 +323,7 @@ export interface ClubdeskAbruf {
  * nur, was neu ist oder sich geändert hat; wer von der Teamseite
  * verschwunden ist oder dort kein Bild mehr hat, fliegt raus. `force` überspringt den Tagesabstand.
  */
-export async function clubdeskHolen(teamLabels: Map<string, string>, force = false, now = Date.now()): Promise<ClubdeskAbruf> {
+export async function clubdeskHolen(teamLabels: Map<string, string>, force = false, now = Date.now(), gruppen: ReadonlyMap<string, string | null> = new Map()): Promise<ClubdeskAbruf> {
   const basis = clubdeskUrl();
   const zuordnung = clubdeskTeams();
   if (!basis) return { status: 'aus', geladen: 0 };
@@ -372,7 +372,15 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
         const g = parseUebersicht(await seite(TEAMS_PFAD)).find(x => x.slug === slug) ?? null;
         gruppe = g;
         personenPfad = `${TEAMS_PFAD}/${slug}`;
-        jugend = istJugend(teamLabels.get(teamId), g?.caption);
+        const label = teamLabels.get(teamId);
+        const bereich = gruppen.get(teamId) ?? null;
+        // Ohne Eintrag in der Übersicht gilt nur eine eindeutig erwachsene Mannschaft als erwachsen.
+        const erwachsen = bereich === 'herren' || bereich === 'frauen' || /herren|damen|frauen|männer/i.test(label ?? '');
+        jugend = bereich === 'jungen' || bereich === 'maedchen' || bereich === 'kinder' || istJugend(label, g?.caption) || (!g && !erwachsen);
+        if (!g && !erwachsen) {
+          unvollstaendig = true;
+          serviceLog.warn(`[clubdesk] ${slug} fehlt in der Übersicht — Team ${teamId} wird wie eine Jugendmannschaft behandelt`);
+        }
         personenLesen = parseTeamseite;
       }
       const frei = sitePhotos().get(teamId);

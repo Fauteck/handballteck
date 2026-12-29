@@ -98,7 +98,7 @@ export function gegnerSteckbrief(team: HandballTeamView, m: HandballMatchView, g
     if (letzte.length > 0) zeilen.push(`Zuletzt: ${letzte.join(' · ')}`);
   }
   // Direktvergleich: alle bisherigen Duelle der Saison, nicht nur das Hinspiel.
-  const duelle = team.matches.filter(h => h.match_id !== m.match_id && h.status === 'finished' && gegnerId(h) === gid
+  const duelle = team.matches.filter(h => h.match_id !== m.match_id && (h.status === 'finished' || h.rated) && gegnerId(h) === gid
     && h.score_home !== null && h.score_away !== null);
   if (duelle.length > 0) {
     const eintrag = duelle.map(h => `${standHeimGast(h.score_home, h.score_away)} (${h.is_home ? 'H' : 'A'})`);
@@ -409,7 +409,9 @@ export function komma(n: number): string {
  */
 export function textRekorde(team: HandballTeamView, spiele: HandballPlayerGame[], now = new Date()): string {
   // Ohne Testspiele: Ein 40:15 in der Vorbereitung ist kein Rekord der Saison.
-  const gespielt = ohneTestspiele(team.matches.filter(m => m.status === 'finished' && m.score_home !== null && m.score_away !== null));
+  // Wertungen zählen für die Serien, sind aber keine Bestmarken (kein 20:0 als „höchster Sieg“).
+  const mitWertung = ohneTestspiele(team.matches.filter(m => (m.status === 'finished' || m.rated) && m.score_home !== null && m.score_away !== null));
+  const gespielt = mitWertung.filter(m => !m.rated);
   if (gespielt.length === 0) return `<b>${escapeHtml(team.name)}</b>\nNoch kein Spiel in dieser Saison — Rekorde gibt es ab dem ersten.`;
   const eigene = (m: HandballMatchView) => (m.is_home ? m.score_home! : m.score_away!);
   const andere = (m: HandballMatchView) => (m.is_home ? m.score_away! : m.score_home!);
@@ -439,7 +441,7 @@ export function textRekorde(team: HandballTeamView, spiele: HandballPlayerGame[]
   const siebener = [...spiele].sort((a, b) => b.sevenMeterGoals - a.sevenMeterGoals)[0];
   if (siebener && siebener.sevenMeterGoals > 1) zeilen.push(`Meiste Siebenmeter-Tore in einem Spiel: ${siebener.sevenMeterGoals} — ${escapeHtml(siebener.name)}`);
   let serie = 0; let laengste = 0; let ohneNiederlage = 0; let laengsteOhne = 0;
-  for (const m of gespielt) {
+  for (const m of mitWertung) {
     if (m.won === true) { serie++; laengste = Math.max(laengste, serie); } else serie = 0;
     if (m.won !== false) { ohneNiederlage++; laengsteOhne = Math.max(laengsteOhne, ohneNiederlage); } else ohneNiederlage = 0;
   }
@@ -450,7 +452,7 @@ export function textRekorde(team: HandballTeamView, spiele: HandballPlayerGame[]
 }
 
 export function textSaison(team: HandballTeamView): string {
-  const mitTests = team.matches.filter(m => m.status === 'finished' && m.score_home !== null && m.score_away !== null);
+  const mitTests = team.matches.filter(m => (m.status === 'finished' || m.rated) && m.score_home !== null && m.score_away !== null);
   // Ohne Testspiele, damit die Bilanz zur Tabelle darunter passt (dort zählen sie nicht).
   const gespielt = ohneTestspiele(mitTests);
   const tests = mitTests.length - gespielt.length;
@@ -469,7 +471,7 @@ export function textSaison(team: HandballTeamView): string {
   const heim = bilanz(gespielt.filter(m => m.is_home));
   const ausw = bilanz(gespielt.filter(m => !m.is_home));
   const punkte = alle.s * 2 + alle.u;
-  const bester = [...gespielt].sort((a, b) => (eigene(b) - andere(b)) - (eigene(a) - andere(a)))[0];
+  const bester = gespielt.filter(m => !m.rated).sort((a, b) => (eigene(b) - andere(b)) - (eigene(a) - andere(a)))[0];
   let serie = 0; let laengste = 0; let laufend = 0;
   for (const m of gespielt) {
     if (m.won === true) { serie++; laengste = Math.max(laengste, serie); } else serie = 0;
@@ -576,7 +578,7 @@ export function textSpiele(teams: HandballTeamView[], now = new Date()): string 
 
 export function textErgebnisse(teams: HandballTeamView[], now = new Date(), schuetzen: (teamId: string) => Map<string, { name: string; goals: number }> = matchTopScorers): string {
   const bloecke = teams.map(team => {
-    const gespielt = team.matches.filter(m => m.status === 'finished').slice(-5).reverse();
+    const gespielt = team.matches.filter(m => m.status === 'finished' || (m.rated && m.score_home !== null && m.score_away !== null)).slice(-5).reverse();
     if (gespielt.length === 0) return `<b>${escapeHtml(team.name)}</b>\nNoch kein Ergebnis in dieser Saison.`;
     const beste = schuetzen(team.team_id);
     const zeilen = gespielt.map(m => {
@@ -585,7 +587,7 @@ export function textErgebnisse(teams: HandballTeamView[], now = new Date(), schu
         ? ` (HZ ${standHeimGast(m.halftime_home, m.halftime_away)})` : '';
       const b = beste.get(m.match_id);
       const bester = b ? ` · ${escapeHtml(b.name.split(' ').slice(-1)[0])} ${b.goals}` : '';
-      return `${zeichen} ${datum(new Date(m.starts_at), now)} ${m.is_home ? 'H' : 'A'} ${escapeHtml(gegnerVon(m))} ${standHeimGast(m.score_home, m.score_away)}${hz}${bester}`;
+      return `${zeichen} ${datum(new Date(m.starts_at), now)} ${m.is_home ? 'H' : 'A'} ${escapeHtml(gegnerVon(m))} ${standHeimGast(m.score_home, m.score_away)}${m.rated ? ' (gewertet)' : ''}${hz}${bester}`;
     });
     return `<b>${escapeHtml(team.name)}</b> — letzte Ergebnisse\n${zeilen.join('\n')}`;
   });

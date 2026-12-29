@@ -187,7 +187,8 @@ export interface SitePushPayload extends PushPayload {
 
 /** Aus einem Bot-Text (Telegram-HTML) Titel und Text für die Systembenachrichtigung. */
 export function alsPush(html: string, extras: Partial<SitePushPayload> = {}): SitePushPayload {
-  const zeilen = alsKlartext(html);
+  // Eine Zeile, die nur ein Link ist, lässt sich in der Mitteilung nicht antippen.
+  const zeilen = alsKlartext(html.replace(/^<a [^>]*>[^<]*<\/a>$/gm, ''));
   const [erste = 'Handball', ...rest] = zeilen;
   // Der Gegner-Steckbrief der Ankündigung beginnt nach einer Leerzeile — für den Push zu lang.
   const body = rest.slice(0, 4).join('\n');

@@ -347,7 +347,7 @@ describe('Befehle', () => {
     const m = {
       ics_sequence: 0, match_id: 'm1', season_id: 2627, starts_at: new Date().toISOString(), status: 'scheduled', status_name: '', is_live: false, live: null, round: 1, competition_name: 'Kreisoberliga mB',
       home_id: TEAM, home_name: 'HSG Wölfe Voreifel', away_id: '96300', away_name: 'HV Erftstadt', is_home: true, score_home: null, score_away: null, won: null, rated: false,
-      halftime_home: null, halftime_away: null, venue_name: null, venue_address: null, venue_lat: null, venue_lon: null, report_url: null, report_text: null, events: null, url: 'u',
+      halftime_home: null, halftime_away: null, venue_name: null, venue_address: null, venue_lat: null, venue_lon: null, report_url: null, report_text: null, events: null, url: 'u', phase_id: 12800,
     };
     const seite = { teamId: TEAM, teamName: 'HSG Wölfe Voreifel', staffCount: 0, players: [{ playerId: 'x', number: 7, isGoalkeeper: false, isCaptain: false, goals: 0, sevenMeterGoals: 0, sevenMeterAttempts: 0, twoMinutes: 0 }] };
     expect(bot.textAufstellung(team, m, seite)).toContain('Namen fehlen noch');
@@ -1739,5 +1739,75 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('Slop-Audit v1: kleine Korrekturen', () => {
+  it('/halle nennt das zeitlich nächste Spiel, nicht das der ersten Mannschaft (ARC-2-301)', async () => {
+    trageTeamEin({ team_ids: `${TEAM},75796` });
+    abonniere();
+    dbRef.update(schemaRef.handball_bot_subscriber).set({ team_ids: null }).run();
+    const in14Tagen = new Date(Date.now() + 14 * 86_400_000).toISOString();
+    legeSpiel({ starts_at: in14Tagen, venue_name: 'Späte Halle' });
+    legeSpiel({ id: '75796:m2', team_id: '75796', match_id: 'm2', home_id: '75796', venue_name: 'Frühe Halle' });
+    const { deps, gesendet } = sammler();
+    await bot.handleHandballUpdate(update('/halle'), deps);
+    expect(gesendet.at(-1)?.text).toContain('Frühe Halle');
+  });
+
+  it('/teams rechnet nicht mehr eingetragene Mannschaften nicht mit (ARC-3-313)', async () => {
+    trageTeamEin({ team_ids: `${TEAM},75796,222` });
+    abonniere();
+    dbRef.update(schemaRef.handball_bot_subscriber).set({ team_ids: `999,${TEAM}` }).run();
+    const { deps } = sammler();
+    await bot.handleHandballUpdate(update('/teams 75796'), deps);
+    expect(bot.listSubscribers()[0].teamIds).toEqual([TEAM, '75796']);
+    dbRef.update(schemaRef.handball_bot_subscriber).set({ team_ids: `999,${TEAM}` }).run();
+    // Die einzige noch eingetragene Mannschaft lässt sich nicht abwählen.
+    const zweiter = sammler();
+    await bot.handleHandballUpdate(update(`/teams ${TEAM}`), zweiter.deps);
+    expect(zweiter.gesendet.at(-1)?.text).toContain('Eine Mannschaft muss bleiben');
+  });
+
+  it('/live erkennt ein Spiel auch 2 h 10 min nach Anwurf, wie die Seite (ARC-3-314)', async () => {
+    abonniere();
+    legeSpiel({ starts_at: new Date(Date.now() - 130 * 60_000).toISOString(), status: 'live' });
+    const { deps, gesendet } = sammler();
+    await bot.handleHandballUpdate(update('/live'), deps);
+    expect(gesendet.map(g => g.text).join('\n')).not.toContain('Gerade läuft kein Spiel');
+  });
+
+  it('die Mitteilung endet nicht mit einer nackten Linkzeile (ARC-3-326)', async () => {
+    const { alsPush } = await import('../lib/handballSitePush');
+    const push = alsPush('Endstand 25:20\nHalbzeit 12:9\n<a href="https://www.handball.net/x">handball.net</a>');
+    expect(push.body).toBe('Halbzeit 12:9');
+  });
+});
+
+describe('Slop-Audit v1: Wertungen, Saison, Zerteilen', () => {
+  it('die Saisonmeldung kommt auch mit einem Testspiel in der Saison (ARC-2-303)', async () => {
+    abonniere();
+    legeTabelle();
+    const vor = (tage: number) => new Date(Date.now() - tage * 86_400_000).toISOString();
+    for (const [i, tage] of [21, 14, 3].entries()) legeSpiel({ id: `${TEAM}:l${i}`, match_id: `l${i}`, starts_at: vor(tage), status: 'finished', score_home: 30, score_away: 20 });
+    legeSpiel({ id: `${TEAM}:t1`, match_id: 't1', starts_at: vor(30), status: 'finished', score_home: 30, score_away: 20, phase_id: 999, competition_name: 'Testspiel' });
+    const { deps, gesendet } = sammler();
+    await bot.pushHandballBot(new Date(), deps);
+    expect(gesendet.map(g => g.text).join('\n')).toContain('Die Saison ist vorbei');
+  });
+
+  it('der Saisontext zählt ein gewertetes Spiel mit, aber nicht als höchsten Sieg (ARC-2-304)', async () => {
+    const vor = (tage: number) => new Date(Date.now() - tage * 86_400_000).toISOString();
+    legeSpiel({ starts_at: vor(14), status: 'finished', score_home: 25, score_away: 20 });
+    legeSpiel({ id: `${TEAM}:w`, match_id: 'w', starts_at: vor(7), status: 'other', score_home: 20, score_away: 0 });
+    const { handballOverview } = await import('../lib/handballSicht');
+    const text = bot.textSaison(handballOverview().teams[0]!);
+    expect(text).toContain('2 Spiele');
+    expect(text).toContain('Höchster Sieg: 25:20');
+  });
+
+  it('zerteilt weder eine Entity noch ein Emoji (ARC-3-319)', () => {
+    expect(bot.stuecke(`${'x'.repeat(97)}&amp;${'y'.repeat(50)}`, 100)).toEqual(['x'.repeat(97), `&amp;${'y'.repeat(50)}`]);
+    expect(bot.stuecke(`${'x'.repeat(99)}😀z`, 100)).toEqual(['x'.repeat(99), '😀z']);
   });
 });

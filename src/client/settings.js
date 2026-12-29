@@ -78,7 +78,7 @@
       ev.preventDefault();
       api('POST', '/settings/api/login', { user: user.value, password: pw.value }).then(function (r) {
         if (r.status === 200) { csrf = r.body.csrf; laden(); }
-        else if (r.status === 429) fehler.textContent = 'Zu viele Versuche. Bitte eine Minute warten.';
+        else if (r.status === 429 && r.body.error !== 'locked') fehler.textContent = 'Zu viele Versuche. Bitte eine Minute warten.';
         else fehler.textContent = r.body.message || 'Anmeldung fehlgeschlagen.';
       });
     } },

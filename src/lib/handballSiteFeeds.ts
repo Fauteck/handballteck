@@ -84,7 +84,7 @@ function xml(text: string): string {
  * Für Feedreader, die kein Push und kein Telegram brauchen.
  */
 export function renderFeedXml(team: HandballTeamView, baseUrl: string, now = new Date()): string {
-  const items: Array<{ guid: string; title: string; desc: string; at: Date; link: string }> = [];
+  const items: Array<{ guid: string; title: string; desc: string; at: Date | null; link: string }> = [];
   const name = vereinsName(team.name);
   for (const m of gespielt(team)) {
     const start = new Date(m.starts_at);
@@ -116,17 +116,18 @@ export function renderFeedXml(team: HandballTeamView, baseUrl: string, now = new
       guid: `fixture:${n.match_id}:${n.starts_at}`,
       title: `Nächstes Spiel: ${name} ${n.is_home ? 'gegen' : 'bei'} ${gegnerVon(n)} — ${DATUM_LANG.format(start)}, ${ZEIT.format(start)} Uhr`,
       desc: `${n.is_home ? 'Heimspiel' : 'Auswärts'}${halle ? ` · ${halle}` : ''} · ${n.competition_name}${n.round ? `, ${n.round}. Spieltag` : ''}`,
-      at: new Date(Math.min(now.getTime(), start.getTime() - 7 * 24 * 60 * 60 * 1000)),
+      // Erst ab einer Woche vorher datiert: Ein an „jetzt“ gebundenes Datum änderte den ETag bei jedem Abruf.
+      at: start.getTime() - 7 * 24 * 60 * 60 * 1000 <= now.getTime() ? new Date(start.getTime() - 7 * 24 * 60 * 60 * 1000) : null,
       link: n.url,
     });
   }
-  items.sort((a, b) => b.at.getTime() - a.at.getTime());
+  // Ohne Datum (nächstes Spiel noch fern) steht der Eintrag oben.
+  items.sort((a, b) => (b.at?.getTime() ?? Number.MAX_SAFE_INTEGER) - (a.at?.getTime() ?? Number.MAX_SAFE_INTEGER));
   const rss = items.slice(0, 40).map(i => `    <item>
       <guid isPermaLink="false">${xml(i.guid)}</guid>
       <title>${xml(i.title)}</title>
       <link>${xml(i.link)}</link>
-      <description>${xml(i.desc)}</description>
-      <pubDate>${i.at.toUTCString()}</pubDate>
+      <description>${xml(i.desc)}</description>${i.at ? `\n      <pubDate>${i.at.toUTCString()}</pubDate>` : ''}
     </item>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">

@@ -52,9 +52,17 @@ self.addEventListener('notificationclick', function (event) {
   event.notification.close();
   var url = (event.notification.data && event.notification.data.url) || self.registration.scope;
   event.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
-    for (var i = 0; i < list.length; i++) {
-      if (list[i].url.indexOf(self.registration.scope) === 0 && 'focus' in list[i]) { list[i].navigate(url); return list[i].focus(); }
+    var neu = function () { return self.clients.openWindow(url); };
+    for (var j = 0; j < list.length; j++) {
+      if (list[j].url === url && 'focus' in list[j]) return list[j].focus();
     }
-    return self.clients.openWindow(url);
+    for (var i = 0; i < list.length; i++) {
+      var fenster = list[i];
+      if (fenster.url.indexOf(self.registration.scope) === 0 && 'focus' in fenster) {
+        // navigate() lehnt ab, wenn das Fenster einem anderen Service Worker gehört.
+        return fenster.navigate(url).then(function (ziel) { return (ziel || fenster).focus(); }, neu);
+      }
+    }
+    return neu();
   }));
 });

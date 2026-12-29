@@ -34,6 +34,13 @@ function saisonAufstellungen(teamId: string): Aufstellungszeile[] {
   return zeilen.filter(z => zaehlt.has(z.match_id));
 }
 
+/** Aufstellungen in Spielfolge — nicht in der Reihenfolge, in der sie gespeichert wurden. */
+function nachAnwurf(teamId: string, zeilen: Aufstellungszeile[]): Aufstellungszeile[] {
+  const start = new Map(db.select({ id: handball_team_match.match_id, s: handball_team_match.starts_at }).from(handball_team_match)
+    .where(eq(handball_team_match.team_id, teamId)).all().map(r => [r.id, r.s]));
+  return [...zeilen].sort((a, b) => (start.get(a.match_id) ?? '').localeCompare(start.get(b.match_id) ?? ''));
+}
+
 export interface HandballPlayerStats {
   playerId: string;
   name: string;
@@ -55,9 +62,9 @@ export function playerStats(teamId: string, opts: { excludeMatchId?: string } = 
   const namen = playerNames(teamId);
   const zeilen = saisonAufstellungen(teamId)
     .filter(z => !opts.excludeMatchId || z.match_id !== opts.excludeMatchId)
-    .sort((a, b) => a.updated_at.localeCompare(b.updated_at));
+  const inSpielfolge = nachAnwurf(teamId, zeilen);
   const out = new Map<string, HandballPlayerStats>();
-  for (const z of zeilen) {
+  for (const z of inSpielfolge) {
     const bisher = out.get(z.player_id) ?? {
       playerId: z.player_id, name: namen.get(z.player_id) ?? `Nr. ${z.number}`, number: z.number,
       games: 0, goals: 0, sevenMeterGoals: 0, sevenMeterAttempts: 0, twoMinutes: 0,
@@ -70,6 +77,7 @@ export function playerStats(teamId: string, opts: { excludeMatchId?: string } = 
     bisher.twoMinutes += z.two_minutes;
     out.set(z.player_id, bisher);
   }
+  for (const s of out.values()) if (!namen.has(s.playerId)) s.name = `Nr. ${s.number}`;
   return [...out.values()].sort((a, b) => b.goals - a.goals || a.name.localeCompare(b.name, 'de'));
 }
 
@@ -92,10 +100,7 @@ export interface HandballRosterName {
 
 /** Je Spieler: zuletzt getragene Nummer, ob er je im Tor stand und ob er zuletzt Kapitän war — aus den aufgehobenen Aufstellungen. */
 function aufstellungsMerkmale(teamId: string): Map<string, { number: number; goalkeeper: boolean; captain: boolean }> {
-  const start = new Map(db.select({ id: handball_team_match.match_id, s: handball_team_match.starts_at }).from(handball_team_match)
-    .where(eq(handball_team_match.team_id, teamId)).all().map(r => [r.id, r.s]));
-  const zeilen = aufstellungen(teamId)
-    .sort((a, b) => (start.get(a.match_id) ?? '').localeCompare(start.get(b.match_id) ?? ''));
+  const zeilen = nachAnwurf(teamId, aufstellungen(teamId));
   const out = new Map<string, { number: number; goalkeeper: boolean; captain: boolean }>();
   for (const z of zeilen) {
     const bisher = out.get(z.player_id);
