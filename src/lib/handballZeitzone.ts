@@ -88,7 +88,7 @@ export function pruefeZeitzone(e: {
   return { urteil, abweichungMin: abweichung, grundlage };
 }
 
-/** Der Satz für `sync_error` und `/status` — mit Richtung. */
+/** Der Satz für die Meldung an den Betreiber, mit Richtung. */
 export function zeitzonenMeldung(p: ZeitzonenPruefung): string {
   const min = Math.abs(p.abweichungMin ?? 0);
   const richtung = (p.abweichungMin ?? 0) > 0 ? 'hinter' : 'vor';
@@ -117,7 +117,7 @@ export function merkeAnwurfSchaetzung(teamId: string, matchId: string, events: H
 
 /**
  * Das Urteil für ein gerade beendetes Spiel schreiben — einmal. Ein Verdacht
- * geht über `sync_error` an alle, aber nur beim **ersten** Spiel mit
+ * geht über `meldeBetreiber` an die Admin-Chats, aber nur beim **ersten** Spiel mit
  * Verdacht: Wenn die Lesart falsch ist, ist sie es bei jedem Spiel, und
  * dieselbe Meldung jeden Samstag hilft niemandem.
  */
@@ -161,7 +161,3 @@ export function zeitzonenStand(): ZeitzonenStand {
   const offen = rows.filter(r => r.tz_check === 'inconclusive').length;
   return { stand: 'ungeprüft', detail: offen > 0 ? `${offen} Spiel${offen === 1 ? '' : 'e'} ohne eindeutige Beobachtung` : null };
 }
-
-// ---------------------------------------------------------------------------
-// Wertung und Saisonende
-// ---------------------------------------------------------------------------

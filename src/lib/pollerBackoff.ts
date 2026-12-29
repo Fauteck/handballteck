@@ -24,38 +24,14 @@ export function transientBackoffMs(bisher: number): number {
 }
 export const DEFAULT_LOG_THRESHOLD = 3;
 
-interface BackoffState {
-  consecutiveFailures: number;
-  nextAllowedAt: number | null;
-  lastSuccessAt: number | null;
-}
-
 export interface BackoffSnapshot {
   consecutiveFailures: number;
   nextAllowedAt: number | null;
   lastSuccessAt: number | null;
 }
 
-/**
- * Benannte Backoff-Instanzen: `/healthz` und die Einstellungsseite lesen
- * Fehler-Serie und Backoff-Fenster hier ab (`getBackoffSnapshot`), ohne dass
- * `handballTeam.ts` dafür eine eigene Funktion exportiert.
- */
-const registry = new Map<string, KeyedBackoff>();
-
-export function getBackoffSnapshot(name: string, key: string): BackoffSnapshot | null {
-  return registry.get(name)?.snapshot(key) ?? null;
-}
-
 export class KeyedBackoff {
-  private readonly states = new Map<string, BackoffState>();
-
-  constructor(
-    private readonly logThreshold: number = DEFAULT_LOG_THRESHOLD,
-    registryName?: string,
-  ) {
-    if (registryName) registry.set(registryName, this);
-  }
+  private readonly states = new Map<string, BackoffSnapshot>();
 
   /** Momentaufnahme für Status-Anzeigen — `null`, wenn der Key nie lief. */
   snapshot(key: string): BackoffSnapshot | null {
@@ -63,7 +39,7 @@ export class KeyedBackoff {
     return s ? { ...s } : null;
   }
 
-  private stateFor(key: string): BackoffState {
+  private stateFor(key: string): BackoffSnapshot {
     let s = this.states.get(key);
     if (!s) {
       s = { consecutiveFailures: 0, nextAllowedAt: null, lastSuccessAt: null };
@@ -107,7 +83,7 @@ export class KeyedBackoff {
     s.nextAllowedAt = now + backoffMs;
     return {
       consecutiveFailures: s.consecutiveFailures,
-      logAsError: s.consecutiveFailures >= this.logThreshold,
+      logAsError: s.consecutiveFailures >= DEFAULT_LOG_THRESHOLD,
     };
   }
 

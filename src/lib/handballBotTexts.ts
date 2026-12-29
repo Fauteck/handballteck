@@ -21,7 +21,6 @@ import type { HandballVenue } from './handballBotSenden';
 /** Der Bot, wie Telegram ihn kennt — von der Registrierung gesetzt, für die Fußzeile der Bilder und den Einladungslink gelesen. */
 export const botIdentity: { username: string | null } = { username: null };
 
-export const DATUM_KURZ = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' });
 export const DATUM = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'Europe/Berlin' });
 export const DATUM_MIT_JAHR = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'Europe/Berlin' });
 /** Ab diesem Abstand steht das Jahr dabei — in der Winterpause wird „Sa., 12.09." sonst mehrdeutig. */
@@ -71,35 +70,44 @@ export function gegnerId(m: HandballMatchView): string {
 }
 
 /**
+ * Was der Gegner-Steckbrief auswählt — Bot-Nachricht und Seite zeigen dasselbe, nur anders: seine
+ * Tabellenzeile, seine letzten `anzahl` Ergebnisse (neueste zuerst) und alle bisherigen Duelle der
+ * Saison. `ausser` ist das Spiel, um das es gerade geht; es zählt nicht mit.
+ */
+export function gegnerDaten(team: HandballTeamView, gid: string, ausser: string, gegnerSpiele: HandballMatch[] | null, anzahl: number) {
+  const zeile = team.standings.flatMap(s => s.rows).find(r => r.teamId === gid);
+  const letzte = (gegnerSpiele ?? [])
+    .filter(g => g.status === 'finished' && g.scoreHome !== null && g.scoreAway !== null && g.id !== ausser)
+    .sort((a, b) => b.startsAt.localeCompare(a.startsAt))
+    .slice(0, anzahl)
+    .map(g => {
+      const heim = g.homeId === gid;
+      return { g, heim, eigene: heim ? g.scoreHome! : g.scoreAway!, andere: heim ? g.scoreAway! : g.scoreHome! };
+    });
+  const duelle = team.matches.filter(h => h.match_id !== ausser && (h.status === 'finished' || h.rated) && gegnerId(h) === gid
+    && h.score_home !== null && h.score_away !== null);
+  return { zeile, letzte, duelle };
+}
+
+/**
  * Zwei Zeilen zum Gegner, aus dem, was schon da ist: seine Zeile in der
  * gespeicherten Tabelle, das Hinspiel aus dem eigenen Spielplan — und, wenn
  * der Aufrufer sie mitbringt, seine letzten drei Ergebnisse (ein Abruf seines
  * Spielplans, eine Stunde vor dem Anwurf; nach bestem Bemühen).
  */
 export function gegnerSteckbrief(team: HandballTeamView, m: HandballMatchView, gegnerSpiele: HandballMatch[] | null = null): string[] {
-  const gid = gegnerId(m);
+  const { zeile, letzte, duelle } = gegnerDaten(team, gegnerId(m), m.match_id, gegnerSpiele, 3);
   const zeilen: string[] = [];
-  const zeile = team.standings.flatMap(s => s.rows).find(r => r.teamId === gid);
   if (zeile) {
     zeilen.push(`Gegner: ${zeile.position}. Platz · ${zeile.won}-${zeile.drawn}-${zeile.lost} · ${zeile.goalsFor}:${zeile.goalsAgainst} Tore · ${zeile.points}:${2 * zeile.lost + zeile.drawn} Punkte`);
   }
-  if (gegnerSpiele) {
-    const letzte = gegnerSpiele
-      .filter(g => g.status === 'finished' && g.scoreHome !== null && g.scoreAway !== null && g.id !== m.match_id)
-      .sort((a, b) => b.startsAt.localeCompare(a.startsAt))
-      .slice(0, 3)
-      .map(g => {
-        const heim = g.homeId === gid;
-        const eigene = heim ? g.scoreHome! : g.scoreAway!;
-        const andere = heim ? g.scoreAway! : g.scoreHome!;
-        const zeichen = eigene > andere ? '✅' : eigene < andere ? '❌' : '➖';
-        return `${zeichen} ${g.scoreHome}:${g.scoreAway} ${heim ? 'gegen' : 'bei'} ${escapeHtml(heim ? g.awayName : g.homeName)}`;
-      });
-    if (letzte.length > 0) zeilen.push(`Zuletzt: ${letzte.join(' · ')}`);
+  if (letzte.length > 0) {
+    const eintraege = letzte.map(({ g, heim, eigene, andere }) => {
+      const zeichen = eigene > andere ? '✅' : eigene < andere ? '❌' : '➖';
+      return `${zeichen} ${g.scoreHome}:${g.scoreAway} ${heim ? 'gegen' : 'bei'} ${escapeHtml(heim ? g.awayName : g.homeName)}`;
+    });
+    zeilen.push(`Zuletzt: ${eintraege.join(' · ')}`);
   }
-  // Direktvergleich: alle bisherigen Duelle der Saison, nicht nur das Hinspiel.
-  const duelle = team.matches.filter(h => h.match_id !== m.match_id && (h.status === 'finished' || h.rated) && gegnerId(h) === gid
-    && h.score_home !== null && h.score_away !== null);
   if (duelle.length > 0) {
     const eintrag = duelle.map(h => `${standHeimGast(h.score_home, h.score_away)} (${h.is_home ? 'H' : 'A'})`);
     zeilen.push(`${duelle.length === 1 ? 'Hinspiel' : 'Bisher'}: ${eintrag.join(' · ')}`);
@@ -107,18 +115,21 @@ export function gegnerSteckbrief(team: HandballTeamView, m: HandballMatchView, g
   return zeilen;
 }
 
-export function textAnkuendigung(team: HandballTeamView, m: HandballMatchView, now = new Date(), gegnerSpiele: HandballMatch[] | null = null): string {
-  const start = new Date(m.starts_at);
-  const zeilen = [
-    `🤾 <b>${escapeHtml(team.name)}</b> spielt ${heuteOderDatum(start, now)} um ${ZEIT.format(start)} Uhr`,
-    m.is_home ? `gegen ${escapeHtml(gegnerVon(m))} (Heimspiel)` : `bei ${escapeHtml(gegnerVon(m))}`,
-  ];
+/** Der gemeinsame Rumpf von Ankündigung und Spieltagsgruß: Gegner, Halle, ggf. Wettbewerb und Steckbrief. */
+function spielText(team: HandballTeamView, m: HandballMatchView, kopf: string, wettbewerb: string | null, gegnerSpiele: HandballMatch[] | null): string {
+  const zeilen = [kopf, m.is_home ? `gegen ${escapeHtml(gegnerVon(m))} (Heimspiel)` : `bei ${escapeHtml(gegnerVon(m))}`];
   const halle = [m.venue_name, m.venue_address].filter(Boolean).join(', ');
   if (halle) zeilen.push(`📍 ${escapeHtml(halle)}`);
-  zeilen.push(escapeHtml(wo(m)));
+  if (wettbewerb !== null) zeilen.push(escapeHtml(wettbewerb));
   const steckbrief = gegnerSteckbrief(team, m, gegnerSpiele);
   if (steckbrief.length > 0) zeilen.push('', ...steckbrief);
   return zeilen.join('\n');
+}
+
+export function textAnkuendigung(team: HandballTeamView, m: HandballMatchView, now = new Date(), gegnerSpiele: HandballMatch[] | null = null): string {
+  const start = new Date(m.starts_at);
+  const kopf = `🤾 <b>${escapeHtml(team.name)}</b> spielt ${heuteOderDatum(start, now)} um ${ZEIT.format(start)} Uhr`;
+  return spielText(team, m, kopf, wo(m), gegnerSpiele);
 }
 
 const BERLIN_TAG = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', day: '2-digit', timeZone: 'Europe/Berlin' });
@@ -138,16 +149,8 @@ export function spieltagsGrussFaellig(m: HandballMatchView, now: Date): boolean 
 
 /** Der Morgengruß am Spieltag: wann, wo, gegen wen — und der Steckbrief des Gegners. */
 export function textSpieltag(team: HandballTeamView, m: HandballMatchView, gegnerSpiele: HandballMatch[] | null = null): string {
-  const start = new Date(m.starts_at);
-  const zeilen = [
-    `☀️ <b>Spieltag!</b> ${escapeHtml(team.name)} spielt heute um ${ZEIT.format(start)} Uhr`,
-    m.is_home ? `gegen ${escapeHtml(gegnerVon(m))} (Heimspiel)` : `bei ${escapeHtml(gegnerVon(m))}`,
-  ];
-  const halle = [m.venue_name, m.venue_address].filter(Boolean).join(', ');
-  if (halle) zeilen.push(`📍 ${escapeHtml(halle)}`);
-  const steckbrief = gegnerSteckbrief(team, m, gegnerSpiele);
-  if (steckbrief.length > 0) zeilen.push('', ...steckbrief);
-  return zeilen.join('\n');
+  const kopf = `☀️ <b>Spieltag!</b> ${escapeHtml(team.name)} spielt heute um ${ZEIT.format(new Date(m.starts_at))} Uhr`;
+  return spielText(team, m, kopf, null, gegnerSpiele);
 }
 
 /**
@@ -386,10 +389,6 @@ export function textEndstand(team: HandballTeamView, m: HandballMatchView, seite
   return zeilen.join('\n');
 }
 
-/**
- * Die Saisonbilanz aus dem gespeicherten Spielplan — Siege, Tore, Heim gegen
- * Auswärts, höchster Sieg, längste Serie. Nichts davon braucht einen Abruf.
- */
 /** Ein Bot-Text ohne Telegram-HTML — für den Cockpit-Tab, der Zeilen statt Markup zeigt. */
 export function alsKlartext(html: string): string[] {
   return html.replace(/<[^>]+>/g, '')
@@ -400,6 +399,35 @@ export function alsKlartext(html: string): string[] {
 /** 27,7 statt 27.7 — Zahlen im Bot sind deutsch. */
 export function komma(n: number): string {
   return n.toFixed(1).replace('.', ',');
+}
+
+/** Tore der eigenen Mannschaft und des Gegners in einem Spiel mit Stand. */
+const eigeneTore = (m: HandballMatchView) => (m.is_home ? m.score_home! : m.score_away!);
+const andereTore = (m: HandballMatchView) => (m.is_home ? m.score_away! : m.score_home!);
+const eigeneHz = (m: HandballMatchView) => (m.is_home ? m.halftime_home! : m.halftime_away!);
+const andereHz = (m: HandballMatchView) => (m.is_home ? m.halftime_away! : m.halftime_home!);
+
+/** Siege, Unentschieden, Niederlagen und Tore — für den Text und die Saisonkarte dieselbe Rechnung. */
+export function bilanz(spiele: HandballMatchView[]): { s: number; u: number; n: number; tf: number; ta: number } {
+  const s = spiele.filter(m => m.won === true).length;
+  const n = spiele.filter(m => m.won === false).length;
+  return { s, u: spiele.length - s - n, n, tf: spiele.reduce((a, m) => a + eigeneTore(m), 0), ta: spiele.reduce((a, m) => a + andereTore(m), 0) };
+}
+
+/** Der höchste Sieg; Wertungen sind keine Bestmarke. Null ohne einen Sieg. */
+export function hoechsterSieg(spiele: HandballMatchView[]): HandballMatchView | null {
+  const bester = spiele.filter(m => !m.rated).sort((a, b) => (eigeneTore(b) - andereTore(b)) - (eigeneTore(a) - andereTore(a)))[0];
+  return bester && eigeneTore(bester) > andereTore(bester) ? bester : null;
+}
+
+/** Die längste Serie der Spiele, die zählen, und die, die am Ende noch läuft. */
+function serien(spiele: HandballMatchView[], zaehlt: (m: HandballMatchView) => boolean): { laengste: number; laufend: number } {
+  let laufend = 0; let laengste = 0;
+  for (const m of spiele) {
+    laufend = zaehlt(m) ? laufend + 1 : 0;
+    laengste = Math.max(laengste, laufend);
+  }
+  return { laengste, laufend };
 }
 
 /**
@@ -413,23 +441,19 @@ export function textRekorde(team: HandballTeamView, spiele: HandballPlayerGame[]
   const mitWertung = ohneTestspiele(team.matches.filter(m => (m.status === 'finished' || m.rated) && m.score_home !== null && m.score_away !== null));
   const gespielt = mitWertung.filter(m => !m.rated);
   if (gespielt.length === 0) return `<b>${escapeHtml(team.name)}</b>\nNoch kein Spiel in dieser Saison — Rekorde gibt es ab dem ersten.`;
-  const eigene = (m: HandballMatchView) => (m.is_home ? m.score_home! : m.score_away!);
-  const andere = (m: HandballMatchView) => (m.is_home ? m.score_away! : m.score_home!);
   const wann = (m: HandballMatchView) => `${standHeimGast(m.score_home, m.score_away)} ${m.is_home ? 'gegen' : 'bei'} ${escapeHtml(gegnerVon(m))} (${datum(new Date(m.starts_at), now)})`;
   const nach = (f: (m: HandballMatchView) => number, richtung: 1 | -1) => [...gespielt].sort((a, b) => richtung * (f(b) - f(a)))[0];
   const zeilen = [`🏆 <b>${escapeHtml(team.name)}</b> — Rekorde der Saison`];
-  const sieg = nach(m => eigene(m) - andere(m), 1);
-  if (eigene(sieg) > andere(sieg)) zeilen.push(`Höchster Sieg: ${wann(sieg)}`);
-  const niederlage = nach(m => eigene(m) - andere(m), -1);
-  if (eigene(niederlage) < andere(niederlage)) zeilen.push(`Höchste Niederlage: ${wann(niederlage)}`);
-  zeilen.push(`Meiste eigene Tore: ${wann(nach(eigene, 1))}`);
-  zeilen.push(`Wenigste Gegentore: ${wann(nach(andere, -1))}`);
-  const torreich = nach(m => eigene(m) + andere(m), 1);
-  zeilen.push(`Torreichstes Spiel: ${wann(torreich)} — ${eigene(torreich) + andere(torreich)} Tore`);
+  const sieg = hoechsterSieg(gespielt);
+  if (sieg) zeilen.push(`Höchster Sieg: ${wann(sieg)}`);
+  const niederlage = nach(m => eigeneTore(m) - andereTore(m), -1);
+  if (eigeneTore(niederlage) < andereTore(niederlage)) zeilen.push(`Höchste Niederlage: ${wann(niederlage)}`);
+  zeilen.push(`Meiste eigene Tore: ${wann(nach(eigeneTore, 1))}`);
+  zeilen.push(`Wenigste Gegentore: ${wann(nach(andereTore, -1))}`);
+  const torreich = nach(m => eigeneTore(m) + andereTore(m), 1);
+  zeilen.push(`Torreichstes Spiel: ${wann(torreich)} — ${eigeneTore(torreich) + andereTore(torreich)} Tore`);
   const mitHz = gespielt.filter(m => m.halftime_home !== null && m.halftime_away !== null);
   if (mitHz.length > 0) {
-    const eigeneHz = (m: HandballMatchView) => (m.is_home ? m.halftime_home! : m.halftime_away!);
-    const andereHz = (m: HandballMatchView) => (m.is_home ? m.halftime_away! : m.halftime_home!);
     const beste = [...mitHz].sort((a, b) => (eigeneHz(b) - andereHz(b)) - (eigeneHz(a) - andereHz(a)))[0];
     zeilen.push(`Beste erste Halbzeit: ${standHeimGast(beste.halftime_home, beste.halftime_away)} ${beste.is_home ? 'gegen' : 'bei'} ${escapeHtml(gegnerVon(beste))}`);
   }
@@ -440,43 +464,29 @@ export function textRekorde(team: HandballTeamView, spiele: HandballPlayerGame[]
   }
   const siebener = [...spiele].sort((a, b) => b.sevenMeterGoals - a.sevenMeterGoals)[0];
   if (siebener && siebener.sevenMeterGoals > 1) zeilen.push(`Meiste Siebenmeter-Tore in einem Spiel: ${siebener.sevenMeterGoals} — ${escapeHtml(siebener.name)}`);
-  let serie = 0; let laengste = 0; let ohneNiederlage = 0; let laengsteOhne = 0;
-  for (const m of mitWertung) {
-    if (m.won === true) { serie++; laengste = Math.max(laengste, serie); } else serie = 0;
-    if (m.won !== false) { ohneNiederlage++; laengsteOhne = Math.max(laengsteOhne, ohneNiederlage); } else ohneNiederlage = 0;
-  }
-  const laeuft = serie === laengste && laengste > 0;
-  if (laengste > 1) zeilen.push(`Längste Siegesserie: ${laengste} Spiele${laeuft ? ' — läuft noch' : ''}`);
-  if (laengsteOhne > laengste && laengsteOhne > 1) zeilen.push(`Längste Serie ohne Niederlage: ${laengsteOhne} Spiele${ohneNiederlage === laengsteOhne ? ' — läuft noch' : ''}`);
+  const siege = serien(mitWertung, m => m.won === true);
+  const ohne = serien(mitWertung, m => m.won !== false);
+  if (siege.laengste > 1) zeilen.push(`Längste Siegesserie: ${siege.laengste} Spiele${siege.laufend === siege.laengste ? ' — läuft noch' : ''}`);
+  if (ohne.laengste > siege.laengste && ohne.laengste > 1) zeilen.push(`Längste Serie ohne Niederlage: ${ohne.laengste} Spiele${ohne.laufend === ohne.laengste ? ' — läuft noch' : ''}`);
   return zeilen.join('\n');
 }
 
+/**
+ * Die Saisonbilanz aus dem gespeicherten Spielplan — Siege, Tore, Heim gegen
+ * Auswärts, höchster Sieg, längste Serie. Nichts davon braucht einen Abruf.
+ */
 export function textSaison(team: HandballTeamView): string {
   const mitTests = team.matches.filter(m => (m.status === 'finished' || m.rated) && m.score_home !== null && m.score_away !== null);
   // Ohne Testspiele, damit die Bilanz zur Tabelle darunter passt (dort zählen sie nicht).
   const gespielt = ohneTestspiele(mitTests);
   const tests = mitTests.length - gespielt.length;
   if (gespielt.length === 0) return `<b>${escapeHtml(team.name)}</b>\nNoch kein Spiel in dieser Saison.`;
-  const eigene = (m: HandballMatchView) => (m.is_home ? m.score_home! : m.score_away!);
-  const andere = (m: HandballMatchView) => (m.is_home ? m.score_away! : m.score_home!);
-  const bilanz = (spiele: HandballMatchView[]) => {
-    const s = spiele.filter(m => m.won === true).length;
-    const n = spiele.filter(m => m.won === false).length;
-    const u = spiele.length - s - n;
-    const tf = spiele.reduce((a, m) => a + eigene(m), 0);
-    const ta = spiele.reduce((a, m) => a + andere(m), 0);
-    return { s, u, n, tf, ta };
-  };
   const alle = bilanz(gespielt);
   const heim = bilanz(gespielt.filter(m => m.is_home));
   const ausw = bilanz(gespielt.filter(m => !m.is_home));
   const punkte = alle.s * 2 + alle.u;
-  const bester = gespielt.filter(m => !m.rated).sort((a, b) => (eigene(b) - andere(b)) - (eigene(a) - andere(a)))[0];
-  let serie = 0; let laengste = 0; let laufend = 0;
-  for (const m of gespielt) {
-    if (m.won === true) { serie++; laengste = Math.max(laengste, serie); } else serie = 0;
-  }
-  for (let i = gespielt.length - 1; i >= 0 && gespielt[i].won === true; i--) laufend++;
+  const bester = hoechsterSieg(gespielt);
+  const { laengste, laufend } = serien(gespielt, m => m.won === true);
   const zeilen = [
     `<b>${escapeHtml(team.name)}</b> — Saison ${team.championship_name ? escapeHtml(team.championship_name) : ''}`.trimEnd(),
     `${gespielt.length} Spiel${gespielt.length === 1 ? '' : 'e'}: ${alle.s} Siege, ${alle.u} Unentschieden, ${alle.n} Niederlagen · ${punkte}:${gespielt.length * 2 - punkte} Punkte${tests > 0 ? ` · ohne ${tests} Testspiel${tests === 1 ? '' : 'e'}` : ''}`,
@@ -486,15 +496,13 @@ export function textSaison(team: HandballTeamView): string {
   // Der Schnitt je Halbzeit — nur aus Spielen, deren Halbzeitstand der Bot gesehen hat.
   const mitHz = gespielt.filter(m => m.halftime_home !== null && m.halftime_away !== null);
   if (mitHz.length > 0) {
-    const eigeneHz = (m: HandballMatchView) => (m.is_home ? m.halftime_home! : m.halftime_away!);
-    const andereHz = (m: HandballMatchView) => (m.is_home ? m.halftime_away! : m.halftime_home!);
     const n = mitHz.length;
     const hz1 = { f: mitHz.reduce((a, m) => a + eigeneHz(m), 0) / n, a: mitHz.reduce((a, m) => a + andereHz(m), 0) / n };
-    const hz2 = { f: mitHz.reduce((a, m) => a + eigene(m) - eigeneHz(m), 0) / n, a: mitHz.reduce((a, m) => a + andere(m) - andereHz(m), 0) / n };
+    const hz2 = { f: mitHz.reduce((a, m) => a + eigeneTore(m) - eigeneHz(m), 0) / n, a: mitHz.reduce((a, m) => a + andereTore(m) - andereHz(m), 0) / n };
     const basis = n < gespielt.length ? ` (${n} Spiel${n === 1 ? '' : 'e'} mit Halbzeitstand)` : '';
     zeilen.push(`1. Halbzeit Ø ${komma(hz1.f)}:${komma(hz1.a)} · 2. Halbzeit Ø ${komma(hz2.f)}:${komma(hz2.a)}${basis}`);
   }
-  if (bester && eigene(bester) > andere(bester)) {
+  if (bester) {
     zeilen.push(`Höchster Sieg: ${standHeimGast(bester.score_home, bester.score_away)} ${bester.is_home ? 'gegen' : 'bei'} ${escapeHtml(gegnerVon(bester))}`);
   }
   if (laengste > 1) zeilen.push(`Längste Siegesserie: ${laengste} Spiele${laufend === laengste ? ' — und sie läuft noch' : ''}`);
@@ -576,6 +584,13 @@ export function textSpiele(teams: HandballTeamView[], now = new Date()): string 
   return bloecke.join('\n\n');
 }
 
+const OHNE_NAMEN = /^Nr\. \d+$/;
+
+/** Der Nachname; „Nr. 22“ (Spieler ohne Namen) bleibt ganz, sonst stünde da nur eine zweite Zahl. */
+function kurzname(name: string): string {
+  return OHNE_NAMEN.test(name) ? name : name.split(' ').slice(-1)[0];
+}
+
 export function textErgebnisse(teams: HandballTeamView[], now = new Date(), schuetzen: (teamId: string) => Map<string, { name: string; goals: number }> = matchTopScorers): string {
   const bloecke = teams.map(team => {
     const gespielt = team.matches.filter(m => m.status === 'finished' || (m.rated && m.score_home !== null && m.score_away !== null)).slice(-5).reverse();
@@ -586,7 +601,7 @@ export function textErgebnisse(teams: HandballTeamView[], now = new Date(), schu
       const hz = m.halftime_home !== null && m.halftime_away !== null
         ? ` (HZ ${standHeimGast(m.halftime_home, m.halftime_away)})` : '';
       const b = beste.get(m.match_id);
-      const bester = b ? ` · ${escapeHtml(b.name.split(' ').slice(-1)[0])} ${b.goals}` : '';
+      const bester = b ? ` · ${escapeHtml(kurzname(b.name))} ${b.goals}` : '';
       return `${zeichen} ${datum(new Date(m.starts_at), now)} ${m.is_home ? 'H' : 'A'} ${escapeHtml(gegnerVon(m))} ${standHeimGast(m.score_home, m.score_away)}${m.rated ? ' (gewertet)' : ''}${hz}${bester}`;
     });
     return `<b>${escapeHtml(team.name)}</b> — letzte Ergebnisse\n${zeilen.join('\n')}`;
@@ -653,7 +668,8 @@ export function hilfeTastatur(): InlineKeyboard {
 export function spielerTastatur(stats: HandballPlayerStats[]): InlineKeyboard | null {
   const spieler = stats.filter(p => p.games > 0).sort((a, b) => a.number - b.number);
   if (spieler.length === 0) return null;
-  const knoepfe = spieler.map(p => knopf(`${p.number} ${p.name.split(' ').slice(-1)[0]}`, 'spieler', p.playerId));
+  // Ohne Namen heißt der Spieler schon „Nr. 22“ — die Nummer stünde sonst doppelt.
+  const knoepfe = spieler.map(p => knopf(OHNE_NAMEN.test(p.name) ? p.name : `${p.number} ${kurzname(p.name)}`, 'spieler', p.playerId));
   const zeilen: InlineKeyboard['inline_keyboard'] = [];
   for (let i = 0; i < knoepfe.length; i += 3) zeilen.push(knoepfe.slice(i, i + 3));
   return { inline_keyboard: zeilen };

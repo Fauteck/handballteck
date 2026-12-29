@@ -8,7 +8,7 @@
 
 import crypto from 'node:crypto';
 import { type BotCommand, setWebhook, setMyCommands, getMe, deleteMyCommands, type TelegramWebhookInfo, getWebhookInfo } from './telegramClient';
-import { botToken as configBotToken, inviteCode as configInviteCode, adminChatIds as configAdminChatIds, publicUrl as configPublicUrl } from '../config';
+import { botToken, inviteCode, adminChatIds, publicUrl } from '../config';
 import { db } from '../db';
 import { handball_bot_instance, handball_bot_subscriber, handball_bot_delivery, handball_bot_feedback } from '../db/schema';
 import { eq, gte, isNull } from 'drizzle-orm';
@@ -97,44 +97,14 @@ export const DEFAULT_LEAD: Lead = '1h';
  * alles ENV, siehe `config.ts`. In Todoteck stand der Token in der
  * Datenbank, samt einer Prüfung, für welche Instanz er gespeichert
  * wurde (ein eingespieltes Backup durfte den Prod-Bot nicht umbiegen).
- * Eine ENV wandert mit keinem Backup — die Prüfung ist hier gegenstandslos,
- * `botRegistrationState` sagt deshalb immer „für diese Instanz".
+ * Eine ENV wandert mit keinem Backup — die Prüfung ist hier gegenstandslos.
  */
-export function getHandballBotToken(): string | null {
-  return configBotToken();
-}
-
 export function isHandballBotEnabled(): boolean {
-  return getHandballBotToken() !== null;
-}
-
-export function inviteCode(): string | null {
-  return configInviteCode();
-}
-
-/** Die Admin-Chats aus der Konfiguration — leer, wenn keiner eingetragen ist. */
-export function adminChatIds(): Set<string> {
-  return configAdminChatIds();
+  return botToken() !== null;
 }
 
 export function istAdmin(chatId: string): boolean {
   return adminChatIds().has(chatId);
-}
-
-export function publicUrl(): string {
-  return configPublicUrl();
-}
-
-export interface HandballBotRegistrationState {
-  source: 'env' | null;
-  /** Ein Token aus der ENV gilt immer für diese Instanz. */
-  registeredHere: boolean;
-  /** Bleibt aus Todoteck-Zeiten: für welche Instanz ein gespeicherter Token galt — hier immer null. */
-  storedFor: string | null;
-}
-
-export function botRegistrationState(): HandballBotRegistrationState {
-  return getHandballBotToken() ? { source: 'env', registeredHere: true, storedFor: null } : { source: null, registeredHere: false, storedFor: null };
 }
 
 export interface HandballBotSecrets {
@@ -169,14 +139,9 @@ export function buildHandballWebhookUrl(pathSecret: string): string {
  */
 export let webhookZustand: { ok: boolean; error: string | null; at: string } | null = null;
 
-/** Nur für Tests und die Gesundheitsübersicht. */
-export function getHandballWebhookState(): { ok: boolean; error: string | null; at: string } | null {
-  return webhookZustand;
-}
-
 /** Webhook und Befehlsmenü registrieren, Bot-Namen merken. */
 export async function registerHandballBot(): Promise<{ url: string; username: string | null }> {
-  const token = getHandballBotToken();
+  const token = botToken();
   if (!token) throw new Error('Kein Bot-Token (TELEGRAM_BOT_TOKEN)');
   const secrets = ensureHandballBotSecrets();
   const url = buildHandballWebhookUrl(secrets.webhookPathSecret);
@@ -191,15 +156,36 @@ export async function registerHandballBot(): Promise<{ url: string; username: st
   webhookInfo = null;
   await setMyCommands(token, BOT_COMMANDS);
   try {
-    const ich = await getMe(token);
-    botIdentity.username = ich.username ?? null;
-    inlineAn = typeof ich.supports_inline_queries === 'boolean' ? ich.supports_inline_queries : null;
-  } catch {
+    await merkeBotIdentitaet(token);
+  } catch (err) {
     botIdentity.username = null;
     inlineAn = null;
+    serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Bot-Name nicht abrufbar — der nächste Takt versucht es wieder');
   }
   await adminMenueSetzen(token);
   return { url, username: botIdentity.username };
+}
+
+/** Bot-Name und Inline-Modus von Telegram holen (`getMe`). */
+async function merkeBotIdentitaet(token: string): Promise<void> {
+  const ich = await getMe(token);
+  botIdentity.username = ich.username ?? null;
+  inlineAn = typeof ich.supports_inline_queries === 'boolean' ? ich.supports_inline_queries : null;
+}
+
+/**
+ * Scheiterte `getMe` beim Start, fehlte der Weg zum Bot auf der Microsite bis zum
+ * nächsten Neustart. Der Takt holt den Namen deshalb nach — nur, wenn dieser
+ * Prozess den Webhook registriert hat.
+ */
+export async function holeBotNamenNach(): Promise<void> {
+  const token = botToken();
+  if (!token || botIdentity.username || !webhookZustand?.ok) return;
+  try {
+    await merkeBotIdentitaet(token);
+  } catch (err) {
+    serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Bot-Name weiter nicht abrufbar');
+  }
 }
 
 /** Ob der Inline-Modus im BotFather eingeschaltet ist (`getMe`) — null: in diesem Prozess nicht erfragt. */
@@ -254,31 +240,23 @@ async function adminMenueSetzen(token: string): Promise<void> {
 
 /** Das Admin-Menü neu setzen — nach einer Änderung der Admin-Chats. */
 export async function refreshHandballAdminMenu(): Promise<void> {
-  const token = getHandballBotToken();
+  const token = botToken();
   if (!token) return;
   await adminMenueSetzen(token);
 }
 
 /**
- * Webhook und Menü registrieren, die gemerkten Beschreibungen vergessen —
+ * Beim Serverstart: registrieren und die gemerkten Beschreibungen vergessen —
  * ein neuer Token kann ein anderer Bot sein, dessen Beschreibung der nächste
- * Lauf neu setzt statt „unverändert" anzunehmen. Ohne Token passiert nichts.
+ * Lauf neu setzt statt „unverändert“ anzunehmen (höchstens zwei Aufrufe je Start).
  */
-export async function activateHandballBot(): Promise<{ url: string; username: string | null } | null> {
-  if (!getHandballBotToken()) return null;
-  ensureHandballBotSecrets();
-  db.update(handball_bot_instance).set({ description_text: null, short_description_text: null }).where(eq(handball_bot_instance.id, 1)).run();
-  return registerHandballBot();
-}
-
-/** Beim Serverstart — mit der Instanz-Prüfung aus `botRegistrationState`. */
 export async function registerHandballBotAtBoot(): Promise<
   | { status: 'registered'; url: string; username: string | null }
   | { status: 'skipped'; reason: string }
 > {
-  const state = botRegistrationState();
-  if (state.source === null) return { status: 'skipped', reason: 'kein Bot-Token (TELEGRAM_BOT_TOKEN)' };
-  if (!state.registeredHere) return { status: 'skipped', reason: 'Token nicht für diese Instanz' };
+  if (!isHandballBotEnabled()) return { status: 'skipped', reason: 'kein Bot-Token (TELEGRAM_BOT_TOKEN)' };
+  ensureHandballBotSecrets();
+  db.update(handball_bot_instance).set({ description_text: null, short_description_text: null }).where(eq(handball_bot_instance.id, 1)).run();
   const r = await registerHandballBot();
   return { status: 'registered', ...r };
 }
@@ -403,7 +381,7 @@ export function istAbonnent(chatId: string): boolean {
 
 /** Wie alt die Auskunft von Telegram höchstens sein darf, bevor sie neu geholt wird. */
 const WEBHOOK_INFO_MAX_ALTER_MS = 10 * 60 * 1000;
-/** Ab so vielen wartenden Updates ist der Bot gelb — Telegram kommt nicht durch. */
+/** Ab so vielen wartenden Updates warnt `/status` — Telegram kommt nicht durch. */
 const WEBHOOK_STAU = 50;
 
 export let webhookInfo: { at: number; info: TelegramWebhookInfo | null; fehler: string | null } | null = null;
@@ -420,13 +398,12 @@ export function __resetHandballBotBasisForTests(): void {
 /**
  * `getWebhookInfo` höchstens alle zehn Minuten, im Prozess vorgehalten und
  * von gleichzeitigen Aufrufern geteilt. Aufgerufen nach jedem Abruf-Takt
- * (damit die Auskunft meist schon da ist), vor `/status` und vor der
- * Einstellungsseite. Ein Fehlschlag der Abfrage selbst heißt „unbekannt" — nie
- * rot allein deshalb.
+ * (damit die Auskunft meist schon da ist) und vor `/status`. Ein Fehlschlag
+ * der Abfrage selbst heißt „unbekannt“.
  */
 export async function refreshHandballWebhookInfo(now = Date.now()): Promise<void> {
-  const token = getHandballBotToken();
-  if (!token || !botRegistrationState().registeredHere) return;
+  const token = botToken();
+  if (!token) return;
   if (webhookInfo && now - webhookInfo.at < WEBHOOK_INFO_MAX_ALTER_MS) return;
   if (webhookInfoLaeuft) return webhookInfoLaeuft;
   webhookInfoLaeuft = (async () => {
@@ -441,40 +418,24 @@ export async function refreshHandballWebhookInfo(now = Date.now()): Promise<void
   return webhookInfoLaeuft;
 }
 
-export interface HandballWebhookBefund {
-  /** Rot: Telegram stellt nicht an diese Instanz zu. */
-  rot: string | null;
-  /** Gelb: Zustellfehler in den letzten 24 Stunden oder ein Stau. */
-  gelb: string | null;
-  /** Kurzform für `/status`. */
-  zeile: string;
-}
-
-/** Was die vorgehaltene Auskunft von Telegram sagt — ohne eigenen Aufruf. */
-export function handballWebhookBefund(now = Date.now()): HandballWebhookBefund {
-  if (!webhookInfo) return { rot: null, gelb: null, zeile: 'noch nicht nachgesehen' };
-  if (!webhookInfo.info) return { rot: null, gelb: null, zeile: `unbekannt (${webhookInfo.fehler ?? 'keine Antwort'})` };
+/** Was die vorgehaltene Auskunft von Telegram sagt, als Zeile für `/status` — ohne eigenen Aufruf. */
+export function handballWebhookBefund(now = Date.now()): string {
+  if (!webhookInfo) return 'noch nicht nachgesehen';
+  if (!webhookInfo.info) return `unbekannt (${webhookInfo.fehler ?? 'keine Antwort'})`;
   const info = webhookInfo.info;
   const erwartet = buildHandballWebhookUrl(ensureHandballBotSecrets().webhookPathSecret);
-  if (!info.url) {
-    return { rot: 'Telegram kennt keinen Webhook für diesen Bot — Dienst neu starten.', gelb: null, zeile: 'kein Webhook eingetragen' };
-  }
+  if (!info.url) return 'kein Webhook eingetragen';
   if (info.url !== erwartet) {
     let host = 'eine andere Adresse';
     try { host = new URL(info.url).host; } catch { /* bleibt allgemein */ }
-    return {
-      rot: `Der Webhook zeigt auf ${host}, nicht auf diese Instanz — ein anderer Server hat denselben Token registriert. Hier neu speichern holt ihn zurück.`,
-      gelb: null,
-      zeile: `zeigt auf ${host}`,
-    };
+    return `zeigt auf ${host}`;
   }
   const warnungen: string[] = [];
   if (info.last_error_date && now - info.last_error_date * 1000 < 24 * 60 * 60 * 1000) {
     warnungen.push(`Telegram meldet einen Zustellfehler (${ZEIT.format(new Date(info.last_error_date * 1000))} Uhr): ${info.last_error_message ?? 'ohne Text'}`);
   }
   if (info.pending_update_count > WEBHOOK_STAU) warnungen.push(`${info.pending_update_count} Updates warten bei Telegram`);
-  const gelb = warnungen.length > 0 ? warnungen.join(' · ') : null;
-  return { rot: null, gelb, zeile: gelb ? `stimmt, aber: ${gelb}` : 'stimmt' };
+  return warnungen.length > 0 ? `stimmt, aber: ${warnungen.join(' · ')}` : 'stimmt';
 }
 
 export function offeneRueckmeldungen() {

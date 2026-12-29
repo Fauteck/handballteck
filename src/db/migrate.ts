@@ -1,8 +1,7 @@
 /**
  * Migrationen: die SQL-Dateien unter `drizzle/`, in Dateireihenfolge, jede
- * genau einmal (Tabelle `migrations`). Alles darin ist idempotent geschrieben
- * (`CREATE TABLE IF NOT EXISTS`), damit ein halb gelaufener Start beim
- * nächsten Mal nicht an sich selbst scheitert.
+ * genau einmal (Tabelle `migrations`). Jede Datei läuft mit ihrem Eintrag in
+ * einer Transaktion, deshalb hinterlässt ein abgebrochener Start nichts Halbes.
  */
 import fs from 'node:fs';
 import path from 'node:path';

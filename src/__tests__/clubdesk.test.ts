@@ -119,7 +119,7 @@ describe('ClubDesk lesen', () => {
   it('liest Gruppenkacheln samt signierter Detailseite — nur Detailseiten derselben Seite', () => {
     expect(cd.parseGruppenkacheln(KINDERHANDBALL, 'kinderhandball')).toEqual([
       { groupId: '1000129', name: 'RTV D-Jugend 1 (2014/2015)', detailPfad: '/spielbetrieb/kinderhandball?b=1000223&c=GD1000129&s=djEtSeite1000129=', imageId: '1001003', signature: 'djEtG1001003=' },
-      { groupId: '1000130', name: 'RTV Minis', detailPfad: '/spielbetrieb/kinderhandball?b=1000223&c=GD1000130&s=djEtSeite1000130=', imageId: null, signature: null },
+      { groupId: '1000130', name: 'RTV Minis', detailPfad: '/spielbetrieb/kinderhandball?b=1000223&c=GD1000130&s=djEtSeite1000130=', imageId: null, signature: null, platzhalter: true },
     ]);
     expect(cd.parseGruppenkacheln(KINDERHANDBALL, 'andere-seite')).toEqual([]);
   });
@@ -334,7 +334,7 @@ describe('ClubDesk lesen', () => {
       for (const z of zeilen()) db.update(clubdesk_photo).set({ source_key: z.k.split('|')[1] }).where(eq(clubdesk_photo.id, z.id)).run();
       expect((await lauf()).geladen).toBe(0);
       expect(zeilen().every(z => z.k.startsWith('woelfe_1|'))).toBe(true);
-      // „RTV Minis“ hat kein Gruppenbild.
+      // „RTV Minis“ zeigt den Platzhalter; die Zeile der alten Seite geht.
       process.env.CLUBDESK_TEAMS = '75796=kinderhandball:1000130';
       expect((await lauf()).status).toBe('ok');
       expect(zeilen()).toEqual([]);
@@ -342,6 +342,84 @@ describe('ClubDesk lesen', () => {
       db.delete(clubdesk_photo).run();
       for (const k of ['CLUBDESK_URL', 'CLUBDESK_TEAMS', 'SITE_PHOTOS']) delete process.env[k];
     }
+  });
+
+  /** Zwei Läufe mit Freigabe und gespeichertem Gruppenbild, dann die geänderte Seite. */
+  async function mitGruppenbild(
+    zuordnung: string,
+    seiten: Record<string, string>,
+    test: (h: { lauf: () => Promise<unknown>; bilder: () => string[]; gemeldet: string[] }) => Promise<void>,
+  ): Promise<void> {
+    const [teamId] = zuordnung.split('=');
+    netz.seiten.clear();
+    for (const [p, html] of Object.entries(seiten)) netz.seiten.set(p, html);
+    Object.assign(process.env, { CLUBDESK_URL: 'https://verein.clubdesk.com', CLUBDESK_TEAMS: zuordnung, SITE_PHOTOS: `${teamId}=mannschaft`, TELEGRAM_BOT_TOKEN: '1:test', TELEGRAM_ADMIN_CHAT_IDS: '4711' });
+    const echt = global.fetch;
+    const gemeldet: string[] = [];
+    global.fetch = (async (_u: string, init: RequestInit) => { gemeldet.push(String(init.body)); return new Response('{"ok":true,"result":{"message_id":1}}'); }) as unknown as typeof fetch;
+    const { db } = await import('../db');
+    const { clubdesk_photo } = await import('../db/schema');
+    const bilder = () => db.select({ id: clubdesk_photo.id }).from(clubdesk_photo).all().map(r => r.id).filter(id => id.endsWith(':gruppe'));
+    const lauf = () => cd.clubdeskHolen(new Map([[teamId, 'Herren 1']]), true);
+    cd.__resetClubdeskForTests();
+    try {
+      await lauf();
+      expect(bilder()).toEqual([`${teamId}:gruppe`]);
+      await test({ lauf, bilder, gemeldet });
+    } finally {
+      global.fetch = echt;
+      db.delete(clubdesk_photo).run();
+      cd.__resetClubdeskForTests();
+      for (const k of ['CLUBDESK_URL', 'CLUBDESK_TEAMS', 'SITE_PHOTOS', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_ADMIN_CHAT_IDS']) delete process.env[k];
+    }
+  }
+
+  const KINDER_PFAD = '/spielbetrieb/kinderhandball';
+
+  it('löscht das Gruppenbild, sobald die Kachel den Platzhalter zeigt (COM-1-300)', async () => {
+    await mitGruppenbild('101234=kinderhandball:1000129', { [KINDER_PFAD]: KINDERHANDBALL }, async ({ lauf, bilder, gemeldet }) => {
+      netz.seiten.set(KINDER_PFAD, gruppenKachel('1000129', 'RTV D-Jugend 1', null));
+      await lauf();
+      expect(bilder()).toEqual([]);
+      expect(gemeldet).toEqual([]);
+    });
+  });
+
+  it('behält das Gruppenbild bei fehlender Kachel oder unlesbarem Bild und meldet es beim zweiten Mal (COM-1-300)', async () => {
+    await mitGruppenbild('101234=kinderhandball:1000129', { [KINDER_PFAD]: KINDERHANDBALL }, async ({ lauf, bilder, gemeldet }) => {
+      netz.seiten.set(KINDER_PFAD, '<h2>Neuer Aufbau</h2>');
+      await lauf();
+      expect(bilder()).toHaveLength(1);
+      expect(gemeldet).toHaveLength(0);
+      netz.seiten.set(KINDER_PFAD, gruppenKachel('1000129', 'RTV D-Jugend 1', '1001003').replace('fileservlet?', 'neuerweg?'));
+      await lauf();
+      expect(bilder()).toHaveLength(1);
+      await vi.waitFor(() => expect(gemeldet).toHaveLength(1));
+      expect(gemeldet[0]).toContain('Herren 1');
+    });
+  });
+
+  const TEAMS_UEBERSICHT = '/spielbetrieb/teams-und-tabellen';
+  const teamseiten = { [TEAMS_UEBERSICHT]: UEBERSICHT, [`${TEAMS_UEBERSICHT}/woelfe_1`]: TEAMSEITE };
+
+  it('behält das Gruppenbild ohne Übersichtseintrag und meldet es beim zweiten Mal (COM-1-300)', async () => {
+    await mitGruppenbild('75796=woelfe_1', teamseiten, async ({ lauf, bilder, gemeldet }) => {
+      netz.seiten.set(TEAMS_UEBERSICHT, '<html></html>');
+      await lauf();
+      expect(bilder()).toEqual(['75796:gruppe']);
+      expect(gemeldet).toHaveLength(0);
+      await lauf();
+      await vi.waitFor(() => expect(gemeldet).toHaveLength(1));
+      expect(bilder()).toEqual(['75796:gruppe']);
+    });
+  });
+
+  it('löscht das Gruppenbild, wenn die Übersicht den Platzhalter zeigt (COM-1-300)', async () => {
+    await mitGruppenbild('75796=woelfe_1', teamseiten, async ({ lauf, bilder }) => {
+      netz.seiten.set(TEAMS_UEBERSICHT, '<a href="https://verein.clubdesk.com/spielbetrieb/teams-und-tabellen/woelfe_1"><img class="cd-image-contain" src="webpage/images/group/placeholder-group.png" alt="" /></a>');
+      await lauf();
+      expect(bilder()).toEqual([]);
+    });
   });
 
   it('holt eine Gruppe vom Kinderhandball — immer als Jugend, ohne die Übersicht „Teams & Tabellen“', async () => {

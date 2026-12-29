@@ -56,7 +56,6 @@ describe('Tabelle als Bild', () => {
     expect(mitLogo).not.toContain('Telegram-Bot');
     // Sortiert nach Platz: die Wölfe stehen vor Siebengebirge.
     expect(svg.indexOf('Wölfe')).toBeLessThan(svg.indexOf('Siebengebirge'));
-    // Eigene Zeile: Türkis-Balken im Vereins-CD.
     // Balken der eigenen Zeile: der Akzent, so weit abgedunkelt, dass er 3:1 hält (`themeFor`).
     expect(svg).toContain(`fill="${themeFor(null).L.ownBar}"`);
     // Der lange Name ist gekürzt — und die Kürzung passt in die Spalte.
@@ -234,9 +233,9 @@ describe('Tendenz und nächster Gegner', () => {
     expect(ohne).not.toContain('▲');
     expect(ohne).not.toContain('nächster Gegner');
     // Weniger Spiele als die Spitze: Sp grau und die Fußzeile sagt es.
-    const ungleich = renderStandingsSvg({ competitionName: 'K', ownTeamId: '1', rows: [zeile(1, '1', 'A', 6), { ...zeile(2, '2', 'B', 4), played: 2 }] });
+    const ungleich = renderStandingsSvg({ competitionName: 'K', ownTeamId: '1', rows: [{ ...zeile(1, '1', 'A', 6), played: 8 }, { ...zeile(2, '2', 'B', 4), played: 7 }] });
     expect(ungleich).toContain('Spieltag noch nicht komplett');
-    expect(ungleich).toMatch(/fill="#5b6b73" text-anchor="end">2<\/text>/);
+    expect(ungleich).toMatch(/fill="#5b6b73" text-anchor="end">7<\/text>/);
   });
 });
 
@@ -267,7 +266,7 @@ describe('Diagramme', () => {
       points: [{ round: 1, position: 5, points: 2, teams: 10 }, { round: 2, position: 2, points: 4, teams: 10 }, { round: 3, position: 1, points: 6, teams: 10 }],
     });
     expect(svg).toContain('Tabellenplatz je Spieltag');
-    // Zehn Plätze auf der Achse, die Linie als Pfad, drei Punkte mit Platz darin.
+    // Zehn Plätze auf der Achse.
     expect(svg).toContain('>10.<');
     // Drei Punkte mit Platz darin, der letzte mit Glanz; Kurve und Fläche als Pfade.
     expect((svg.match(/<circle [^>]*r="13"/g) ?? []).length).toBe(3);
@@ -297,19 +296,19 @@ describe('Diagramme', () => {
     expect(svg).toContain('15 % · 3 Sp.');
     expect(svg).toContain('davon Siebenmeter · 200 Tore insgesamt');
     // Die Namensspalte wächst mit dem längsten Namen: „Tillmann Imre Standfuß" stand am 28.09.2026 als „Tillmann Imre Sta…" da.
-    const lang = renderScorersSvg({ teamName: 'X', scorers: [{ name: 'Tillmann Imre Standfuß', number: 24, goals: 12, sevenMeterGoals: 0, games: 3 }, { name: 'Eskil Lieck', number: 25, goals: 33, sevenMeterGoals: 5, games: 3 }], totalGoals: 106 });
+    const lang = renderScorersSvg({ teamName: 'X', scorers: [{ name: 'Tillmann Imre Standfuß', goals: 12, sevenMeterGoals: 0, games: 3 }, { name: 'Eskil Lieck', goals: 33, sevenMeterGoals: 5, games: 3 }], totalGoals: 106 });
     expect(lang).toContain('>Tillmann Imre Standfuß</text>');
     expect(lang).not.toContain('…');
     // Aber nicht grenzenlos: Ein absurd langer Name wird gekürzt, und der Balken behält seinen Platz.
-    const absurd = renderScorersSvg({ teamName: 'X', scorers: [{ name: 'Maximilian-Alexander Freiherr von und zu Siebengebirge-Thomasberg', number: 1, goals: 5, sevenMeterGoals: 0, games: 1 }], totalGoals: 5 });
+    const absurd = renderScorersSvg({ teamName: 'X', scorers: [{ name: 'Maximilian-Alexander Freiherr von und zu Siebengebirge-Thomasberg', goals: 5, sevenMeterGoals: 0, games: 1 }], totalGoals: 5 });
     expect(absurd).toMatch(/Maximilian-Alexander[^<]*…<\/text>/);
     // Ohne Tore: Hinweis statt Balken.
-    expect(renderScorersSvg({ teamName: 'X', scorers: [{ name: 'A', number: 1, goals: 0, sevenMeterGoals: 0, games: 1 }], totalGoals: 0 })).toContain('Noch kein Tor gespeichert');
+    expect(renderScorersSvg({ teamName: 'X', scorers: [{ name: 'A', goals: 0, sevenMeterGoals: 0, games: 1 }], totalGoals: 0 })).toContain('Noch kein Tor gespeichert');
   });
 
   it('zeichnet die Tore je Spiel eines Spielers mit Schnittlinie', async () => {
     const svg = renderPlayerChartSvg({
-      name: 'Eskil Lieck', number: 25, teamName: 'HSG Wölfe Voreifel', subtitle: 'Tore je Spiel',
+      name: 'Eskil Lieck', number: 25, subtitle: 'Tore je Spiel',
       games: [{ opponent: 'HV Erftstadt', dateLabel: 'Sa, 06.09.', goals: 12, isHome: true }, { opponent: 'TV Palmersheim II', dateLabel: 'So, 14.09.', goals: 8, isHome: false }],
     });
     expect(svg).toContain('Eskil Lieck (Nr. 25)');
@@ -368,8 +367,8 @@ describe('Vereinsfarben aus der Konfiguration', () => {
     const kader = renderRosterSvg({ teamName: 'A', players: [{ number: 7, name: 'X' }], staff: [], palette: rot });
     const spiel = renderFixtureSvg({ competitionName: 'Liga', homeName: 'A', awayName: 'B', ownIsHome: true, dateLabel: 'Sa.', timeLabel: '14:00 Uhr', palette: rot });
     const verlauf = renderPositionChartSvg({ teamName: 'A', points: [{ round: 1, position: 2, points: 2, teams: 4 }, { round: 2, position: 1, points: 4, teams: 4 }], palette: rot });
-    const torjaeger = renderScorersSvg({ teamName: 'A', scorers: [{ name: 'X', number: 7, goals: 5, sevenMeterGoals: 1, games: 2 }], totalGoals: 5, palette: rot });
-    const spieler = renderPlayerChartSvg({ name: 'X', number: 7, teamName: 'A', games: [{ opponent: 'B', dateLabel: 'Sa.', goals: 3, isHome: true }], palette: rot });
+    const torjaeger = renderScorersSvg({ teamName: 'A', scorers: [{ name: 'X', goals: 5, sevenMeterGoals: 1, games: 2 }], totalGoals: 5, palette: rot });
+    const spieler = renderPlayerChartSvg({ name: 'X', number: 7, games: [{ opponent: 'B', dateLabel: 'Sa.', goals: 3, isHome: true }], palette: rot });
     for (const [art, svg] of Object.entries({ tabelle, karte, kader, spiel, verlauf, torjaeger, spieler })) {
       expect(svg, art).toContain('#8b0000');
       expect(svg, art).not.toContain('#003e51');
@@ -409,7 +408,7 @@ describe('Saisonabschluss als Karte', () => {
 
   it('kommt ohne Tabelle, Torschützen und Verlauf aus', () => {
     const svg = renderSeasonSummarySvg({ teamName: 'A', competitionName: 'Liga', position: null, teams: null, won: 2, drawn: 0, lost: 1, goalsFor: 70, goalsAgainst: 60, points: 4, minusPoints: 2, palette: { accent: '#ff8800' } });
-    expect(svg).toContain('SAISON');
+    expect(svg).toContain('>SAISON</text>');
     expect(svg).not.toContain('MEISTER');
     expect(svg).not.toContain('Torschützenkönig');
     expect(svg).not.toContain('TABELLENPLATZ');

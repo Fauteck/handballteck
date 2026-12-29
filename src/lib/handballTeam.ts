@@ -2,7 +2,7 @@
  * Handball-Verfolgung: Spielplan, Tabelle, Kader, Logos und Torfolgen je
  * eingetragener Mannschaft — der Abruf bei handball.net (README §Abruf).
  *
- * Gebaut nach dem Muster der Darts-Favoriten (lib/dartsFavourites.ts), nur
+ * Gebaut nach dem Muster der Darts-Favoriten aus Todoteck, nur
  * ohne deren Kontingent-Sorge: handball.net kennt kein Kontingent, dafür
  * keinen Vertrag. Der Zuschnitt bleibt trotzdem sparsam, weil ein Aufruf,
  * der nichts bringt, auch bei einer freien Quelle ein Aufruf ist, den jemand
@@ -29,18 +29,17 @@
 import { and, eq, inArray, like, or } from 'drizzle-orm';
 import { db, sqlite } from '../db';
 import { handball_team_match, handball_standings, handball_roster, handball_match_player, handball_match_change, handball_team_logo, handball_opponent_form, handball_bot_sent } from '../db/schema';
-import { teamIds as configTeamIds, palette as configPalette, syncLiveIntervalMs, syncIntervalMs } from '../config';
+import { teamIds as configTeamIds, syncLiveIntervalMs, syncIntervalMs } from '../config';
 import { HANDBALL_KIND, HANDBALL_LABEL, fetchActiveSeason, fetchTeamMatches, fetchStandingsWithHistory, fetchRoster, fetchLineups, fetchMatchEventList, fetchMatchLive, klassifiziereHandballFehler, HandballEmptyError, HandballNichtDaError, HandballKeinSpielplanError, type HandballMatch, type HandballStandingRow, type HandballLineupSide, type HandballMatchEventItem, type HandballLineup, type HandballLiveSpieler } from './handballNetClient';
-import type { HandballPalette } from './handballTableImage';
 import { meldeBetreiber, entwarnung } from './alerts';
 import { laufendeSaison } from './handballSaison';
-import { KeyedBackoff, DEFAULT_LOG_THRESHOLD, AUTH_BACKOFF_MS, transientBackoffMs } from './pollerBackoff';
+import { KeyedBackoff, DEFAULT_LOG_THRESHOLD, AUTH_BACKOFF_MS, transientBackoffMs, type BackoffSnapshot } from './pollerBackoff';
 import { serviceLog } from './serviceLogger';
 import { TeilAbruf } from './teilAbruf';
 import type { HandballTeamView, HandballMatchView } from './handballSicht';
 import { anzeigeName } from './handballNamen';
 import { bewerteZeitzone, merkeAnwurfSchaetzung } from './handballZeitzone';
-import { alteLogosVerkleinern, logoGescheitert, logosNachholen } from './handballLogos';
+import { logoGescheitert, logosNachholen } from './handballLogos';
 
 /** Ab wann nach dem Anwurf nachgefasst wird: 2 × 25 Minuten plus Pause, minus etwas Luft. */
 const NACHFASSEN_AB_MS = 45 * 60 * 1000;
@@ -63,7 +62,7 @@ function nachfassenAb(): number {
  */
 export function liveFensterOffen(now = Date.now()): boolean {
   return db.select({ starts_at: handball_team_match.starts_at }).from(handball_team_match)
-    .where(and(inArray(handball_team_match.team_id, readTeamIds()), inArray(handball_team_match.status, ['scheduled', 'live', 'other']))).all().some(r =>
+    .where(and(inArray(handball_team_match.team_id, configTeamIds()), inArray(handball_team_match.status, ['scheduled', 'live', 'other']))).all().some(r =>
     now - Date.parse(r.starts_at) >= -LIVE_VORLAUF_MS
     && now - Date.parse(r.starts_at) < LIVE_BIS_MS);
 }
@@ -116,9 +115,13 @@ const AENDERUNG_MAX_ALTER_MS = 24 * 60 * 60 * 1000;
 /** Torfolgen beendeter Spiele je Takt — ein Aufruf je Spiel, einmalig (auch eine leere Antwort wird gespeichert). */
 const TORFOLGEN_JE_LAUF = 3;
 
-/** Für `/healthz` und die Einstellungsseite: Fehler-Serie und Backoff unter `getBackoffSnapshot('handball', 'team')`. */
-const backoff = new KeyedBackoff(DEFAULT_LOG_THRESHOLD, 'handball');
+const backoff = new KeyedBackoff();
 const BACKOFF_KEY = 'team';
+
+/** Für `/healthz` und die Einstellungsseite: Fehler-Serie, Backoff-Fenster und letzter Erfolg — null vor dem ersten Lauf. */
+export function handballBackoffStand(): BackoffSnapshot | null {
+  return backoff.snapshot(BACKOFF_KEY);
+}
 let lastError: string | null = null;
 /** Wie der letzte gescheiterte Lauf endete — das meldet ein Lauf, der im Backoff übersprungen wird. */
 let letzterFehlerStatus: 'auth_error' | 'transient_error' = 'transient_error';
@@ -202,11 +205,11 @@ export function abrufsperrenAufheben(): void {
 }
 
 export function getHandballHealth(): { lastError: string | null } {
-  const leer = readTeamIds().filter(t => leereMannschaften.has(t));
+  const leer = configTeamIds().filter(t => leereMannschaften.has(t));
   if (lastError || leer.length > 0) return { lastError: lastError ?? leerText(leer) };
   if (ohneTabelle.size === 0) return { lastError: null };
   // Eine Staffel der Vorsaison ruft niemand mehr ab — sie bliebe sonst bis zum Neustart als Fehler stehen.
-  const aktuelle = new Set(readTeamIds().flatMap(phasenVon).map(p => p.phaseId));
+  const aktuelle = new Set(configTeamIds().flatMap(phasenVon).map(p => p.phaseId));
   const namen = [...ohneTabelle].filter(([phaseId]) => aktuelle.has(phaseId)).map(([, name]) => name);
   return { lastError: namen.length > 0 ? `Tabelle nicht aktuell: ${namen.join(', ')} — der Abruf versucht es weiter.` : null };
 }
@@ -215,19 +218,6 @@ function berlinDay(now = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', {
     timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit',
   }).format(now);
-}
-
-export function readTeamIds(): string[] {
-  return configTeamIds();
-}
-
-/**
- * Die Vereinsfarben aus der Konfiguration (`PRIMARY_COLOR`, `SECONDARY_COLOR`,
- * `ACCENT_COLOR`, je `#rrggbb`). Was fehlt oder nicht passt, bleibt leer —
- * `themeFor` setzt dann die Wölfe-Farben ein.
- */
-export function readPalette(): Partial<HandballPalette> {
-  return configPalette();
 }
 
 /** Was der Kalender von einem Spiel zeigt: Termin, Halle, Namen und ob es verschoben oder abgesetzt ist. */
@@ -563,14 +553,14 @@ export const SAISONKARTE_MIN_ALTER_MS = 12 * 60 * 60 * 1000;
  * aus raus. Ein verlegtes
  * Nachholspiel hält die Saison offen, auch wenn es erst im Juni ist.
  */
-export function saisonVorbei(team: Pick<HandballTeamView, 'matches'>, now = new Date()): { vorbei: boolean; frisch: boolean; letztes: string | null } {
+export function saisonVorbei(team: Pick<HandballTeamView, 'matches'>, now = new Date()): { vorbei: boolean; frisch: boolean } {
   const spiele = team.matches;
   const fertig = (m: HandballMatchView) => m.status === 'finished' || m.status === 'cancelled' || m.rated;
   const gespielt = spiele.filter(m => m.status === 'finished' || m.rated);
-  if (spiele.length === 0 || gespielt.length === 0 || !spiele.every(fertig)) return { vorbei: false, frisch: false, letztes: null };
+  if (spiele.length === 0 || gespielt.length === 0 || !spiele.every(fertig)) return { vorbei: false, frisch: false };
   const letztes = gespielt.map(m => m.starts_at).sort().at(-1)!;
   const alter = now.getTime() - Date.parse(letztes);
-  return { vorbei: true, frisch: alter >= SAISONKARTE_MIN_ALTER_MS && alter <= SAISONKARTE_MAX_ALTER_MS, letztes };
+  return { vorbei: true, frisch: alter >= SAISONKARTE_MIN_ALTER_MS && alter <= SAISONKARTE_MAX_ALTER_MS };
 }
 
 /** Halbzeitstand am Spiel merken — aus der Torfolge, gesehen vom Live-Takt oder, wenn der aus ist, vom Bot. */
@@ -618,7 +608,8 @@ async function torfolgenNachholen(teamId: string): Promise<number> {
     } catch (err) {
       fetched++;
       const message = err instanceof Error ? err.message : String(err);
-      if (/HTTP 404/.test(message)) setzeTorfolge(teamId, r.match_id, []);
+      // Nicht über den Text: Auch ein 404 der Startseite beim Token-Abruf nennt „HTTP 404“.
+      if (err instanceof HandballNichtDaError) setzeTorfolge(teamId, r.match_id, []);
       else serviceLog.warn({ err: message }, `[handball] Torfolge für Spiel ${r.match_id} nicht abrufbar`);
     }
   }
@@ -724,13 +715,14 @@ async function gegnerSpielplanHolen(teamId: string, seasonId: number, schon: Set
     .filter(r => r.status === 'scheduled' && Date.parse(r.starts_at) + NACHFASSEN_BIS_MS > jetzt)
     .sort((a, b) => a.starts_at.localeCompare(b.starts_at))[0];
   const teil = `gegner:${teamId}`;
-  teile.erledigt(teil);
-  if (!naechstes) return 0;
+  // Erledigt erst, wo nichts mehr zu holen ist: Sonst begänne der Versuchszähler bei jedem Fehlschlag neu.
+  const fertig = () => { teile.erledigt(teil); return 0; };
+  if (!naechstes) return fertig();
   const gegner = naechstes.home_id === teamId ? naechstes.away_id : naechstes.home_id;
   // Testspiele gegen Mannschaften außerhalb von handball.net tragen die ID 0 — die Quelle antwortet darauf mit 422.
-  if (!gegner || gegner === '0') return 0;
+  if (!gegner || gegner === '0') return fertig();
   // Derselbe Gegner zweier Mannschaften (oder zweimal im selben Lauf): einmal holen.
-  if (schon.has(gegner)) return 0;
+  if (schon.has(gegner)) return fertig();
   schon.add(gegner);
   try {
     const spiele = await fetchTeamMatches(gegner, seasonId);
@@ -739,6 +731,7 @@ async function gegnerSpielplanHolen(teamId: string, seasonId: number, schon: Set
       .values({ team_id: gegner, season_id: seasonId, payload: JSON.stringify(spiele), fetched_at: now })
       .onConflictDoUpdate({ target: handball_opponent_form.team_id, set: { season_id: seasonId, payload: JSON.stringify(spiele), fetched_at: now } })
       .run();
+    teile.erledigt(teil);
   } catch (err) {
     teilGescheitert(teil, err);
     serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[handball] Spielplan des Gegners ${gegner} nicht abrufbar`);
@@ -747,12 +740,12 @@ async function gegnerSpielplanHolen(teamId: string, seasonId: number, schon: Set
 }
 
 /** Der gespeicherte Spielplan eines Gegners — null, solange der Tageslauf ihn nie geholt hat. */
-export function opponentFormFor(opponentId: string): { matches: HandballMatch[]; fetched_at: string } | null {
+export function opponentFormFor(opponentId: string): { matches: HandballMatch[] } | null {
   const row = db.select().from(handball_opponent_form).where(eq(handball_opponent_form.team_id, opponentId)).get();
   if (!row) return null;
   try {
     const roh = JSON.parse(row.payload) as unknown;
-    return Array.isArray(roh) ? { matches: roh as HandballMatch[], fetched_at: row.fetched_at } : null;
+    return Array.isArray(roh) ? { matches: roh as HandballMatch[] } : null;
   } catch {
     return null;
   }
@@ -824,7 +817,7 @@ const TABELLE_WARTET_MS = 24 * 60 * 60 * 1000;
 function tabelleHinkt(phaseId: number, jetzt: number): boolean {
   const tabelle = db.select().from(handball_standings).where(eq(handball_standings.phase_id, phaseId)).get();
   if (!tabelle) return false;
-  const eigene = readTeamIds();
+  const eigene = configTeamIds();
   let zeilen: HandballStandingRow[];
   try { zeilen = JSON.parse(tabelle.payload) as HandballStandingRow[]; } catch { return false; }
   const beendet = db.select().from(handball_team_match)
@@ -968,7 +961,7 @@ const TEAM_FEHLER_JE_LAUF = 2;
  * den Knopf „Jetzt abrufen“ der Einstellungsseite — und das Backoff-Fenster.
  */
 export async function syncHandballTeams(force = false): Promise<HandballSyncResult> {
-  const teams = readTeamIds();
+  const teams = configTeamIds();
   if (teams.length === 0) return { status: 'not_configured', teams: 0, fetched: 0 };
   // PRF-2-006: Nach einem 403 (30 min) oder Ausfall (gestaffelt 1 bis 10 min) fragt der Takt handball.net nicht
   // erneut — vorher wiederholte jeder Takt den Abruf, im Live-Fenster jede Minute. Ein Lauf von
@@ -986,7 +979,7 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
   const alleZeilen = db.select().from(handball_team_match).all();
   // `updated_at` ist UTC, `heute` der Berliner Tag — beide im selben
   // Kalender vergleichen, sonst läuft der Tageslauf zwischen 0 und 2 Uhr
-  // bei jedem Takt erneut (die Lehre aus lib/dartsFavourites.ts).
+  // bei jedem Takt erneut.
   // Je Mannschaft: Eine später in TEAM_IDS ergänzte Mannschaft wartet sonst
   // bis zum nächsten Tag, weil die erste heute schon Zeilen hat.
   const heuteGeholt = new Set(alleZeilen.filter(r => berlinDay(new Date(r.updated_at)) === heute).map(r => r.team_id));
@@ -1070,9 +1063,6 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
       fetched += await logosNachholen(teamId);
       fetched += await torfolgenNachholen(teamId);
     }
-    try { await alteLogosVerkleinern(); } catch (err) {
-      serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[handball] Logos nicht verkleinert');
-    }
 
     // --- Teil 2: am Spieltag nachfassen ---------------------------------------
     // Nur für Mannschaften, deren Spiel läuft oder durch sein müsste. An
@@ -1131,7 +1121,8 @@ export async function syncHandballTeams(force = false): Promise<HandballSyncResu
     // sofort; ein Zucken der Leitung erst ab dem dritten Lauf, wie in Todoteck
     // — nur geht die Meldung hier an die Admin-Chats des Bots (lib/alerts.ts).
     if (isAuth || consecutiveFailures >= DEFAULT_LOG_THRESHOLD) {
-      void meldeBetreiber(HANDBALL_KIND, HANDBALL_LABEL, `${isAuth ? 'Zugangsfehler' : `Vorübergehender Fehler (#${consecutiveFailures})`}: ${message}`);
+      // Ohne den Zähler: Sonst wäre jeder Text neu und die Entprellung in alerts.ts wirkungslos.
+      void meldeBetreiber(HANDBALL_KIND, HANDBALL_LABEL, `${isAuth ? 'Zugangsfehler' : 'Vorübergehender Fehler'}: ${message}`);
     }
     return { status, teams: teams.length, fetched, detail: message };
   }

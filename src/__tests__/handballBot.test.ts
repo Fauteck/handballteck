@@ -37,25 +37,19 @@ function antwort(body: unknown, status = 200): Response {
 
 /** Ein fetch nur für die Aufstellung; alles andere kommt aus der Datenbank. */
 function aufstellungsQuelle(players: Array<Record<string, unknown>>) {
-  const f = vi.fn().mockImplementation((url: string) => {
-    const u = String(url);
-    if (!u.includes('/api/new/')) return Promise.resolve(antwort('<html><head><meta name="client-token" content="tok"></head></html>'));
-    if (u.includes('/lineups')) {
-      return Promise.resolve(antwort({ data: {
-        local: { team: { id: 96254, name: 'HSG WÖLFE VOREIFEL' }, players, staff: [{ number: 0, is_staff: true }] },
-        visitor: { team: { id: 96300, name: 'HV ERFTSTADT' }, players: [], staff: [] },
-      } }));
-    }
-    return Promise.resolve(antwort({ error: 'nope' }, 404));
-  });
-  global.fetch = f as unknown as typeof fetch;
-  return f;
+  return quelle({ '/lineups': { data: {
+    local: { team: { id: 96254, name: 'HSG WÖLFE VOREIFEL' }, players, staff: [{ number: 0, is_staff: true }] },
+    visitor: { team: { id: 96300, name: 'HV ERFTSTADT' }, players: [], staff: [] },
+  } } });
 }
 
+/** `deps` kennt nur den Textweg; `mitBild` dazu ein sendPhoto, das nach `fotos` schreibt. */
 function sammler() {
   const gesendet: Array<{ chatId: string; text: string; keyboard?: unknown }> = [];
   const deps = { send: vi.fn(async (chatId: string, text: string, keyboard?: unknown) => { gesendet.push({ chatId, text, keyboard }); }) };
-  return { deps, gesendet };
+  const fotos: Array<{ chatId: string; png: Buffer; caption: string; filename?: string; keyboard?: unknown }> = [];
+  const mitBild = { ...deps, sendPhoto: vi.fn(async (chatId: string, png: Buffer, caption: string, filename?: string, keyboard?: unknown) => { fotos.push({ chatId, png, caption, filename, keyboard }); }) };
+  return { deps, gesendet, fotos, mitBild };
 }
 
 function update(text: string, chatId: number | string = 4711, updateId = Math.floor(Math.random() * 1e9)) {
@@ -83,25 +77,10 @@ function quelle(routen: Record<string, unknown>) {
   return f;
 }
 
-/**
- * Die Konfiguration kommt aus der Umgebung (config.ts). `extra` nimmt die
- * alten Feldnamen der Todoteck-Dienste-Zeile entgegen, damit die Tests
- * lesbar bleiben; `token` setzt TELEGRAM_BOT_TOKEN.
- */
-function trageTeamEin(extra: Record<string, unknown> = {}, token: string | null = null) {
-  const setze = (name: string, wert: unknown) => { if (wert === undefined || wert === null || wert === '') delete process.env[name]; else process.env[name] = String(wert); };
-  setze('TEAM_IDS', extra.team_ids ?? TEAM);
-  setze('TELEGRAM_INVITE_CODE', extra.bot_invite_code);
-  setze('TELEGRAM_ADMIN_CHAT_IDS', extra.bot_admin_chat_id);
-  setze('BOT_AUTO_DESCRIPTION', extra.bot_auto_description);
-  setze('PRIMARY_COLOR', extra.primary_color);
-  setze('SECONDARY_COLOR', extra.secondary_color);
-  setze('ACCENT_COLOR', extra.accent_color);
-  setze('TELEGRAM_BOT_TOKEN', token);
-}
-
-function konfigurationLeeren() {
+/** Die Konfiguration kommt aus der Umgebung (config.ts): alles leeren, was ein Test setzt, dann `umgebung` eintragen. */
+function trageTeamEin(umgebung: Record<string, string> = {}) {
   for (const name of ['TEAM_IDS', 'TELEGRAM_INVITE_CODE', 'TELEGRAM_ADMIN_CHAT_IDS', 'BOT_AUTO_DESCRIPTION', 'PRIMARY_COLOR', 'SECONDARY_COLOR', 'ACCENT_COLOR', 'TELEGRAM_BOT_TOKEN']) delete process.env[name];
+  Object.assign(process.env, { TEAM_IDS: TEAM, ...umgebung });
 }
 
 /** Telegram-API und handball.net-Seite in einem fetch — zählt die Telegram-Methoden. */
@@ -184,7 +163,6 @@ beforeEach(async () => {
   // Kein echtes Netz im Test: Ein Abruf, den kein Test vorsieht, scheitert sofort statt
   // je nach Umgebung bei handball.net zu landen (in CI langsam bis zum Timeout).
   global.fetch = vi.fn().mockRejectedValue(new Error('Kein Netz im Test')) as unknown as typeof fetch;
-  konfigurationLeeren();
   dbRef.delete(schemaRef.handball_bot_instance).run();
   dbRef.delete(schemaRef.handball_team_match).run();
   dbRef.delete(schemaRef.handball_standings).run();
@@ -218,7 +196,7 @@ describe('Abonnieren', () => {
   });
 
   it('fragt bei mehreren Mannschaften zuerst, welche — und meldet bis dahin nichts', async () => {
-    trageTeamEin({ team_ids: `${TEAM},75796` });
+    trageTeamEin({ TEAM_IDS: `${TEAM},75796` });
     const { deps, gesendet } = sammler();
     await bot.handleHandballUpdate(update('/start'), deps);
     expect(bot.listSubscribers()[0].teamIds).toEqual([]);
@@ -244,7 +222,7 @@ describe('Abonnieren', () => {
   });
 
   it('lässt bestehende Abonnenten ohne Auswahl bei allen Mannschaften', async () => {
-    trageTeamEin({ team_ids: `${TEAM},75796` });
+    trageTeamEin({ TEAM_IDS: `${TEAM},75796` });
     dbRef.insert(schemaRef.handball_bot_subscriber).values({ chat_id: '4711', name: 'Alt', subscribed_at: '2026-09-01T00:00:00Z', last_seen_at: '2026-09-01T00:00:00Z' }).run();
     const { deps } = sammler();
     await bot.handleHandballUpdate(update('/start'), deps);
@@ -316,9 +294,7 @@ describe('Befehle', () => {
   it('/kader geht als Bild, wenn ein Bild-Weg da ist — mit Textfassung als Rückfall', async () => {
     abonniere();
     legeKader();
-    const fotos: Array<{ chatId: string; png: Buffer; caption: string; filename?: string }> = [];
-    const { deps, gesendet } = sammler();
-    const mitBild = { ...deps, sendPhoto: vi.fn(async (chatId: string, png: Buffer, caption: string, filename?: string) => { fotos.push({ chatId, png, caption, filename }); }) };
+    const { deps, gesendet, fotos, mitBild } = sammler();
     await bot.handleHandballUpdate(update('/kader'), mitBild);
     expect(fotos).toHaveLength(1);
     expect(fotos[0].png.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
@@ -334,9 +310,7 @@ describe('Befehle', () => {
 
   it('/kader ohne geholten Kader sagt das als Text, auch mit Bild-Weg', async () => {
     abonniere();
-    const fotos: Buffer[] = [];
-    const { deps, gesendet } = sammler();
-    const mitBild = { ...deps, sendPhoto: vi.fn(async (_c: string, png: Buffer) => { fotos.push(png); }) };
+    const { gesendet, fotos, mitBild } = sammler();
     await bot.handleHandballUpdate(update('/kader'), mitBild);
     expect(fotos).toHaveLength(0);
     expect(gesendet[0].text).toContain('Kader noch nicht geholt');
@@ -347,7 +321,7 @@ describe('Befehle', () => {
     const m = {
       ics_sequence: 0, match_id: 'm1', season_id: 2627, starts_at: new Date().toISOString(), status: 'scheduled', status_name: '', is_live: false, live: null, round: 1, competition_name: 'Kreisoberliga mB',
       home_id: TEAM, home_name: 'HSG Wölfe Voreifel', away_id: '96300', away_name: 'HV Erftstadt', is_home: true, score_home: null, score_away: null, won: null, rated: false,
-      halftime_home: null, halftime_away: null, venue_name: null, venue_address: null, venue_lat: null, venue_lon: null, report_url: null, report_text: null, events: null, url: 'u', phase_id: 12800,
+      halftime_home: null, halftime_away: null, venue_name: null, venue_address: null, venue_lat: null, venue_lon: null, report_url: null, events: null, url: 'u', phase_id: 12800,
     };
     const seite = { teamId: TEAM, teamName: 'HSG Wölfe Voreifel', staffCount: 0, players: [{ playerId: 'x', number: 7, isGoalkeeper: false, isCaptain: false, goals: 0, sevenMeterGoals: 0, sevenMeterAttempts: 0, twoMinutes: 0 }] };
     expect(bot.textAufstellung(team, m, seite)).toContain('Namen fehlen noch');
@@ -357,9 +331,7 @@ describe('Befehle', () => {
     abonniere();
     legeSpiel();
     legeTabelle();
-    const fotos: Array<{ chatId: string; png: Buffer; caption: string }> = [];
-    const { deps, gesendet } = sammler();
-    const mitBild = { ...deps, sendPhoto: vi.fn(async (chatId: string, png: Buffer, caption: string) => { fotos.push({ chatId, png, caption }); }) };
+    const { deps, gesendet, fotos, mitBild } = sammler();
     await bot.handleHandballUpdate(update('/tabelle'), mitBild);
     expect(fotos).toHaveLength(1);
     // PNG-Signatur.
@@ -522,9 +494,7 @@ describe('Meldungen', () => {
     legeSpiel({ starts_at: new Date(Date.now() - 90 * 60 * 1000).toISOString(), status: 'finished', score_home: 30, score_away: 22, halftime_home: 15, halftime_away: 11 });
     legeKader();
     aufstellungsQuelle([{ player: { id: 'p-lieck' }, number: 25, goals: 7 }]);
-    const fotos: Array<{ png: Buffer; caption: string; filename?: string }> = [];
-    const { deps, gesendet } = sammler();
-    const mitBild = { ...deps, sendPhoto: vi.fn(async (_c: string, png: Buffer, caption: string, filename?: string) => { fotos.push({ png, caption, filename }); }) };
+    const { deps, gesendet, fotos, mitBild } = sammler();
     await bot.pushHandballBot(new Date(), mitBild);
     expect(fotos).toHaveLength(1);
     expect(fotos[0].filename).toBe('endstand.png');
@@ -629,8 +599,7 @@ describe('Zweite Runde: Halbzeit, Bericht, Verlegung, Route, Steckbrief', () => 
 
   it('schickt nach dem Endstand keinen Spielbericht mehr; /bericht nennt nur den Bogen', async () => {
     abonniere();
-    legeSpiel({ starts_at: new Date(Date.now() - 90 * 60 * 1000).toISOString(), status: 'finished', score_home: 30, score_away: 22, report_url: 'https://handball360.isquad.de/pdf?id=1',
-      report_text: 'Einleitung.\n\n## Fazit\n\nVerdient gewonnen.' });
+    legeSpiel({ starts_at: new Date(Date.now() - 90 * 60 * 1000).toISOString(), status: 'finished', score_home: 30, score_away: 22, report_url: 'https://handball360.isquad.de/pdf?id=1' });
     const f = quelle({
       '/lineups': { data: { local: { team: { id: 96254, name: 'HSG WÖLFE VOREIFEL' }, players: [{ player: { id: 'p-x' }, number: 9, goals: 3 }], staff: [] }, visitor: { team: { id: 96300, name: 'HV ERFTSTADT' }, players: [], staff: [] } } },
       '/additional-info': { data: [{ chronicle: '<h2>Erste Halbzeit</h2><p>Früh in Führung.</p>' }] },
@@ -700,7 +669,7 @@ describe('Zweite Runde: Halbzeit, Bericht, Verlegung, Route, Steckbrief', () => 
     const knoepfe = (gesendet[0].keyboard as { inline_keyboard: Array<Array<{ text: string; callback_data: string }>> }).inline_keyboard.flat();
     expect(knoepfe.map(k => `${k.text}=${k.callback_data}`)).toEqual(['21 Raab=cmd:spieler:p-raab', '25 Lieck=cmd:spieler:p-lieck']);
     // Der Knopf holt die Bilanz über die ID.
-    await bot.handleHandballUpdate({ update_id: 991, callback_query: { id: 'cb1', from: { id: 4711, first_name: 'Kumpel' }, message: { message_id: 5, chat: { id: 4711, type: 'private' } }, data: 'cmd:spieler:p-raab' } } as never, deps);
+    await bot.handleHandballUpdate({ update_id: 991, callback_query: { id: 'cb1', from: { id: 4711, first_name: 'Kumpel' }, message: { message_id: 5, chat: { id: 4711, type: 'private' } }, data: 'cmd:spieler:p-raab' } }, deps);
     expect(gesendet[gesendet.length - 1].text).toContain('<b>Jan Raab</b> (Nr. 21)');
   });
 
@@ -716,9 +685,7 @@ describe('Zweite Runde: Halbzeit, Bericht, Verlegung, Route, Steckbrief', () => 
       { id: `${TEAM}:m2:p-lieck`, team_id: TEAM, match_id: 'm2', player_id: 'p-lieck', number: 25, is_goalkeeper: false, goals: 12, seven_meter_goals: 0, seven_meter_attempts: 0, two_minutes: 0, updated_at: now },
       { id: `${TEAM}:m1:p-raab`, team_id: TEAM, match_id: 'm1', player_id: 'p-raab', number: 21, is_goalkeeper: false, goals: 2, seven_meter_goals: 0, seven_meter_attempts: 0, two_minutes: 0, updated_at: now },
     ]).run();
-    const fotos: Array<{ caption: string; filename?: string }> = [];
-    const { deps, gesendet } = sammler();
-    const mitBild = { ...deps, sendPhoto: vi.fn(async (_c: string, _p: Buffer, caption: string, filename?: string) => { fotos.push({ caption, filename }); }) };
+    const { gesendet, fotos, mitBild } = sammler();
     await bot.handleHandballUpdate(update('/spieler lieck'), mitBild);
     expect(fotos[0].filename).toBe('spieler.png');
     expect(fotos[0].caption).toContain('<b>Eskil Lieck</b> (Nr. 25)');
@@ -777,10 +744,10 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
   it('kündigt je Chat zu seiner Zeit an — 1h, 3h, Vorabend, aus — und Endstände gehen an alle', async () => {
     abonniere('eins'); abonniere('drei'); abonniere('abend'); abonniere('aus'); abonniere('ergebnisse');
     const { deps, gesendet } = sammler();
-    await bot.handleHandballUpdate(update('/erinnerung 3h', 'drei' as never), deps);
-    await bot.handleHandballUpdate(update('/erinnerung abend', 'abend' as never), deps);
-    await bot.handleHandballUpdate(update('/erinnerung aus', 'aus' as never), deps);
-    await bot.handleHandballUpdate(update('/modus ergebnisse', 'ergebnisse' as never), deps);
+    await bot.handleHandballUpdate(update('/erinnerung 3h', 'drei'), deps);
+    await bot.handleHandballUpdate(update('/erinnerung abend', 'abend'), deps);
+    await bot.handleHandballUpdate(update('/erinnerung aus', 'aus'), deps);
+    await bot.handleHandballUpdate(update('/modus ergebnisse', 'ergebnisse'), deps);
     expect(gesendet.map(g => g.text)).toEqual(expect.arrayContaining([expect.stringContaining('drei Stunden vorher'), expect.stringContaining('keine Ankündigung mehr'), expect.stringContaining('nur noch Endstand')]));
     gesendet.length = 0;
     // Spiel in zwei Stunden: „3h" ist fällig — und „abend", weil der Vorabend schon vorbei ist.
@@ -808,7 +775,7 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
   it('„nur Ergebnisse" bekommt Aufstellung und Halbzeit nicht, den Endstand schon — und der Sieg eine Reaktion', async () => {
     abonniere('alles'); abonniere('nur');
     const { deps, gesendet } = sammler();
-    await bot.handleHandballUpdate(update('/modus ergebnisse', 'nur' as never), deps);
+    await bot.handleHandballUpdate(update('/modus ergebnisse', 'nur'), deps);
     gesendet.length = 0;
     legeSpiel({ starts_at: new Date(Date.now() - 30 * 60 * 1000).toISOString(), status: 'live' });
     quelle({
@@ -923,9 +890,7 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
       payload: JSON.stringify([zeile(3, 1, TEAM, 6), zeile(3, 2, '96300', 4)]),
       history_payload: JSON.stringify([zeile(1, 2, TEAM, 2), zeile(1, 1, '96300', 2), zeile(2, 1, TEAM, 4), zeile(2, 2, '96300', 2), zeile(3, 1, TEAM, 6), zeile(3, 2, '96300', 4)]),
     }).run();
-    const fotos: Array<{ caption: string; filename?: string }> = [];
-    const { deps, gesendet } = sammler();
-    const mitBild = { ...deps, sendPhoto: vi.fn(async (_c: string, _p: Buffer, caption: string, filename?: string) => { fotos.push({ caption, filename }); }) };
+    const { gesendet, fotos, mitBild } = sammler();
     await bot.handleHandballUpdate(update('/saison'), mitBild);
     expect(fotos).toHaveLength(1);
     expect(fotos[0].filename).toBe('verlauf.png');
@@ -934,7 +899,7 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
     expect(fotos[0].caption).toContain('Schnitt 27,7 : 23,3');
     expect(gesendet).toHaveLength(0);
     // Der Verlauf aus der Historie: Platz 2, 1, 1.
-    const teamMod = { ...(await import('../lib/handballTeam')), ...(await import('../lib/handballStatistik')), ...(await import('../lib/handballSicht')) };
+    const teamMod = { ...(await import('../lib/handballStatistik')), ...(await import('../lib/handballSicht')) };
     const verlauf = teamMod.positionHistory(teamMod.handballOverview().teams[0].standings[0], TEAM);
     expect(verlauf.map(p => `${p.round}:${p.position}:${p.points}:${p.teams}`)).toEqual(['1:2:2:2', '2:1:4:2', '3:1:6:2']);
     // Mitten in der Saison (Spiel d steht noch aus): kein Album und keine Karte
@@ -945,7 +910,7 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
     const mitAlbum = {
       ...mitBild,
       sendPhoto: vi.fn(async (_c: string, _p: Buffer, caption: string, filename?: string, keyboard?: { inline_keyboard: Array<Array<{ text: string }>> } | null) => {
-        fotos.push({ caption, filename });
+        fotos.push({ chatId: _c, png: _p, caption, filename });
         for (const reihe of keyboard?.inline_keyboard ?? []) for (const k of reihe) knoepfe.push(k.text);
       }),
       sendMediaGroup: vi.fn(async (_c: string, photos: Array<{ png: Buffer; filename: string; caption?: string }>) => { alben.push(photos); }),
@@ -1029,7 +994,7 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
     legeSpiel();
     /** Dauer und Nummer des Termins, nachdem die Mannschaft so eingetragen wurde. */
     const termin = (eintrag: string) => {
-      trageTeamEin({ team_ids: eintrag });
+      trageTeamEin({ TEAM_IDS: eintrag });
       spieldauerAbgleichen();
       const ics = bot.icsKalender(handballOverview().teams[0]!);
       return { ende: /DTEND:(\S+)/.exec(ics)![1]!, nummer: Number(/SEQUENCE:(\d+)/.exec(ics)![1]) };
@@ -1106,7 +1071,7 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
   });
 
   it('in einer Admin-Gruppe dürfen nur eingetragene Mitglieder die Betreiber-Befehle (SEC-4-013)', async () => {
-    trageTeamEin({ bot_admin_chat_id: '-100123' });
+    trageTeamEin({ TELEGRAM_ADMIN_CHAT_IDS: '-100123' });
     abonniere('-100123'); abonniere('4712');
     const { deps, gesendet } = sammler();
     // 4711 ist Mitglied der Gruppe, aber selbst nicht eingetragen: kein Rundruf.
@@ -1114,13 +1079,13 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
     expect(gesendet.at(-1)!.text).toContain('nur der Betreiber');
     expect(gesendet.some(g => g.text.includes('Info vom Betreiber'))).toBe(false);
     // Mit eigener ID in der Liste darf er es — aus der Gruppe heraus.
-    trageTeamEin({ bot_admin_chat_id: '-100123,4711' });
+    trageTeamEin({ TELEGRAM_ADMIN_CHAT_IDS: '-100123,4711' });
     await bot.handleHandballUpdate(gruppenUpdate('/rundruf Hallo alle'), deps);
     expect(gesendet.filter(g => g.text.includes('Info vom Betreiber')).map(g => g.chatId).sort()).toEqual(['-100123', '4712']);
   });
 
   it('/feedback: höchstens drei je Stunde und Chat, lange Texte gekürzt (SEC-4-012)', async () => {
-    trageTeamEin({ bot_admin_chat_id: '4711' });
+    trageTeamEin({ TELEGRAM_ADMIN_CHAT_IDS: '4711' });
     abonniere('4712');
     const { deps, gesendet } = sammler();
     for (let i = 0; i < 3; i++) await bot.handleHandballUpdate(update(`/feedback Nummer ${i}`, 4712), deps);
@@ -1136,13 +1101,12 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
     await bot.handleHandballUpdate(update(`/feedback ${'x'.repeat(2000)}`, 4713), deps);
     const zeile = dbRef.select().from(schemaRef.handball_bot_feedback).all().find(z => z.chat_id === '4713')!;
     expect(zeile.text.length).toBe(1001);
-    // Aufräumen samt Zähler: Der nächste Test erwartet die erste Rückmeldung als #1.
-    dbRef.delete(schemaRef.handball_bot_feedback).run();
+    // Zähler zurücksetzen: Der nächste Test erwartet die erste Rückmeldung als #1.
     (await import('../db')).sqlite.prepare("DELETE FROM sqlite_sequence WHERE name = 'handball_bot_feedback'").run();
   });
 
   it('/status, /rundruf und /feedback: der Betreiber aus der Konfiguration', async () => {
-    trageTeamEin({ bot_admin_chat_id: '4711' });
+    trageTeamEin({ TELEGRAM_ADMIN_CHAT_IDS: '4711' });
     abonniere('4711'); abonniere('4712');
     legeSpiel({ status: 'finished', score_home: 30, score_away: 22, starts_at: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString() });
     const { deps, gesendet } = sammler();
@@ -1192,7 +1156,7 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
   });
 
   it('ein gescheiterter Chat steht im Betriebsstand mit Grund', async () => {
-    trageTeamEin({ bot_admin_chat_id: '4711' });
+    trageTeamEin({ TELEGRAM_ADMIN_CHAT_IDS: '4711' });
     abonniere('4711'); abonniere('4712');
     const { deps, gesendet } = sammler();
     deps.send.mockImplementation(async (chatId: string, text: string, keyboard?: unknown) => {
@@ -1211,9 +1175,7 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
   it('/spiele schickt das nächste Spiel als Karte mit der Liste als Unterschrift', async () => {
     abonniere();
     legeSpiel();
-    const fotos: Array<{ caption: string; filename?: string; keyboard?: unknown }> = [];
-    const { deps, gesendet } = sammler();
-    const mitBild = { ...deps, sendPhoto: vi.fn(async (_c: string, _p: Buffer, caption: string, filename?: string, keyboard?: unknown) => { fotos.push({ caption, filename, keyboard }); }) };
+    const { gesendet, fotos, mitBild } = sammler();
     await bot.handleHandballUpdate(update('/spiele'), mitBild);
     expect(fotos).toHaveLength(1);
     expect(fotos[0].filename).toBe('spiel.png');
@@ -1302,9 +1264,9 @@ describe('Tabellenbewegung am Spieltag', () => {
 
   it('nennt den Bot-Link erst nach der Registrierung, mit Einladungscode als start-Parameter', async () => {
     expect(bot.handballBotLink()).toBeNull();
-    trageTeamEin({ bot_invite_code: 'woelfe 26' }, '123:settings-token');
+    trageTeamEin({ TELEGRAM_INVITE_CODE: 'woelfe 26', TELEGRAM_BOT_TOKEN: '123:settings-token' });
     telegramQuelle();
-    await bot.activateHandballBot();
+    await bot.registerHandballBot();
     expect(bot.handballBotLink()).toBe('https://t.me/woelfe_bot?start=woelfe%2026');
   });
 });
@@ -1313,27 +1275,62 @@ describe('Token aus der Umgebung', () => {
   it('kennt den Bot nur mit TELEGRAM_BOT_TOKEN und registriert ihn beim Start', async () => {
     expect(bot.isHandballBotEnabled()).toBe(false);
     expect((await bot.registerHandballBotAtBoot()).status).toBe('skipped');
-    expect(await bot.activateHandballBot()).toBeNull();
     process.env.TELEGRAM_BOT_TOKEN = 'env-token';
-    expect(bot.getHandballBotToken()).toBe('env-token');
+    expect(bot.isHandballBotEnabled()).toBe(true);
     const methoden = telegramQuelle();
+    // ARC-3-317: Ein neuer Token kann ein anderer Bot sein — die gemerkten Beschreibungen gelten nicht mehr.
+    bot.ensureHandballBotSecrets();
+    dbRef.update(schemaRef.handball_bot_instance).set({ description_text: 'alt', short_description_text: 'alt' }).run();
     const r = await bot.registerHandballBotAtBoot();
+    expect(bot.instanzZeile()).toMatchObject({ description_text: null, short_description_text: null });
     expect(r.status).toBe('registered');
     expect((r as { url: string }).url).toBe(`https://todo.test.local/telegram/webhook/${bot.ensureHandballBotSecrets().webhookPathSecret}`);
     expect(methoden).toEqual(['setWebhook', 'setMyCommands', 'getMe']);
-    expect(bot.botRegistrationState()).toEqual({ source: 'env', registeredHere: true, storedFor: null });
   });
 });
 
-describe('Nachrichtenlänge', () => {
-  it('schneidet an Absätzen, sonst an Zeilen, nie mitten im Wort', () => {
-    const absatz = 'x'.repeat(1500);
-    const text = [absatz, absatz, absatz].join('\n\n');
-    const teile = bot.stuecke(text, 4000);
-    expect(teile).toHaveLength(2);
-    expect(teile[0]).toBe([absatz, absatz].join('\n\n'));
-    expect(teile[1]).toBe(absatz);
-    expect(bot.stuecke('kurz')).toEqual(['kurz']);
+describe('Audit: Fremde Bots, Abmeldetext, Spieler ohne Namen', () => {
+  it('überhört in Gruppen Befehle an einen anderen Bot (ARC-3-311)', async () => {
+    bot.botIdentity.username = 'woelfe_bot';
+    const { deps, gesendet } = sammler();
+    await bot.handleHandballUpdate(gruppenUpdate('/start@anderer_bot'), deps);
+    expect(bot.listSubscribers()).toHaveLength(0);
+    await bot.handleHandballUpdate(gruppenUpdate('/start@Woelfe_Bot'), deps);
+    await bot.handleHandballUpdate(gruppenUpdate('/stop@anderer_bot'), deps);
+    expect(bot.listSubscribers()).toHaveLength(1);
+    expect(gesendet).toHaveLength(1);
+  });
+
+  it('verspricht mit Einladungscode kein nacktes /start (ARC-3-312)', async () => {
+    trageTeamEin({ TELEGRAM_INVITE_CODE: 'woelfe' });
+    const { deps, gesendet } = sammler();
+    await bot.handleHandballUpdate(update('/start woelfe'), deps);
+    await bot.handleHandballUpdate(update('/stop'), deps);
+    expect(gesendet.at(-1)!.text).toContain('Einladungslink');
+    expect(gesendet.at(-1)!.text).not.toContain('/start');
+  });
+
+  it('lässt „Nr. 22“ in Ergebnisliste und Knopf ganz (ARC-3-320)', async () => {
+    legeSpiel({ status: 'finished', score_home: 30, score_away: 20 });
+    const team = (await import('../lib/handballSicht')).handballOverview().teams[0];
+    const text = bot.textErgebnisse([team], new Date(), () => new Map([['m1', { name: 'Nr. 22', goals: 5 }]]));
+    expect(text).toContain('· Nr. 22 5');
+    const tastatur = bot.spielerTastatur([{ playerId: 'p', name: 'Nr. 22', number: 22, games: 1 } as never]);
+    expect(tastatur!.inline_keyboard[0][0].text).toBe('Nr. 22');
+  });
+
+  it('holt den Bot-Namen nach, wenn getMe beim Registrieren scheiterte (ARC-3-315)', async () => {
+    trageTeamEin({ TELEGRAM_BOT_TOKEN: '123:settings-token' });
+    let getMeGeht = false;
+    global.fetch = vi.fn().mockImplementation((url: string) => {
+      if (!String(url).endsWith('/getMe')) return Promise.resolve(antwort({ ok: true, result: true }));
+      return Promise.resolve(getMeGeht ? antwort({ ok: true, result: { id: 1, username: 'woelfe_bot' } }) : antwort({ ok: false, description: 'kaputt' }, 400));
+    }) as unknown as typeof fetch;
+    await bot.registerHandballBot();
+    expect(bot.handballBotLink()).toBeNull();
+    getMeGeht = true;
+    await bot.holeBotNamenNach();
+    expect(bot.handballBotLink()).toBe('https://t.me/woelfe_bot');
   });
 });
 
@@ -1374,7 +1371,7 @@ describe('Matchday-Optik', () => {
     expect(fotos).toEqual([{ chatId: '4712', filename: 'endstand.png' }]);
     expect(dbRef.select().from(schemaRef.handball_bot_delivery).all().filter(z => z.kind === 'endstand' && z.ok === 1)).toHaveLength(2);
     // Der Kapitän aus der Aufstellung steht im Kader.
-    const teamMod = { ...(await import('../lib/handballTeam')), ...(await import('../lib/handballStatistik')), ...(await import('../lib/handballSicht')) };
+    const teamMod = { ...(await import('../lib/handballStatistik')), ...(await import('../lib/handballSicht')) };
     expect(teamMod.rosterFor(TEAM).find(r => r.playerId === 'p-lieck')?.captain).toBe(true);
     expect(teamMod.rosterFor(TEAM).find(r => r.playerId === 'p-raab')?.captain).toBe(false);
   });
@@ -1421,7 +1418,7 @@ describe('Wertung, Saisonkarte, Zeitzone im Betriebsstand', () => {
     legeSpiel({ match_id: 'b', status: 'scheduled', starts_at: new Date(Date.now() + 86_400_000).toISOString() });
     for (const id of ['a']) dbRef.insert(schemaRef.handball_bot_sent).values({ id: `${TEAM}:${id}:result`, sent_at: new Date().toISOString() }).run();
     quelle({});
-    const { deps, gesendet } = sammler();
+    const { deps, gesendet, fotos, mitBild } = sammler();
     await bot.pushHandballBot(new Date(), deps);
     expect(gesendet.filter(g => g.text.includes('Die Saison ist vorbei'))).toHaveLength(0);
 
@@ -1429,8 +1426,6 @@ describe('Wertung, Saisonkarte, Zeitzone im Betriebsstand', () => {
     dbRef.update(schemaRef.handball_team_match).set({ status: 'finished', score_home: 28, score_away: 20, starts_at: vorTagen(3) })
       .where(eq(schemaRef.handball_team_match.match_id, 'b')).run();
     dbRef.insert(schemaRef.handball_bot_sent).values({ id: `${TEAM}:b:result`, sent_at: new Date().toISOString() }).run();
-    const fotos: Array<{ caption: string; filename?: string }> = [];
-    const mitBild = { ...deps, sendPhoto: vi.fn(async (_c: string, _p: Buffer, caption: string, filename?: string) => { fotos.push({ caption, filename }); }) };
     await bot.pushHandballBot(new Date(), mitBild);
     expect(fotos).toHaveLength(1);
     expect(fotos[0].filename).toBe('saison.png');
@@ -1455,13 +1450,11 @@ describe('Wertung, Saisonkarte, Zeitzone im Betriebsstand', () => {
     abonniere();
     legeTabelle();
     legeSpiel({ match_id: 'a', status: 'finished', score_home: 30, score_away: 22, starts_at: vorTagen(20) });
-    const { deps, gesendet } = sammler();
+    const { deps, gesendet, fotos, mitBild } = sammler();
     await bot.handleHandballUpdate(update('/saison'), deps);
     expect(JSON.stringify(gesendet[0].keyboard)).toContain('cmd:saisonkarte');
-    const fotos: Array<{ filename?: string }> = [];
-    const mitBild = { ...deps, sendPhoto: vi.fn(async (_c: string, _p: Buffer, _caption: string, filename?: string) => { fotos.push({ filename }); }) };
     await bot.handleHandballUpdate(update('/saisonkarte'), mitBild);
-    expect(fotos).toEqual([{ filename: 'saison.png' }]);
+    expect(fotos.map(f => f.filename)).toEqual(['saison.png']);
     const svg = bot.bildSaison(await import('../lib/handballSicht').then(m => m.handballOverview().teams[0]))!;
     expect(svg).toContain('SAISONBILANZ');
     expect(svg).toContain('1-0-0');
@@ -1470,7 +1463,7 @@ describe('Wertung, Saisonkarte, Zeitzone im Betriebsstand', () => {
   }, 30_000);
 
   it('/status nennt die Zeitzone und den Webhook', async () => {
-    trageTeamEin({ bot_admin_chat_id: '4711' });
+    trageTeamEin({ TELEGRAM_ADMIN_CHAT_IDS: '4711' });
     abonniere('4711');
     const { deps, gesendet } = sammler();
     await bot.handleHandballUpdate(update('/status', 4711), deps);
@@ -1482,7 +1475,7 @@ describe('Wertung, Saisonkarte, Zeitzone im Betriebsstand', () => {
   });
 
   it('färbt die Bilder in den Farben der Konfiguration', async () => {
-    trageTeamEin({ primary_color: '#8B0000', secondary_color: '#a52a2a', accent_color: '#ffd700' });
+    trageTeamEin({ PRIMARY_COLOR: '#8B0000', SECONDARY_COLOR: '#a52a2a', ACCENT_COLOR: '#ffd700' });
     legeTabelle();
     legeSpiel({ match_id: 'a', status: 'finished', score_home: 30, score_away: 22, starts_at: vorTagen(20) });
     const team = (await import('../lib/handballSicht')).handballOverview().teams[0];
@@ -1502,23 +1495,17 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
     global.fetch = vi.fn().mockImplementation((url: string, init?: { body?: unknown }) => {
       const m = /api\.telegram\.org\/bot[^/]+\/(\w+)/.exec(String(url));
       if (!m) return Promise.resolve(antwort('<html></html>'));
-      let body: Record<string, unknown> = {};
-      try { body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>; } catch { body = {}; }
+      const body = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
       aufrufe.push({ method: m[1], body });
       return Promise.resolve(antwort({ ok: true, result: m[1] === 'getMe' ? getMe : true }));
     }) as unknown as typeof fetch;
     return aufrufe;
   }
 
-  function setzeConfig(extra: Record<string, unknown>) {
-    if ('bot_auto_description' in extra) process.env.BOT_AUTO_DESCRIPTION = String(extra.bot_auto_description);
-    if ('bot_admin_chat_id' in extra) process.env.TELEGRAM_ADMIN_CHAT_IDS = String(extra.bot_admin_chat_id);
-  }
-
   it('Admin-Befehle stehen nur im Menü der Admin-Chats, ausgetragene verlieren es; der Webhook nimmt Inline-Anfragen an', async () => {
-    trageTeamEin({ bot_admin_chat_id: '4711, -100555' }, '123:settings-token');
+    trageTeamEin({ TELEGRAM_ADMIN_CHAT_IDS: '4711, -100555', TELEGRAM_BOT_TOKEN: '123:settings-token' });
     const aufrufe = telegramMitschnitt();
-    await bot.activateHandballBot();
+    await bot.registerHandballBot();
     const webhook = aufrufe.find(a => a.method === 'setWebhook')!;
     expect(webhook.body.allowed_updates).toEqual(expect.arrayContaining(['message', 'callback_query', 'my_chat_member', 'inline_query']));
     const menues = aufrufe.filter(a => a.method === 'setMyCommands');
@@ -1532,7 +1519,7 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
     expect(befehle(menues[1])).toEqual(expect.arrayContaining(['tabelle', 'status', 'rundruf', 'erledigt']));
     // Ein Admin-Chat wird ausgetragen: Sein Menü wird zurückgesetzt, der andere bleibt.
     aufrufe.length = 0;
-    setzeConfig({ bot_admin_chat_id: '4711' });
+    process.env.TELEGRAM_ADMIN_CHAT_IDS = '4711';
     await bot.refreshHandballAdminMenu();
     expect(aufrufe.map(a => `${a.method}:${(a.body.scope as { chat_id: string }).chat_id}`)).toEqual(['setMyCommands:4711', 'deleteMyCommands:-100555']);
     expect(dbRef.select().from(schemaRef.handball_bot_instance).get()?.admin_menu_chats).toBe('4711');
@@ -1544,7 +1531,7 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
   });
 
   it('zeigt „schickt ein Foto …" vor einem Bild, blockiert nie daran und schweigt bei Rundrufen', async () => {
-    trageTeamEin({ bot_admin_chat_id: '4711' });
+    trageTeamEin({ TELEGRAM_ADMIN_CHAT_IDS: '4711' });
     abonniere('4711'); abonniere('4712');
     legeTabelle(); legeSpiel();
     const reihenfolge: string[] = [];
@@ -1564,7 +1551,7 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
   });
 
   it('/rundruf behält Zeilenumbrüche', async () => {
-    trageTeamEin({ bot_admin_chat_id: '4711' });
+    trageTeamEin({ TELEGRAM_ADMIN_CHAT_IDS: '4711' });
     abonniere('4711'); abonniere('4712');
     const { deps, gesendet } = sammler();
     await bot.handleHandballUpdate(update('/rundruf Zeile 1\nZeile 2', 4711), deps);
@@ -1690,7 +1677,7 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
   });
 
   it('/status nennt, was Telegram über den Webhook sagt', async () => {
-    trageTeamEin({ bot_admin_chat_id: '4711' });
+    trageTeamEin({ TELEGRAM_ADMIN_CHAT_IDS: '4711' });
     abonniere('4711');
     process.env.TELEGRAM_BOT_TOKEN = '123:env';
     global.fetch = vi.fn().mockImplementation((url: string) => {
@@ -1709,7 +1696,7 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-10-01T12:00:00.000Z'));
     try {
-      trageTeamEin({}, '123:settings-token');
+      trageTeamEin({ TELEGRAM_BOT_TOKEN: '123:settings-token' });
       legeTabelle(); legeSpiel({ starts_at: '2026-10-03T12:00:00.000Z' });
       const aufrufe = telegramMitschnitt();
       expect((await bot.pflegeHandballBotBeschreibung()).status).toBe('gesetzt');
@@ -1727,7 +1714,7 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
       expect(aufrufe).toEqual([]);
       // Abgeschaltet: Was im BotFather steht, bleibt.
       dbRef.update(schemaRef.handball_team_match).set({ away_name: 'TV Palmersheim' }).run();
-      setzeConfig({ bot_auto_description: 'false' });
+      process.env.BOT_AUTO_DESCRIPTION = 'false';
       expect((await bot.pflegeHandballBotBeschreibung()).status).toBe('aus');
       expect(aufrufe).toEqual([]);
       // Lange Namen: hart begrenzt.
@@ -1744,7 +1731,7 @@ describe('Sechste Runde: Telegram-Funktionen', () => {
 
 describe('Slop-Audit v1: kleine Korrekturen', () => {
   it('/halle nennt das zeitlich nächste Spiel, nicht das der ersten Mannschaft (ARC-2-301)', async () => {
-    trageTeamEin({ team_ids: `${TEAM},75796` });
+    trageTeamEin({ TEAM_IDS: `${TEAM},75796` });
     abonniere();
     dbRef.update(schemaRef.handball_bot_subscriber).set({ team_ids: null }).run();
     const in14Tagen = new Date(Date.now() + 14 * 86_400_000).toISOString();
@@ -1756,7 +1743,7 @@ describe('Slop-Audit v1: kleine Korrekturen', () => {
   });
 
   it('/teams rechnet nicht mehr eingetragene Mannschaften nicht mit (ARC-3-313)', async () => {
-    trageTeamEin({ team_ids: `${TEAM},75796,222` });
+    trageTeamEin({ TEAM_IDS: `${TEAM},75796,222` });
     abonniere();
     dbRef.update(schemaRef.handball_bot_subscriber).set({ team_ids: `999,${TEAM}` }).run();
     const { deps } = sammler();

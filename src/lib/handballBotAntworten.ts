@@ -6,7 +6,7 @@
  * Aus `handballBot.ts` gelöst; welcher Befehl was auslöst, steht dort in
  * `antwortAufBefehl`.
  */
-import { escapeHtml, TelegramApiError, type InlineKeyboard } from './telegramClient';
+import { escapeHtml, type InlineKeyboard } from './telegramClient';
 import { svgAlsPng } from './bildCache';
 import { rosterFor, playerStats } from './handballStatistik';
 import { saisonVorbei } from './handballTeam';
@@ -14,56 +14,40 @@ import { type HandballMatchView, type HandballTeamView, type HandballStandingsVi
 import { serviceLog } from './serviceLogger';
 import { DATUM, ZEIT, gegnerVon, halleAlsOrt, knopf, routenTastatur, spielTastatur, spielerTastatur, spielerTreffer, textKader, textSaison, textSpiele, textSpieler, textTabelle } from './handballBotTexts';
 import { bildKader, bildSaison, bildSpiel, bildSpieler, bildTabelle, bildTorjaeger, bildVerlauf } from './handballBotImages';
-import { CAPTION_MAX_CHARS, HandballBotDeps, zeigeAktivitaet, CHAT_WEG } from './handballBotSenden';
+import { CAPTION_MAX_CHARS, HandballBotDeps, zeigeAktivitaet, istChatWeg } from './handballBotSenden';
 
 async function tabelleSenden(chatId: string, team: HandballTeamView, s: HandballStandingsView, deps: HandballBotDeps): Promise<void> {
-  if (deps.sendPhoto) {
-    zeigeAktivitaet(chatId, 'upload_photo', deps);
-    try {
-      const png = await svgAlsPng(bildTabelle(team, s));
-      const caption = tabellenUnterschrift(s);
-      await deps.sendPhoto(chatId, png, caption, 'tabelle.png');
-      return;
-    } catch (err) {
-      serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Tabelle als Bild fehlgeschlagen — Textfassung');
-    }
-  }
-  await deps.send(chatId, textTabelle(team, s));
+  await bildMitText(chatId, () => bildTabelle(team, s), textTabelle(team, s), 'tabelle.png', deps, null, tabellenUnterschrift(s));
+}
+
+function kaderUnterschrift(team: HandballTeamView): string {
+  const spieler = rosterFor(team.team_id).filter(r => r.role === 'player').length;
+  return `<b>${escapeHtml(team.name)}</b> — Kader (${spieler} Spieler)`;
 }
 
 /**
- * Der Kader als Bild — derselbe Weg wie die Tabelle, mit `textKader` als
- * Rückfall. Ohne Kader in der Datenbank gibt es nichts zu zeichnen; dann
- * sagt die Textfassung, dass der nächste Tageslauf ihn bringt.
+ * Der Kader als Bild, mit `textKader` als Rückfall. Ohne Kader in der Datenbank
+ * gibt es nichts zu zeichnen; dann sagt die Textfassung, dass der nächste
+ * Tageslauf ihn bringt.
  */
 async function kaderSenden(chatId: string, team: HandballTeamView, deps: HandballBotDeps): Promise<void> {
   const svg = deps.sendPhoto ? bildKader(team) : null;
-  if (svg && deps.sendPhoto) {
-    zeigeAktivitaet(chatId, 'upload_photo', deps);
-    try {
-      const png = await svgAlsPng(svg);
-      const spieler = rosterFor(team.team_id).filter(r => r.role === 'player').length;
-      const caption = `<b>${escapeHtml(team.name)}</b> — Kader (${spieler} Spieler)`;
-      await deps.sendPhoto(chatId, png, caption, 'kader.png');
-      return;
-    } catch (err) {
-      serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Kader als Bild fehlgeschlagen — Textfassung');
-    }
-  }
-  await deps.send(chatId, textKader(team));
+  if (!svg) { await deps.send(chatId, textKader(team)); return; }
+  await bildMitText(chatId, () => svg, textKader(team), 'kader.png', deps, null, kaderUnterschrift(team));
 }
 
 /**
  * Ein Bild mit dem Text als Unterschrift — passt er nicht in eine (1024
- * Zeichen), folgt er als Nachricht. Scheitert das Bild, kommt der Text allein.
+ * Zeichen), folgt er als Nachricht. Mit eigener `unterschrift` trägt das Bild nur
+ * diese. Scheitert das Bild, kommt der Text allein.
  */
-async function bildMitText(chatId: string, svg: () => string, text: string, filename: string, deps: HandballBotDeps, keyboard: InlineKeyboard | null = null): Promise<void> {
+async function bildMitText(chatId: string, svg: () => string, text: string, filename: string, deps: HandballBotDeps, keyboard: InlineKeyboard | null = null, unterschrift: string | null = null): Promise<void> {
   if (deps.sendPhoto) {
     zeigeAktivitaet(chatId, 'upload_photo', deps);
     try {
       const png = await svgAlsPng(svg());
-      const passt = text.length <= CAPTION_MAX_CHARS;
-      await deps.sendPhoto(chatId, png, passt ? text : text.split('\n')[0], filename, keyboard);
+      const passt = unterschrift !== null || text.length <= CAPTION_MAX_CHARS;
+      await deps.sendPhoto(chatId, png, unterschrift ?? (passt ? text : text.split('\n')[0]), filename, keyboard);
       if (!passt) await deps.send(chatId, text);
       return;
     } catch (err) {
@@ -225,7 +209,7 @@ async function alsAlbum(chatId: string, teile: AlbumTeil[], deps: HandballBotDep
         })));
       }
     } catch (err) {
-      if (err instanceof TelegramApiError && (err.status === 403 || (err.status === 400 && CHAT_WEG.test(err.message)))) throw err;
+      if (istChatWeg(err)) throw err;
       if (!erstes) throw err;
       serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[handball-bot] Album abgelehnt — Einzelbilder');
       await einzeln();
@@ -255,8 +239,7 @@ export async function tabellenSenden(chatId: string, teams: HandballTeamView[], 
 export async function kaderAlleSenden(chatId: string, teams: HandballTeamView[], deps: HandballBotDeps): Promise<void> {
   const teile = teams.flatMap(team => {
     const svg = bildKader(team);
-    const spieler = rosterFor(team.team_id).filter(r => r.role === 'player').length;
-    return svg ? [{ svg, caption: `<b>${escapeHtml(team.name)}</b> — Kader (${spieler} Spieler)`, filename: 'kader.png' }] : [];
+    return svg ? [{ svg, caption: kaderUnterschrift(team), filename: 'kader.png' }] : [];
   });
   if (teile.length === teams.length && await alsAlbum(chatId, teile, deps)) return;
   for (const team of teams) await kaderSenden(chatId, team, deps);

@@ -38,8 +38,8 @@ describe('Bild-Zwischenspeicher', () => {
   });
 
   it('trennt Format und Maßstab', async () => {
-    await cache.svgAlsJpeg('<svg/>', 2);
-    await cache.svgAlsJpeg('<svg/>', 0.4);
+    await cache.bildMitKurzweg('zwei', () => '<svg/>', 'jpeg', 2);
+    await cache.bildMitKurzweg('klein', () => '<svg/>', 'jpeg', 0.4);
     await cache.svgAlsPng('<svg/>');
     expect(renderJpeg).toHaveBeenCalledTimes(2);
     expect(renderPng).toHaveBeenCalledTimes(1);

@@ -7,7 +7,8 @@
  * Dorthin geht je Schlüssel **eine** Meldung, bis der Zustand sich ändert:
  * derselbe Text ein zweites Mal wird verschluckt, ein anderer Text (neue
  * Ursache) geht raus, und `entwarnung` schließt den Fall — beim nächsten
- * Fehler kommt die Meldung wieder. Ohne Bot-Token oder Admin-Chat bleibt es
+ * Fehler kommt die Meldung wieder. Als gemeldet gilt ein Text erst, wenn er
+ * wenigstens einen Chat erreicht hat. Ohne Bot-Token oder Admin-Chat bleibt es
  * beim Log; der Fehler steht ohnehin auf der Einstellungsseite und in `/status`.
  */
 import { adminChatIds, botToken } from '../config';
@@ -16,33 +17,25 @@ import { serviceLog } from './serviceLogger';
 
 const gemeldet = new Map<string, string>();
 
-export interface AlertDeps {
-  send: (chatId: string, text: string) => Promise<void>;
-}
-
-const DEFAULT_DEPS: AlertDeps = {
-  send: async (chatId, text) => {
-    const token = botToken();
-    if (!token) return;
-    await sendMessage(token, { chatId, text });
-  },
-};
-
 /** Ein Fehler mit Schlüssel — einmal je Zustand an die Admin-Chats. */
-export async function meldeBetreiber(key: string, titel: string, text: string, deps: AlertDeps = DEFAULT_DEPS): Promise<boolean> {
+export async function meldeBetreiber(key: string, titel: string, text: string): Promise<boolean> {
   if (gemeldet.get(key) === text) return false;
-  gemeldet.set(key, text);
+  const token = botToken();
   const chats = adminChatIds();
-  if (chats.size === 0 || !botToken()) return false;
+  if (chats.size === 0 || !token) return false;
+  // Schon vor dem Versand, damit gleichzeitige Aufrufe nicht doppelt senden.
+  gemeldet.set(key, text);
   let raus = false;
   for (const chatId of chats) {
     try {
-      await deps.send(chatId, `⚠️ <b>${escapeHtml(titel)}</b>\n${escapeHtml(text)}`);
+      await sendMessage(token, { chatId, text: `⚠️ <b>${escapeHtml(titel)}</b>\n${escapeHtml(text)}` });
       raus = true;
     } catch (err) {
       serviceLog.warn({ chat: chatId, err: err instanceof Error ? err.message : String(err) }, '[alerts] Betreiber nicht erreichbar');
     }
   }
+  // Niemand erreicht: Der nächste Aufruf versucht es wieder.
+  if (!raus && gemeldet.get(key) === text) gemeldet.delete(key);
   return raus;
 }
 

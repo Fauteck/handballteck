@@ -9,10 +9,10 @@
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db, sqlite } from '../db';
 import { handball_team_match, handball_standings } from '../db/schema';
-import { teamLabelAusConfig, konfigurationsStand, teamGroups } from '../config';
+import { teamLabelAusConfig, konfigurationsStand, teamGroups, teamIds } from '../config';
 import { sourceTimeToUtc, type HandballLiveState, type HandballMatchEventItem, type HandballStandingRow } from './handballNetClient';
 import { laufendeSaison, ohneTestspiele } from './handballSaison';
-import { ausTeamSicht, laeuftGerade, torfolgeAusZeile, readTeamIds, NACHFASSEN_BIS_MS, gewerteteSpiele } from './handballTeam';
+import { ausTeamSicht, laeuftGerade, torfolgeAusZeile, NACHFASSEN_BIS_MS, gewerteteSpiele } from './handballTeam';
 import { anzeigeName } from './handballNamen';
 import { getSetting, setSetting } from './settings';
 
@@ -96,9 +96,9 @@ export interface HandballMatchView {
    * `gewerteteSpiele`. Der Endstand geht dann mit „(gewertet)" raus.
    */
   rated: boolean;
-  /** Halbzeitstand, sobald der Bot ihn aus der Torfolge gesehen hat. */
   /** Zählt Änderungen an dem, was im Kalender steht. */
   ics_sequence: number;
+  /** Halbzeitstand, sobald der Live-Takt oder der Bot ihn aus der Torfolge gesehen hat. */
   halftime_home: number | null;
   halftime_away: number | null;
   venue_name: string | null;
@@ -174,7 +174,7 @@ export interface HandballOverview {
 /**
  * Eine gespeicherte Tabelle auf den jüngsten Spieltag bringen.
  *
- * Seit dem 26.09.2026 filtert `fetchStandings` selbst (`round`), aber die bis
+ * Seit dem 26.09.2026 filtert `fetchStandingsWithHistory` selbst (`round`), aber die bis
  * dahin gespeicherten Schnappschüsse tragen alle 180 Zeilen und kein `round`
  * — und der Tageslauf holt erst morgen neu. Für die alte Form bleibt je
  * Mannschaft die Zeile mit den meisten Spielen: Die noch ungespielten
@@ -291,9 +291,7 @@ const ROEMISCH: Record<string, number> = { II: 2, III: 3, IV: 4, V: 5, VI: 6, VI
  * dann bleibt es bei Altersklasse oder Vereinsname.
  */
 export function automatischesLabel(name: string, rows: Array<{ competition_name: string; championship_name: string | null }>): string | null {
-  const zaehler = new Map<string, number>();
-  for (const r of rows) zaehler.set(r.competition_name, (zaehler.get(r.competition_name) ?? 0) + 1);
-  const wettbewerb = [...zaehler.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+  const wettbewerb = hauptWettbewerb(rows);
   if (!wettbewerb) return null;
   const altersklasse = rows.find(r => r.competition_name === wettbewerb)?.championship_name ?? null;
 
@@ -331,9 +329,7 @@ const KINDER: readonly RegExp[] = [
  * „mB-Jugend", „2. Damen"). null, wenn nichts davon eindeutig ist.
  */
 export function gruppeVon(name: string, rows: Array<{ competition_name: string; championship_name: string | null }>, label: string | null): HandballGroup | null {
-  const zaehler = new Map<string, number>();
-  for (const r of rows) zaehler.set(r.competition_name, (zaehler.get(r.competition_name) ?? 0) + 1);
-  const wettbewerb = [...zaehler.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? '';
+  const wettbewerb = hauptWettbewerb(rows) ?? '';
   const quellen = [wettbewerb, name, label ?? ''];
   for (const text of quellen) {
     if (KINDER.some(re => re.test(text))) return 'kinder';
@@ -406,7 +402,7 @@ function spieleLaufenderSaison(teamId: string): Array<typeof handball_team_match
  * sich nichts lesen lässt (noch keine Spiele, kein Hinweis im Namen).
  */
 export function automatischeBereiche(): Record<string, HandballGroup | null> {
-  const teams = readTeamIds();
+  const teams = teamIds();
   const out: Record<string, HandballGroup | null> = {};
   for (const teamId of teams) {
     const meine = spieleLaufenderSaison(teamId);
@@ -445,10 +441,6 @@ export function mitLabelsInSpielen(vorlage: HandballOverview): HandballOverview 
   };
 }
 
-/**
- * Der Tab liest ausschließlich die Datenbank — **kein** Aufruf nach draußen.
- * Gefüllt hat sie der Job; steht dort nichts, sagt der Tab das.
- */
 /**
  * Die Saison einer Mannschaft, wie sie gerade läuft: die des jüngsten Spiels.
  * `matches` ist aufsteigend nach Anwurf sortiert — `[0]` wäre nach einem
@@ -499,7 +491,7 @@ export function seitenUebersicht(): HandballOverview {
 }
 
 function baueUebersicht(): HandballOverview {
-  const teams = readTeamIds();
+  const teams = teamIds();
   if (teams.length === 0) return { configured: false, teams: [], updated_at: null };
 
   const tabellen = db.select().from(handball_standings).all();
@@ -600,6 +592,7 @@ function baueUebersicht(): HandballOverview {
       v.label = neu;
     });
   }
-  for (const v of views) if ((gleich.get(v.name) ?? 0) > 1 && v.label !== v.name) v.name = `${v.name} ${v.label}`;
+  // Trägt das Label den Namen schon („Name · D-Jugend“), ersetzt es ihn, statt ihn zu verdoppeln.
+  for (const v of views) if ((gleich.get(v.name) ?? 0) > 1 && v.label !== v.name) v.name = v.label.startsWith(v.name) ? v.label : `${v.name} ${v.label}`;
   return { configured: true, teams: views, updated_at: updatedAt };
 }

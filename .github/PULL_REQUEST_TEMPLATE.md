@@ -26,7 +26,7 @@
 ## Nach dem Merge
 
 - [ ] Nichts zu tun
-- [ ] Image bauen (Publish-Workflow von Hand anstoßen) und Redeploy in docker-configs
+- [ ] Image bauen (Publish-Workflow von Hand anstoßen) und ausrollen nach `deploy/vps/README.md` („Betrieb“)
 - [ ] Wiki-Seite pflegen: <!-- Titel -->
 - [ ] Sonstiges: <!-- … -->
 

@@ -36,23 +36,15 @@ import { vereinsName } from './handballNamen';
 import { type HandballTeamView, type HandballMatchView, handballOverview } from './handballSicht';
 import { textAnkuendigung, textEndstand, textAenderung, textHalbzeit, alsKlartext, tabellenBewegung } from './handballBotTexts';
 import { ankuendigungFaelligAb } from './handballBot';
-import { LEADS, type Lead, type Mode } from './handballBotBasis';
-import { siteConfig, SITE_TITEL, naechstesWochenende } from './handballSiteBasis';
+import { LEADS, RESULT_MAX_AGE_MS, RATED_MAX_AGE_MS, CHANGE_MAX_AGE_MS, type Lead, type Mode } from './handballBotBasis';
+import { siteConfig, SITE_TITEL, naechstesWochenende, spieleAm } from './handballSiteBasis';
 import { serviceLog } from './serviceLogger';
 
-/** Ein Endstand, der älter ist, wird nur gemerkt — beim ersten Lauf nicht die ganze Saison nachliefern. */
-const RESULT_MAX_AGE_MS = 6 * 60 * 60 * 1000;
-/** Eine Wertung kommt Tage später. */
-const RATED_MAX_AGE_MS = 14 * 24 * 60 * 60 * 1000;
-/** Eine Verlegung, die länger her ist, ist Buchhaltung der Quelle. */
-const CHANGE_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** Halbzeitstand: ab 20 Minuten nach Anwurf bis 90 danach — was danach kommt, ist der Endstand. */
 const HALFTIME_FROM_MS = 20 * 60 * 1000;
 const HALFTIME_UNTIL_MS = 90 * 60 * 1000;
 /** Nach so vielen vorübergehenden Fehlschlägen in Folge gilt eine Subscription als verwaist. */
 const MAX_FAILURES = 12;
-
-export const SITE_MODES = ['all', 'results'] as const;
 
 /** Was man abonnieren kann. `preview` gibt es nur für die Vereinsanmeldung. */
 export const TOPICS = ['upcoming', 'halftime', 'result', 'change', 'preview'] as const;
@@ -79,9 +71,6 @@ export function bereinigeThemen(v: unknown, club: boolean): Topic[] | null {
 export function istLead(v: unknown): v is Lead {
   return typeof v === 'string' && (LEADS as readonly string[]).includes(v);
 }
-export function istMode(v: unknown): v is Mode {
-  return typeof v === 'string' && (SITE_MODES as readonly string[]).includes(v);
-}
 
 // ---------------------------------------------------------------------------
 // Abonnenten
@@ -94,7 +83,6 @@ export interface SiteSubscriber {
   p256dh: string;
   auth: string;
   lead: Lead;
-  mode: Mode;
   topics: Topic[];
 }
 
@@ -102,10 +90,7 @@ function alsAbonnent(r: typeof handball_site_subscription.$inferSelect): SiteSub
   return {
     id: r.id, team_id: r.team_id, endpoint: r.endpoint, p256dh: r.p256dh, auth: r.auth,
     lead: istLead(r.lead) ? r.lead : '1h',
-    mode: istMode(r.mode) ? r.mode : 'all',
-    topics: r.topics !== null
-      ? r.topics.split(',').filter(istTopic)
-      : themenAusModus(istMode(r.mode) ? r.mode : 'all'),
+    topics: r.topics !== null ? r.topics.split(',').filter(istTopic) : themenAusModus(r.mode as Mode),
   };
 }
 
@@ -117,10 +102,8 @@ export function listClubSubscribers(): SiteSubscriber[] {
   return listSiteSubscribers(CLUB);
 }
 
-export function countSiteSubscribers(teamId?: string): number {
-  const rows = teamId
-    ? db.select({ n: sql<number>`count(*)` }).from(handball_site_subscription).where(eq(handball_site_subscription.team_id, teamId)).get()
-    : db.select({ n: sql<number>`count(*)` }).from(handball_site_subscription).get();
+export function countSiteSubscribers(): number {
+  const rows = db.select({ n: sql<number>`count(*)` }).from(handball_site_subscription).get();
   return Number(rows?.n ?? 0);
 }
 
@@ -129,8 +112,7 @@ export interface SiteSubscriptionInput {
   p256dh: string;
   auth: string;
   lead: Lead;
-  mode: Mode;
-  /** Gewählte Themen; ohne Angabe gilt der Modus. */
+  /** Gewählte Themen; ohne Angabe gilt die Spaltenvorgabe `mode = 'all'`. */
   topics?: Topic[] | null;
 }
 
@@ -143,12 +125,12 @@ export function saveSiteSubscription(teamId: string, input: SiteSubscriptionInpu
   const now = new Date().toISOString();
   db.insert(handball_site_subscription).values({
     team_id: teamId, endpoint: input.endpoint, p256dh: input.p256dh, auth: input.auth,
-    lead: input.lead, mode: input.mode, topics: input.topics ? input.topics.join(',') : null,
+    lead: input.lead, topics: input.topics ? input.topics.join(',') : null,
     failures: 0, created_at: now, last_seen_at: now,
   }).onConflictDoUpdate({
     target: handball_site_subscription.endpoint,
     set: {
-      team_id: teamId, p256dh: input.p256dh, auth: input.auth, lead: input.lead, mode: input.mode,
+      team_id: teamId, p256dh: input.p256dh, auth: input.auth, lead: input.lead,
       topics: input.topics ? input.topics.join(',') : null,
       failures: 0, last_seen_at: now,
     },
@@ -190,7 +172,7 @@ export function alsPush(html: string, extras: Partial<SitePushPayload> = {}): Si
   // Eine Zeile, die nur ein Link ist, lässt sich in der Mitteilung nicht antippen.
   const zeilen = alsKlartext(html.replace(/^<a [^>]*>[^<]*<\/a>$/gm, ''));
   const [erste = 'Handball', ...rest] = zeilen;
-  // Der Gegner-Steckbrief der Ankündigung beginnt nach einer Leerzeile — für den Push zu lang.
+  // Höchstens vier Zeilen; dabei ist meist noch die erste Zeile des Gegner-Steckbriefs der Ankündigung.
   const body = rest.slice(0, 4).join('\n');
   return { title: erste.replace(/\s+—\s*$/, ''), body, ...extras };
 }
@@ -259,7 +241,7 @@ async function zustellenAn(liste: Array<{ abo: SiteSubscriber; payload: SitePush
   return n;
 }
 
-async function anAlle(abos: SiteSubscriber[], bau: PushBau, deps: SitePushDeps): Promise<number> {
+async function anAlle(abos: SiteSubscriber[], bau: PushBau, deps: SitePushDeps, fehltext = '[handball-site] Push fehlgeschlagen'): Promise<number> {
   const fertig = new Map<boolean, SitePushPayload>();
   const liste = abos.map(abo => {
     const club = abo.team_id === CLUB;
@@ -267,7 +249,7 @@ async function anAlle(abos: SiteSubscriber[], bau: PushBau, deps: SitePushDeps):
     if (!payload) { payload = bau(club); fertig.set(club, payload); }
     return { abo, payload };
   });
-  return zustellenAn(liste, deps, '[handball-site] Push fehlgeschlagen');
+  return zustellenAn(liste, deps, fehltext);
 }
 
 /** Die gewählten Themen als Satzteil, so wie man sie im Push zu sehen bekommt. */
@@ -347,23 +329,15 @@ export async function pushHandballSite(now = new Date(), deps: SitePushDeps = DE
 
       // --- Ankündigung — je Abonnent zu seiner Zeit ---
       if (m.status === 'scheduled' && start > jetzt) {
-        const fertig = new Map<boolean, SitePushPayload>();
-        const liste: Array<{ abo: SiteSubscriber; payload: SitePushPayload }> = [];
-        for (const abo of fuer(abos, 'upcoming', m)) {
+        const faellig = fuer(abos, 'upcoming', m).filter(abo => {
           const ab = ankuendigungFaelligAb(m.starts_at, abo.lead);
-          if (ab === null || jetzt < ab) continue;
+          if (ab === null || jetzt < ab) return false;
           const key = schluessel(m, `upcoming:${abo.id}`);
-          if (schonGeschickt(key)) continue;
+          if (schonGeschickt(key)) return false;
           merke(key);
-          const club = abo.team_id === CLUB;
-          let payload = fertig.get(club);
-          if (!payload) {
-            payload = alsPush(textAnkuendigung(team, m, now, null), { tag: `handball-${m.match_id}`, url: ziel(team, club) || './', image: ziel(team, club) + 'bild/spiel.png' });
-            fertig.set(club, payload);
-          }
-          liste.push({ abo, payload });
-        }
-        const n = await zustellenAn(liste, deps, '[handball-site] Ankündigung nicht zustellbar');
+          return true;
+        });
+        const n = await anAlle(faellig, club => alsPush(textAnkuendigung(team, m, now, null), { tag: `handball-${m.match_id}`, url: ziel(team, club) || './', image: ziel(team, club) + 'bild/spiel.png' }), deps, '[handball-site] Ankündigung nicht zustellbar');
         if (n > 0) { out.messages++; out.recipients += n; }
       }
 
@@ -405,7 +379,6 @@ function ziel(team: HandballTeamView, club: boolean): string {
   return club ? `${encodeURIComponent(team.team_id)}/` : '';
 }
 
-const BERLIN_TAG = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' });
 const BERLIN_WOCHENTAG = new Intl.DateTimeFormat('en-US', { timeZone: 'Europe/Berlin', weekday: 'short' });
 const BERLIN_STUNDE = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Berlin', hour: '2-digit', hour12: false });
 
@@ -427,18 +400,8 @@ async function wochenvorschau(teams: HandballTeamView[], verein: SiteSubscriber[
   if (empfaenger.length === 0) return;
   const we = naechstesWochenende(now);
   const tage = [we.fr, we.sa, we.so];
-  const proTag = [0, 0, 0];
-  const sehen = new Set<string>();
-  for (const t of teams) {
-    if (!siteConfig(t.team_id).enabled) continue;
-    for (const m of t.matches) {
-      if (!m.is_home || m.status === 'cancelled' || m.status === 'postponed') continue;
-      const i = tage.indexOf(BERLIN_TAG.format(new Date(m.starts_at)));
-      if (i < 0 || sehen.has(`${t.team_id}:${m.match_id}`)) continue;
-      sehen.add(`${t.team_id}:${m.match_id}`);
-      proTag[i]!++;
-    }
-  }
+  const aktiv = teams.filter(t => siteConfig(t.team_id).enabled);
+  const proTag = tage.map(tag => spieleAm(aktiv, [tag], true).length);
   const summe = proTag[0]! + proTag[1]! + proTag[2]!;
   if (summe === 0) return;
   const tagesteile = [['Freitag', proTag[0]!], ['Samstag', proTag[1]!], ['Sonntag', proTag[2]!]]

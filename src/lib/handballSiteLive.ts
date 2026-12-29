@@ -10,7 +10,8 @@ import { clubName } from '../config';
 import { playerNames } from './handballStatistik';
 import { type HandballTeamView, type HandballMatchView, type HandballLiveView } from './handballSicht';
 import type { HandballLiveSpieler, HandballMatchEventItem } from './handballNetClient';
-import { h, DATUM_LANG, ZEIT, gegnerVon, routenLinks, ico } from './handballSiteBasis';
+import { h, DATUM_LANG, mapsKnopf, ico } from './handballSiteBasis';
+import { ZEIT, gegnerVon } from './handballBotTexts';
 
 /** Die Spielzeit, die das letzte Tor abdeckt: 2 × 20, 25 oder 30 Minuten; null bei Verlängerung. */
 function spielDauer(letzteMinute: number): number | null {
@@ -437,7 +438,7 @@ export function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now:
     ? aufstellungHtml(live.aufstellung, namen, ereignisse)
     : '<p class="muted small">Die Aufstellung kommt, sobald handball.net sie meldet.</p>';
   const auszeit = (eigen: boolean) => ereignisse.filter(e => e.art === 'auszeit' && e.eigenes === eigen && e.fuerHeim !== null).length;
-  const routen = routenLinks(m);
+  const maps = mapsKnopf(m, 'btn ghost');
   const infoFeld = `<ul class="lines spielinfo">
       <li><span class="lbl">Anwurf</span> ${h(ZEIT.format(start))} Uhr · ${m.is_home ? 'Heimspiel' : 'Auswärts'}</li>
       ${hz ? `<li><span class="lbl">Halbzeit</span> ${h(hz)}</li>` : ''}
@@ -445,7 +446,7 @@ export function liveSpielHtml(team: HandballTeamView, m: HandballMatchView, now:
       <li><span class="lbl">Wettbewerb</span> ${h(m.competition_name)}${m.round ? `, ${m.round}. Spieltag` : ''}</li>
       ${halle ? `<li><span class="lbl">Halle</span> ${ico('pin')} ${h(halle)}</li>` : ''}
     </ul>
-    ${routen.length > 0 ? `<div class="row mt-3">${routen.map(r => `<a class="btn ghost" href="${h(r.href)}" target="_blank" rel="noopener noreferrer">${ico('route')} ${h(r.label)}</a>`).join('')}</div>` : ''}`;
+    ${maps ? `<div class="row mt-3">${maps}</div>` : ''}`;
   const vorMin = live ? Math.max(0, Math.round((now.getTime() - Date.parse(live.fetched_at)) / 60000)) : null;
   const ansage = letztes ? ereignisKlartext(m, letztes, namen) : '';
   const uhrZeile = [uhr.html, live?.block && !pause ? h(live.block) : null, hz ? `Halbzeit ${h(hz)}` : null].filter(Boolean).join(' · ');
@@ -505,7 +506,6 @@ export function fazitHtml(team: HandballTeamView, m: HandballMatchView, live: Ha
   for (const p of live.aufstellung ?? []) toreJe.set(p.playerId, Math.max(p.goals, imTicker.get(p.playerId) ?? 0));
   const beste = [...toreJe.entries()].filter(([, t]) => t > 0).sort((a, b) => b[1] - a[1]).slice(0, 3)
     .map(([id, t]) => `${namen.get(id) ?? (nummer.has(id) ? `Nr. ${nummer.get(id)}` : 'Unbekannt')} (${t})`);
-  const saetze = spielGeschichte({ ...m, events: live.items.filter(e => e.goal) });
   const zeilen = ereignisse.map(e => tickerZeile(m, e, namen)).reverse();
   const naechstesZeile = naechstes ? `<p class="muted small abs-3">Nächstes Spiel: ${h(DATUM_LANG.format(new Date(naechstes.starts_at)))}, ${h(ZEIT.format(new Date(naechstes.starts_at)))} Uhr ${naechstes.is_home ? 'gegen' : 'bei'} ${h(gegnerVon(naechstes))}</p>` : '';
   return `<section class="card dark next s-next fazit" id="naechstes">
@@ -517,7 +517,7 @@ export function fazitHtml(team: HandballTeamView, m: HandballMatchView, live: Ha
   </div>
   <div class="info"><span>${hz ? `Halbzeit ${h(hz)} · ` : ''}${h(m.competition_name)}${m.round ? `, ${m.round}. Spieltag` : ''}</span></div>
   ${beste.length > 0 ? `<p class="beste"><span class="lbl">Beste Werfer</span> ${beste.map(b => h(b)).join(' · ')}</p>` : ''}
-  ${saetze.length > 0 ? `<ul class="lines geschichte">${saetze.map(t => `<li>${h(t)}</li>`).join('')}</ul>` : ''}
+  ${spielGeschichteHtml({ ...m, events: live.items })}
   ${zeilen.length > 0 ? `<details class="more ticker"><summary>Ticker zum Nachlesen (${zeilen.length})</summary><ol class="livetore">${zeilen.join('')}</ol></details>` : ''}
   ${naechstesZeile}${fuss}
 </section>`;

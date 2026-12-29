@@ -10,7 +10,7 @@ process.env.PUBLIC_URL = 'https://todo.test.local';
 process.env.TELEGRAM_BOT_TOKEN = '123:test';
 
 const ORIGINAL_FETCH = global.fetch;
-let senders: typeof import('../lib/handballBotSenden')['__defaultSendersForTests'];
+let senders: typeof import('../lib/handballBotSenden')['DEFAULT_DEPS'];
 
 type Aufruf = { method: string; multipart: boolean; body: Record<string, unknown> | null };
 const aufrufe: Aufruf[] = [];
@@ -19,7 +19,7 @@ let lehneFileIdAb = false;
 beforeAll(async () => {
   const { runMigrations } = await import('../db/migrate');
   runMigrations();
-  ({ __defaultSendersForTests: senders } = await import('../lib/handballBotSenden'));
+  ({ DEFAULT_DEPS: senders } = await import('../lib/handballBotSenden'));
 });
 
 afterAll(() => {
@@ -50,7 +50,7 @@ beforeEach(() => {
 describe('Telegram: dasselbe Bild nur einmal hochladen', () => {
   it('lädt ein Foto für drei Chats genau einmal hoch, danach die größte file_id', async () => {
     const png = Buffer.from('png-bytes');
-    for (const chat of ['1', '2', '3']) await senders.sendPhoto(chat, png, 'Endstand', 'endstand.png');
+    for (const chat of ['1', '2', '3']) await senders.sendPhoto!(chat, png, 'Endstand', 'endstand.png');
     expect(aufrufe.filter(a => a.multipart)).toHaveLength(1);
     const wieder = aufrufe.filter(a => !a.multipart);
     expect(wieder).toHaveLength(2);
@@ -68,9 +68,9 @@ describe('Telegram: dasselbe Bild nur einmal hochladen', () => {
 
   it('lädt neu hoch, wenn Telegram die file_id ablehnt', async () => {
     const png = Buffer.from('anderes-png');
-    await senders.sendPhoto('1', png, 'x');
+    await senders.sendPhoto!('1', png, 'x');
     lehneFileIdAb = true;
-    await senders.sendPhoto('2', png, 'x');
+    await senders.sendPhoto!('2', png, 'x');
     expect(aufrufe.map(a => a.multipart)).toEqual([true, false, true]);
   });
 });

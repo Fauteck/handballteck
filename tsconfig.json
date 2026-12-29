@@ -3,7 +3,7 @@
     "target": "ES2022",
     "module": "Preserve",
     "moduleResolution": "Bundler",
-    "outDir": "dist",
+    "noEmit": true,
     "rootDir": "src",
     "strict": true,
     "noUnusedLocals": true,

@@ -19,7 +19,7 @@ import { telegramRoutes } from './routes/telegram';
 import { settingsRoutes } from './routes/settings';
 import { ladeEinstellungen } from './lib/settingsStore';
 import { setServiceLogger } from './lib/serviceLogger';
-import { getBackoffSnapshot } from './lib/pollerBackoff';
+import { handballBackoffStand } from './lib/handballTeam';
 import { getHandballNetStats } from './lib/handballNetClient';
 import { rateLimitSchluessel } from './lib/rateLimitKey';
 import { sendeNichtGefunden, fehlerAntwort, fehlerProtokolliert, FEHLERSEITE_STIL_HASH } from './lib/fehlerSeite';
@@ -127,7 +127,7 @@ export async function buildServer(opts: { logger?: boolean | object; onRoute?: (
   fastify.addHook('onSend', async (request, reply) => {
     reply.header('Permissions-Policy', PERMISSIONS_POLICY);
     // Einstellungsseite und Webhook bleiben auch mit SITE_FRAME_ANCESTORS ohne Rahmen (Clickjacking).
-    if (einbetter.length > 0 && NIE_IM_RAHMEN.test(request.url)) {
+    if (einbetter.length > 0 && NIE_IM_RAHMEN.test(request.routeOptions.url ?? request.url)) {
       const csp = reply.getHeader('content-security-policy');
       if (typeof csp === 'string') reply.header('Content-Security-Policy', csp.replace(/frame-ancestors [^;]*/, "frame-ancestors 'none'"));
       reply.header('X-Frame-Options', 'DENY');
@@ -166,7 +166,7 @@ export async function buildServer(opts: { logger?: boolean | object; onRoute?: (
     // `ok` bleibt wahr, solange der Prozess antwortet — ein Ausfall der Quelle ist
     // kein Grund, den Container neu zu starten. Wer ihn überwachen will, liest
     // `sync` (ohne Fehlertext; den zeigt nur die Einstellungsseite).
-    const snapshot = getBackoffSnapshot('handball', 'team');
+    const snapshot = handballBackoffStand();
     const letzter = snapshot?.lastSuccessAt ?? null;
     return reply.header('Cache-Control', 'no-store').send({
       ok: true,

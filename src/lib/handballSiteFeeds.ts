@@ -1,19 +1,17 @@
 /**
  * Was Programme statt Menschen lesen: das Manifest der App (je Mannschaft und für die
- * Startseite), der RSS-Feed und der Kalender.
- *
- * Aus `handballSite.ts` gelöst.
+ * Startseite) und der RSS-Feed. Den Kalender baut `icsKalender` (`handballBotTexts.ts`).
  */
-import { clubName } from '../config';
+import { clubName, palette as configPalette } from '../config';
 import { vereinsName } from './handballNamen';
-import { readPalette, changesFor } from './handballTeam';
+import { changesFor } from './handballTeam';
 import { type HandballTeamView } from './handballSicht';
 import { vervollstaendigePalette } from './handballTableImage';
-import { icsKalender, paarungMitStand, ausgangWort } from './handballBotTexts';
-import { SITE_TITEL, h, DATUM_LANG, ZEIT, gegnerVon, gespielt } from './handballSiteBasis';
+import { paarungMitStand, ausgangWort, ZEIT, gegnerVon } from './handballBotTexts';
+import { SITE_TITEL, h, DATUM_LANG, gespielt } from './handballSiteBasis';
 
 export function renderManifest(team: HandballTeamView): Record<string, unknown> {
-  const palette = vervollstaendigePalette(readPalette());
+  const palette = vervollstaendigePalette(configPalette());
   // Jede Mannschaft ist eine eigene App: Der Name trägt die Mannschaft, sonst stünden auf dem
   // Startbildschirm mehrere gleiche Vereinsnamen nebeneinander.
   return {
@@ -45,7 +43,7 @@ export function renderManifest(team: HandballTeamView): Record<string, unknown> 
  * in der App. Das Logo kommt von der ersten Mannschaft.
  */
 export function renderStartManifest(erste: HandballTeamView): Record<string, unknown> {
-  const palette = vervollstaendigePalette(readPalette());
+  const palette = vervollstaendigePalette(configPalette());
   const logo = `./${encodeURIComponent(erste.team_id)}/`;
   return {
     name: SITE_TITEL,
@@ -72,10 +70,6 @@ export function renderStartManifest(erste: HandballTeamView): Record<string, unk
 // ---------------------------------------------------------------------------
 // RSS-Feed
 // ---------------------------------------------------------------------------
-
-function xml(text: string): string {
-  return h(text);
-}
 
 /**
  * Der Feed der Mannschaft: Endstände (neueste zuerst), Verlegungen und
@@ -124,27 +118,22 @@ export function renderFeedXml(team: HandballTeamView, baseUrl: string, now = new
   // Ohne Datum (nächstes Spiel noch fern) steht der Eintrag oben.
   items.sort((a, b) => (b.at?.getTime() ?? Number.MAX_SAFE_INTEGER) - (a.at?.getTime() ?? Number.MAX_SAFE_INTEGER));
   const rss = items.slice(0, 40).map(i => `    <item>
-      <guid isPermaLink="false">${xml(i.guid)}</guid>
-      <title>${xml(i.title)}</title>
-      <link>${xml(i.link)}</link>
-      <description>${xml(i.desc)}</description>${i.at ? `\n      <pubDate>${i.at.toUTCString()}</pubDate>` : ''}
+      <guid isPermaLink="false">${h(i.guid)}</guid>
+      <title>${h(i.title)}</title>
+      <link>${h(i.link)}</link>
+      <description>${h(i.desc)}</description>${i.at ? `\n      <pubDate>${i.at.toUTCString()}</pubDate>` : ''}
     </item>`).join('\n');
   return `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom">
   <channel>
-    <title>${xml(name)}</title>
-    <link>${xml(baseUrl)}</link>
-    <atom:link href="${xml(baseUrl)}feed.xml" rel="self" type="application/rss+xml"/>
-    <description>${xml(team.championship_name ? `${team.championship_name} — Ergebnisse, Termine, Verlegungen` : 'Ergebnisse, Termine, Verlegungen')}</description>
+    <title>${h(name)}</title>
+    <link>${h(baseUrl)}</link>
+    <atom:link href="${h(baseUrl)}feed.xml" rel="self" type="application/rss+xml"/>
+    <description>${h(team.championship_name ? `${team.championship_name} — Ergebnisse, Termine, Verlegungen` : 'Ergebnisse, Termine, Verlegungen')}</description>
     <language>de</language>
     <lastBuildDate>${now.toUTCString()}</lastBuildDate>
 ${rss}
   </channel>
 </rss>
 `;
-}
-
-/** Der Kalender der Seite — dieselbe Datei wie `/kalender` im Bot. */
-export function renderSiteIcs(team: HandballTeamView): string {
-  return icsKalender(team);
 }

@@ -55,6 +55,8 @@ const ABRUF_ABSTAND_MS = 20 * 60 * 60 * 1000;
 const ERNEUT_MS = 60 * 60 * 1000;
 /** Ein Bildpfad, wie ClubDesk ihn schreibt — alles andere wird nicht geladen. */
 const BILD_SRC = /^fileservlet\?type=image&id=(\d{1,12})&s=([A-Za-z0-9_=-]{8,200})(?:&imageFormat=_\d{2,4}x\d{2,4})?$/;
+/** Was ClubDesk zeigt, wenn der Verein kein Bild hinterlegt hat, z. B. `webpage/images/group/placeholder-group.png`. */
+const PLATZHALTER_SRC = /^webpage\/images\/[\w/-]*placeholder[\w-]*\.(png|jpe?g|svg)$/i;
 
 export interface ClubdeskGruppe {
   slug: string;
@@ -106,6 +108,12 @@ export function parseUebersicht(html: string): ClubdeskGruppe[] {
   return out;
 }
 
+/** Die Teamseiten, deren Eintrag in der Übersicht ausdrücklich den Platzhalter zeigt: Das Gruppenbild wurde weggenommen. */
+function uebersichtPlatzhalter(html: string): Set<string> {
+  const muster = /<a href="[^"]*\/teams-und-tabellen\/([a-z0-9_-]{1,40})"\s*>\s*<img[^>]*?src="([^"]+)"/gi;
+  return new Set([...html.matchAll(muster)].filter(m => PLATZHALTER_SRC.test(m[2])).map(m => m[1]));
+}
+
 /**
  * Die Teamseite: die Kacheln des Kaders, nach Abschnitt. Eine Kachel trägt
  * Kontakt-ID, Foto (nicht immer), Namen und Angaben wie „Position".
@@ -141,6 +149,8 @@ export interface ClubdeskGruppenKachel {
   detailPfad: string;
   imageId: string | null;
   signature: string | null;
+  /** Die Kachel zeigt ausdrücklich den Platzhalter — anders als ein Bild, das nur nicht lesbar ist. */
+  platzhalter?: true;
 }
 
 /**
@@ -162,7 +172,7 @@ export function parseGruppenkacheln(html: string, seite: string): ClubdeskGruppe
     if (!gruppe || !name || !text(name)) continue;
     const src = /<img[^>]*?src="([^"]+)"[^>]*alt="Gruppenfoto"/.exec(k)?.[1];
     const bild = src ? bildAus(src) : null;
-    out.push({ groupId: gruppe, name: text(name), detailPfad: ziel, imageId: bild?.imageId ?? null, signature: bild?.signature ?? null });
+    out.push({ groupId: gruppe, name: text(name), detailPfad: ziel, imageId: bild?.imageId ?? null, signature: bild?.signature ?? null, ...(src && PLATZHALTER_SRC.test(src) ? { platzhalter: true as const } : {}) });
   }
   return out;
 }
@@ -281,11 +291,33 @@ function seiteWiederVoll(teamId: string): void {
   if (leerGelesen.delete(teamId)) entwarnung(leerMeldung(teamId));
 }
 
+/** Je Mannschaft: wie oft in Folge die Vereinsseite zu einem gespeicherten Gruppenbild nichts Lesbares hatte. */
+const gruppeUnklar = new Map<string, number>();
+const gruppeMeldung = (teamId: string) => `clubdesk:gruppe:${teamId}`;
+
+/**
+ * Fehlt die Kachel oder der Übersichtseintrag oder ist das Bild nicht lesbar, ist offen, ob der
+ * Verein das Bild zurückgezogen hat. Es bleibt vorerst, und beim zweiten Mal in Folge erfährt es der Betreiber.
+ */
+function merkeUnklaresGruppenbild(teamId: string, name: string): void {
+  const mal = (gruppeUnklar.get(teamId) ?? 0) + 1;
+  gruppeUnklar.set(teamId, mal);
+  serviceLog.warn({ team: teamId, mal }, '[clubdesk] Gruppenbild auf der Vereinsseite nicht zu finden — das gespeicherte bleibt stehen');
+  if (mal >= 2) {
+    void meldeBetreiber(gruppeMeldung(teamId), 'Vereinsseite', `Das Gruppenfoto von ${name} ist auf der Vereinsseite nicht mehr zu finden. Das gespeicherte bleibt vorerst sichtbar. Ist es dort wirklich entfernt, bitte in den Einstellungen das Mannschaftsfoto abwählen — dann verschwindet es auch hier.`);
+  }
+}
+
+function gruppenbildGeklaert(teamId: string): void {
+  if (gruppeUnklar.delete(teamId)) entwarnung(gruppeMeldung(teamId));
+}
+
 /** Nur für Tests. */
 export function __resetClubdeskForTests(): void {
   naechsterAb = 0;
   fehlschlaege = 0;
   leerGelesen.clear();
+  gruppeUnklar.clear();
   seitenCache = null;
 }
 
@@ -313,7 +345,6 @@ async function alsJpeg(roh: Buffer, breite: number): Promise<Buffer> {
 export interface ClubdeskAbruf {
   status: 'aus' | 'nicht_faellig' | 'ok' | 'fehler';
   geladen: number;
-  detail?: string;
 }
 
 /**
@@ -321,7 +352,8 @@ export interface ClubdeskAbruf {
  * (Jugend nur mit Freigabe) und die Porträts (Jugend nur
  * mit freigegebenen Spielerbildern). Geladen wird
  * nur, was neu ist oder sich geändert hat; wer von der Teamseite
- * verschwunden ist oder dort kein Bild mehr hat, fliegt raus. `force` überspringt den Tagesabstand.
+ * verschwunden ist oder dort kein Bild mehr hat, fliegt raus; das Gruppenbild
+ * nur beim ausdrücklichen Platzhalter (sonst `merkeUnklaresGruppenbild`). `force` überspringt den Tagesabstand.
  */
 export async function clubdeskHolen(teamLabels: Map<string, string>, force = false, now = Date.now(), gruppen: ReadonlyMap<string, string | null> = new Map()): Promise<ClubdeskAbruf> {
   const basis = clubdeskUrl();
@@ -356,6 +388,8 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
       let gruppe: { caption: string; imageId: string; signature: string } | null;
       let personenPfad: string | null;
       let jugend: boolean;
+      /** Die Vereinsseite zeigt ausdrücklich den Platzhalter. */
+      let zurueckgezogen: boolean;
       let personenLesen: (html: string) => ClubdeskPerson[];
       if (gruppenId) {
         // Eine Gruppe auf einer Seite mit Gruppenkacheln (Kinderhandball): immer Jugend.
@@ -365,12 +399,15 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
           serviceLog.warn(`[clubdesk] Gruppe ${gruppenId} auf /spielbetrieb/${seitenName} nicht gefunden (Team ${teamId})`);
         }
         gruppe = kachel?.imageId && kachel.signature ? { caption: kachel.name, imageId: kachel.imageId, signature: kachel.signature } : null;
+        zurueckgezogen = kachel?.platzhalter === true;
         personenPfad = kachel?.detailPfad ?? null;
         jugend = true;
         personenLesen = parseGruppendetail;
       } else {
-        const g = parseUebersicht(await seite(TEAMS_PFAD)).find(x => x.slug === slug) ?? null;
+        const uebersicht = await seite(TEAMS_PFAD);
+        const g = parseUebersicht(uebersicht).find(x => x.slug === slug) ?? null;
         gruppe = g;
+        zurueckgezogen = !g && uebersichtPlatzhalter(uebersicht).has(slug);
         personenPfad = `${TEAMS_PFAD}/${slug}`;
         const label = teamLabels.get(teamId);
         const bereich = gruppen.get(teamId) ?? null;
@@ -387,6 +424,7 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
       if (jugend && !frei?.gruppe && !frei?.spieler) {
         // Jugendbilder nur mit ausdrücklicher Freigabe — sonst auch nicht vorhalten.
         db.delete(clubdesk_photo).where(eq(clubdesk_photo.team_id, teamId)).run();
+        gruppenbildGeklaert(teamId);
         continue;
       }
       // Bilder von einer anderen Seite gehören nach einer geänderten Zuordnung nicht mehr hierher.
@@ -395,11 +433,14 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
       if (fremde.length > 0) {
         db.delete(clubdesk_photo).where(inArray(clubdesk_photo.id, fremde)).run();
         seiteWiederVoll(teamId);
+        gruppenbildGeklaert(teamId);
       }
-      if (jugend && !frei?.gruppe) {
-        db.delete(clubdesk_photo).where(eq(clubdesk_photo.id, `${teamId}:gruppe`)).run();
+      const id = `${teamId}:gruppe`;
+      if ((jugend && !frei?.gruppe) || zurueckgezogen) {
+        db.delete(clubdesk_photo).where(eq(clubdesk_photo.id, id)).run();
+        gruppenbildGeklaert(teamId);
       } else if (gruppe) {
-        const id = `${teamId}:gruppe`;
+        gruppenbildGeklaert(teamId);
         // Mit der Seite davor; Zeilen von vor Dezember 2026 kennen nur das Bild.
         const bildSchluessel = `${gruppe.imageId}:${gruppe.signature}`;
         const schluessel = `${slug}|${bildSchluessel}`;
@@ -416,6 +457,9 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
             serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[clubdesk] Gruppenbild für Team ${teamId} nicht abrufbar`);
           }
         }
+      } else if (gespeicherterSchluessel(id) !== null) {
+        unvollstaendig = true;
+        merkeUnklaresGruppenbild(teamId, teamLabels.get(teamId) ?? `Team ${teamId}`);
       }
       if (jugend && !frei?.spieler) {
         // Jugend-Porträts nur mit ausdrücklicher Freigabe der Spielerbilder — sonst auch nicht vorhalten.
@@ -437,19 +481,19 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
         for (const p of personen) {
           sort++;
           if (!p.imageId || !p.signature) continue;
-          const id = `${teamId}:person:${p.contactId}`;
-          behalten.push(id);
+          const personId = `${teamId}:person:${p.contactId}`;
+          behalten.push(personId);
           const bildSchluessel = `${p.imageId}:${p.signature}`;
           const schluessel = `${slug}|${bildSchluessel}`;
-          if ([schluessel, bildSchluessel].includes(gespeicherterSchluessel(id) ?? '')) {
+          if ([schluessel, bildSchluessel].includes(gespeicherterSchluessel(personId) ?? '')) {
             // Bild unverändert — Name, Abschnitt und Reihenfolge trotzdem nachziehen.
-            db.update(clubdesk_photo).set({ name: p.name, section: p.section, position: p.position, sort, source_key: schluessel }).where(eq(clubdesk_photo.id, id)).run();
+            db.update(clubdesk_photo).set({ name: p.name, section: p.section, position: p.position, sort, source_key: schluessel }).where(eq(clubdesk_photo.id, personId)).run();
             continue;
           }
           try {
             const bild = await safeFetchImage(bildUrl(basis, p.imageId, p.signature, '_512x512'), { allowHost: nurHost, maxBytes: PORTRAET_MAX_BYTES });
             const jpeg = await alsJpeg(bild.buffer, PORTRAET_BREITE);
-            speichern({ id, team_id: teamId, kind: 'person', contact_id: p.contactId, name: p.name, section: p.section, position: p.position, sort, source_key: schluessel, image: jpeg });
+            speichern({ id: personId, team_id: teamId, kind: 'person', contact_id: p.contactId, name: p.name, section: p.section, position: p.position, sort, source_key: schluessel, image: jpeg });
             geladen++;
           } catch (err) {
             serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, `[clubdesk] Porträt ${p.contactId} (Team ${teamId}) nicht abrufbar`);
@@ -467,10 +511,9 @@ export async function clubdeskHolen(teamLabels: Map<string, string>, force = fal
     if (unvollstaendig) bald(); else fehlschlaege = 0;
     return { status: 'ok', geladen };
   } catch (err) {
-    const detail = err instanceof Error ? err.message : String(err);
     bald();
-    serviceLog.warn({ err: detail }, '[clubdesk] Übersicht oder Gruppenseite nicht abrufbar');
-    return { status: 'fehler', geladen, detail };
+    serviceLog.warn({ err: err instanceof Error ? err.message : String(err) }, '[clubdesk] Übersicht oder Gruppenseite nicht abrufbar');
+    return { status: 'fehler', geladen };
   }
 }
 

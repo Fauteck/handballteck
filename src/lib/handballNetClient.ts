@@ -33,7 +33,7 @@
  * Kein Kontingent, kein Schlüssel — aber ein Vertrag, den niemand unterschrieben
  * hat: Ändert die Seite ihren Aufbau, bricht das hier. Deshalb ist eine leere
  * Antwort ein Fehlschlag (`HandballEmptyError`), nie eine leere Saison, und
- * der Job meldet über `sync_error`, statt das Cockpit still altern zu lassen.
+ * der Job meldet an den Betreiber, statt die Seite still altern zu lassen.
  */
 
 import { z, type ZodTypeAny } from 'zod';
@@ -133,7 +133,7 @@ async function fetchClientToken(force = false): Promise<string> {
   return token;
 }
 
-/** Zähler seit dem Start — für `/healthz` und die Einstellungsseite: Wie viele Abrufe, wie viele gescheitert, wann zuletzt einer gelang. */
+/** Zähler seit dem Start — für `/healthz`: Wie viele Abrufe, wie viele gescheitert, wann zuletzt einer gelang. */
 const zaehler = { requests: 0, failures: 0, lastOkAt: null as string | null };
 
 export function getHandballNetStats(): { requests: number; failures: number; last_ok_at: string | null } {
@@ -153,11 +153,11 @@ const unterwegs = new Map<string, Promise<unknown>>();
  * (zwei Mannschaften derselben Staffel, Bot und Seite im selben Takt), geht
  * nur ein Abruf raus; beide bekommen dieselbe Antwort.
  */
-function hnFetch<T>(path: string, schema?: ZodTypeAny, erneutBeiAbweisung = true): Promise<T> {
+function hnFetch<T>(path: string, schema?: ZodTypeAny): Promise<T> {
   const laufend = unterwegs.get(path);
   if (laufend) return laufend as Promise<T>;
   zaehler.requests++;
-  const abruf = hnFetchEinzeln<T>(path, schema, erneutBeiAbweisung)
+  const abruf = hnFetchEinzeln<T>(path, schema)
     .then(
       body => { zaehler.lastOkAt = new Date().toISOString(); return body; },
       err => { zaehler.failures++; throw err; },
@@ -284,8 +284,6 @@ export function schoenerName(roh: string): string {
 
 export interface HandballSeason {
   id: number;
-  name: string;
-  isActive: boolean;
 }
 
 export type HandballMatchStatus = 'scheduled' | 'live' | 'finished' | 'postponed' | 'cancelled' | 'other';
@@ -443,7 +441,7 @@ export async function fetchActiveSeason(): Promise<HandballSeason> {
   const body = await hnFetch<{ data?: RawSeason[] }>('/api/new/seasons', SeasonsAntwort);
   const aktive = (body.data ?? []).find(s => s.is_active) ?? (body.data ?? [])[0];
   if (!aktive) throw new HandballEmptyError('handball.net: keine Saison in der Antwort');
-  return { id: aktive.id, name: aktive.name, isActive: !!aktive.is_active };
+  return { id: aktive.id };
 }
 
 /**
@@ -458,22 +456,6 @@ export async function fetchTeamMatches(teamId: string, seasonId: number): Promis
     throw new HandballKeinSpielplanError(`handball.net: keine Spiele für Team ${teamId} in Saison ${seasonId} — Team-ID prüfen`);
   }
   return rows.map(mapMatch).sort((a, b) => a.startsAt.localeCompare(b.startsAt));
-}
-
-/**
- * Die Tabelle einer Staffel (Phase) — der Stand nach dem jüngsten Spieltag.
- *
- * Die Quelle liefert **eine Tabelle je Spieltag**, alle in einer Antwort:
- * 18 Spieltage × 10 Mannschaften = 180 Zeilen am 26.09.2026, jede mit
- * `round`. Die Zeilen der noch nicht gespielten Spieltage wiederholen den
- * aktuellen Stand. Ungefiltert stand die Tabelle im Tab 18-mal untereinander,
- * und der Bot baute daraus eine Nachricht jenseits der 4096 Zeichen, die
- * Telegram ohne Antwort ablehnte. Behalten wird der höchste `round`; als
- * Spieltag zählt aber der jüngste gespielte (`gespielteRunden`) — der höchste
- * `round` ist der letzte Spieltag der Saison.
- */
-export async function fetchStandings(phaseId: number, seasonId: number): Promise<HandballStandingRow[]> {
-  return (await fetchStandingsWithHistory(phaseId, seasonId)).current;
 }
 
 export interface HandballStandingsFetch {
@@ -507,11 +489,21 @@ function tabellenZeile(r: RawStanding, round: number): HandballStandingRow {
 }
 
 /**
- * Wie `fetchStandings`, aber mit der Historie: Die Quelle liefert die Tabelle
- * je Spieltag ohnehin mit — bis zum 27.09.2026 wurde alles außer dem
- * jüngsten Stand weggeworfen. Jetzt bleiben die gespielten Spieltage als
- * Verlauf, ohne einen Aufruf mehr und ohne eigene Verlaufstabelle: Was die
- * Quelle bei jedem Abruf vollständig nennt, muss niemand selbst mitschreiben.
+ * Die Tabelle einer Staffel (Phase): der Stand nach dem jüngsten Spieltag (`current`) und
+ * der Verlauf (`history`).
+ *
+ * Die Quelle liefert **eine Tabelle je Spieltag**, alle in einer Antwort:
+ * 18 Spieltage × 10 Mannschaften = 180 Zeilen am 26.09.2026, jede mit
+ * `round`. Die Zeilen der noch nicht gespielten Spieltage wiederholen den
+ * aktuellen Stand. Ungefiltert stand die Tabelle im Tab 18-mal untereinander,
+ * und der Bot baute daraus eine Nachricht jenseits der 4096 Zeichen, die
+ * Telegram ohne Antwort ablehnte. Behalten wird der höchste `round`; als
+ * Spieltag zählt aber der jüngste gespielte (`gespielteRunden`) — der höchste
+ * `round` ist der letzte Spieltag der Saison.
+ *
+ * Die gespielten Spieltage bleiben als Verlauf — bis zum 27.09.2026 wurde alles außer
+ * dem jüngsten Stand weggeworfen. Ohne einen Aufruf mehr und ohne eigene Verlaufstabelle:
+ * Was die Quelle bei jedem Abruf vollständig nennt, muss niemand selbst mitschreiben.
  */
 export async function fetchStandingsWithHistory(phaseId: number, seasonId: number): Promise<HandballStandingsFetch> {
   const body = await hnFetch<{ data?: RawStanding[] }>(`/api/new/standings?phase_id=${phaseId}&season_id=${seasonId}`, StandingsAntwort);
@@ -577,7 +569,6 @@ export interface HandballLineupPlayer {
 
 export interface HandballLineupSide {
   teamId: string;
-  teamName: string;
   players: HandballLineupPlayer[];
   staffCount: number;
 }
@@ -616,7 +607,6 @@ function mapLineupSide(raw: RawLineupSide | null | undefined): HandballLineupSid
     .sort((a, b) => a.number - b.number);
   return {
     teamId: String(raw?.team?.id ?? ''),
-    teamName: schoenerName(raw?.team?.name ?? '?'),
     players,
     staffCount: (raw?.staff ?? []).length,
   };

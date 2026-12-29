@@ -81,10 +81,6 @@ export function playerStats(teamId: string, opts: { excludeMatchId?: string } = 
   return [...out.values()].sort((a, b) => b.goals - a.goals || a.name.localeCompare(b.name, 'de'));
 }
 
-// ---------------------------------------------------------------------------
-// Zeitzonen-Selbsttest (Wiki „Handball-Verfolgung (handball.net)“ §6, Grenze 2)
-// ---------------------------------------------------------------------------
-
 export interface HandballRosterName {
   playerId: string;
   name: string;
@@ -185,21 +181,18 @@ export function playerMatchLog(teamId: string, playerId: string): HandballPlayer
   const spiele = new Map(db.select().from(handball_team_match).where(eq(handball_team_match.team_id, teamId)).all().map(r => [r.match_id, r]));
   return saisonAufstellungen(teamId).filter(z => z.player_id === playerId)
     .map(z => {
-      const m = spiele.get(z.match_id);
-      const heim = m ? m.home_id === teamId : true;
-      return { matchId: z.match_id, startsAt: m?.starts_at ?? '', opponent: m ? (heim ? anzeigeName(m.away_id, m.away_name) : anzeigeName(m.home_id, m.home_name)) : '?', opponentId: m ? (heim ? m.away_id : m.home_id) : null, isHome: heim, goals: z.goals };
+      const m = spiele.get(z.match_id)!;
+      const heim = m.home_id === teamId;
+      return { matchId: z.match_id, startsAt: m.starts_at, opponent: heim ? anzeigeName(m.away_id, m.away_name) : anzeigeName(m.home_id, m.home_name), opponentId: heim ? m.away_id : m.home_id, isHome: heim, goals: z.goals };
     })
     .sort((a, b) => a.startsAt.localeCompare(b.startsAt));
 }
 
 export interface HandballPlayerGame {
-  playerId: string;
   name: string;
-  number: number;
   matchId: string;
   goals: number;
   sevenMeterGoals: number;
-  twoMinutes: number;
 }
 
 /**
@@ -220,8 +213,8 @@ function mitNamen(teamId: string, zeilen: Aufstellungszeile[]): HandballPlayerGa
   const namen = playerNames(teamId);
   return zeilen
     .map(z => ({
-      playerId: z.player_id, name: namen.get(z.player_id) ?? `Nr. ${z.number}`, number: z.number,
-      matchId: z.match_id, goals: z.goals, sevenMeterGoals: z.seven_meter_goals, twoMinutes: z.two_minutes,
+      name: namen.get(z.player_id) ?? `Nr. ${z.number}`,
+      matchId: z.match_id, goals: z.goals, sevenMeterGoals: z.seven_meter_goals,
     }))
     .sort((a, b) => b.goals - a.goals || a.name.localeCompare(b.name, 'de'));
 }

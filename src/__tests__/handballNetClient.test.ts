@@ -18,7 +18,6 @@ import {
   fetchActiveSeason,
   fetchRoster,
   fetchLineups,
-  fetchStandings,
   fetchStandingsWithHistory,
   klassifiziereHandballFehler,
   __resetHandballTokenForTests, __resetHandballNetStatsForTests, getHandballNetStats,
@@ -273,7 +272,7 @@ describe('Tabelle', () => {
         zeile(3, 1, 'B', 4), zeile(3, 2, 'A', 2),
         zeile(2, 1, 'A', 2), zeile(2, 2, 'B', 2),
       ] })) as unknown as typeof fetch;
-    const rows = await fetchStandings(12800, 2627);
+    const { current: rows } = await fetchStandingsWithHistory(12800, 2627);
     expect(rows.map(r => `${r.round}:${r.position}:${r.teamName}:${r.points}`)).toEqual(['3:1:B:4', '3:2:A:2']);
   });
 

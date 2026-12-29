@@ -38,7 +38,8 @@ describe('Sicherheit', () => {
     for (const url of ['/healthz', '/robots.txt', '/96254/', '/gibt-es-nicht']) {
       const res = await fastify.inject({ method: 'GET', url });
       const csp = String(res.headers['content-security-policy']);
-      expect(csp, url).toContain("script-src 'self'");
+      // Der ganze Eintrag, nicht nur sein Anfang: Keine Skripte außer den eigenen.
+      expect(/script-src ([^;]*)/.exec(csp)?.[1], url).toBe("'self'");
       expect(csp, url).toContain("frame-ancestors 'none'");
       expect(res.headers['x-content-type-options'], url).toBe('nosniff');
       expect(res.headers['referrer-policy'], url).toBe('no-referrer');
@@ -70,7 +71,8 @@ describe('Sicherheit', () => {
         // Der Rest der CSP bleibt, wie er ohne Liste ist.
         expect(csp.replace(/frame-ancestors [^;]*/, "frame-ancestors 'none'"), url).toBe(ohne);
       }
-      for (const url of ['/settings', '/settings/login', '/telegram/webhook/x']) {
+      // Auch prozentkodiert: Der Router liest `/%73ettings` als `/settings` (SEC-3-302).
+      for (const url of ['/settings', '/%73ettings', '/settings/login', '/telegram/webhook/x']) {
         const res = await offen.inject({ method: 'GET', url });
         expect(String(res.headers['content-security-policy']), url).toContain("frame-ancestors 'none'");
         expect(res.headers['x-frame-options'], url).toBe('DENY');
@@ -103,12 +105,6 @@ describe('Sicherheit', () => {
       delete process.env.SITE_FRAME_ANCESTORS;
       await offen.close();
     }
-  });
-
-  it('erlaubt keine Skripte außer den eigenen', async () => {
-    const csp = String((await fastify.inject({ method: 'GET', url: '/healthz' })).headers['content-security-policy']);
-    const script = /script-src ([^;]*)/.exec(csp)?.[1] ?? '';
-    expect(script).toBe("'self'");
   });
 
   it('gibt jeder Route ein Rate-Limit — oder einen eingetragenen Grund', () => {

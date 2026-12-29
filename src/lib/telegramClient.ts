@@ -5,7 +5,7 @@
  *
  * Zwei bewusste Festlegungen:
  *  - **Parse-Mode HTML statt MarkdownV2.** MarkdownV2 escapet aggressiv (jedes
- *    `.`, `-`, `!` …) — bei deutschen Freitexten aus Transkripten ist das eine
+ *    `.`, `-`, `!` …) — bei Freitexten wie Namen und Feedback ist das eine
  *    Fehlerquelle ohne Gewinn. HTML braucht nur `escapeHtml` fuer drei Zeichen.
  *  - **Retry nur fuer die Antwort, nie fuer die Aktion.** `sendMessage` und
  *    Freunde wiederholen transiente Fehler selbst mit Backoff; der Aufrufer
@@ -67,12 +67,6 @@ export interface SendMessageOptions {
   /** Standard ist HTML — nur setzen, um Parse-Mode ganz abzuschalten. */
   parseMode?: 'HTML' | null;
   /**
-   * Stille Zustellung: die Nachricht erscheint im Chat, aber ohne Ton und
-   * Vibration (`disable_notification`). Für Anlässe, die informieren sollen,
-   * ohne zu unterbrechen.
-   */
-  silent?: boolean;
-  /**
    * Nachrichten-Effekt (`message_effect_id`, Bot API 7.4) — nur in privaten
    * Chats; Gruppen lehnen ihn ab. Der Handball-Bot schickt 🎉 zum Sieg.
    */
@@ -83,7 +77,6 @@ export interface SendMessageOptions {
 export interface TelegramUpdate {
   update_id: number;
   message?: TelegramMessage;
-  edited_message?: TelegramMessage;
   callback_query?: TelegramCallbackQuery;
   /** Der Bot wurde in einen Chat aufgenommen oder daraus entfernt (Gruppen). */
   my_chat_member?: TelegramChatMemberUpdated;
@@ -95,9 +88,6 @@ export interface TelegramInlineQuery {
   id: string;
   from: TelegramUser;
   query: string;
-  offset?: string;
-  /** sender · private · group · supergroup · channel — fehlt bei geheimen Chats. */
-  chat_type?: string;
 }
 
 export interface TelegramChatMemberUpdated {
@@ -118,17 +108,11 @@ export interface TelegramMessage {
   from?: TelegramUser;
   /** `type`: private · group · supergroup · channel; `title` nur bei Gruppen. */
   chat: { id: number; type: string; title?: string };
-  date?: number;
   text?: string;
-  /** Bildunterschrift — manche Apps schicken beim Teilen den Text hier. */
-  caption?: string;
-  voice?: { file_id: string; duration: number; mime_type?: string; file_size?: number };
-  audio?: { file_id: string; duration: number; mime_type?: string; file_size?: number };
   photo?: Array<{ file_id: string }>;
   /** Eine hochgeladene Animation; Telegram legt daneben oft ein `document` an. */
   animation?: { file_id: string };
   document?: { file_id: string; mime_type?: string };
-  sticker?: unknown;
 }
 
 export interface TelegramCallbackQuery {
@@ -152,7 +136,7 @@ function sleep(ms: number): Promise<void> {
 /**
  * Escapet die drei Zeichen, die Telegrams HTML-Parse-Mode auszeichnet.
  * Auf jeden Freitext anwenden, der in eine Antwort eingebettet wird —
- * Aufgabentitel und Transkripte sind Nutzereingaben.
+ * Namen aus der Quelle und Feedback sind fremde Eingaben.
  */
 export function escapeHtml(text: string): string {
   return text
@@ -258,8 +242,7 @@ export async function callTelegram<T>(
   const timeoutMs = opts.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const beginn = Date.now();
   let nieAngekommen = true;
-  let lastErr: TelegramApiError = new TelegramApiError(method, null, 'Kein Versuch ausgefuehrt');
-  for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt++) {
+  for (let attempt = 0; ; attempt++) {
     try {
       return await callOnce<T>(token, method, payload, timeoutMs, opts.upload);
     } catch (err) {
@@ -268,12 +251,10 @@ export async function callTelegram<T>(
       err.nichtZugestellt = nieAngekommen;
       const retryable = err.status === null || RETRYABLE_STATUS.has(err.status);
       if (!retryable || attempt >= RETRY_DELAYS_MS.length || Date.now() - beginn >= VERSUCHE_BIS_MS) throw err;
-      lastErr = err;
       const retryAfterMs = err.retryAfter ? Math.min(err.retryAfter * 1000, 5000) : 0;
       await sleep(Math.max(RETRY_DELAYS_MS[attempt], retryAfterMs));
     }
   }
-  throw lastErr;
 }
 
 /** Antwortet im Chat. Text wird als HTML gerendert (siehe `escapeHtml`). */
@@ -285,41 +266,8 @@ export async function sendMessage(token: string, opts: SendMessageOptions): Prom
   };
   if (opts.parseMode !== null) payload.parse_mode = opts.parseMode ?? 'HTML';
   if (opts.keyboard) payload.reply_markup = opts.keyboard;
-  if (opts.silent) payload.disable_notification = true;
   if (opts.messageEffectId) payload.message_effect_id = opts.messageEffectId;
   return callTelegram<TelegramMessage>(token, 'sendMessage', payload);
-}
-
-export interface SendPhotoOptions {
-  chatId: string | number;
-  /** HTTPS-Bild-URL — Telegram lädt das Bild selbst (max. 5 MB, JPEG/PNG). */
-  photoUrl: string;
-  /** Bildunterschrift, HTML-Parse-Mode wie bei sendMessage. Limit 1024. */
-  caption: string;
-  keyboard?: InlineKeyboard | null;
-  /** Wie bei `sendMessage`: zustellen ohne Ton und Vibration. */
-  silent?: boolean;
-}
-
-/**
- * Verschickt ein Foto mit Bildunterschrift — genutzt von den ADS-B-
- * Benachrichtigungen (Planespotters-Foto des Flugzeugs). Etwas großzügigerer
- * Timeout als sendMessage, weil Telegram das Bild erst von der URL abholt.
- * Schlägt der Abruf fehl (kaputte/zu große URL), antwortet Telegram mit 400 —
- * der Aufrufer fällt dann auf eine Textnachricht zurück.
- */
-export async function sendPhoto(token: string, opts: SendPhotoOptions): Promise<TelegramMessage> {
-  const payload: Record<string, unknown> = {
-    chat_id: opts.chatId,
-    photo: opts.photoUrl,
-    // Telegram deckelt Captions bei 1024 Zeichen; unsere Texte sind weit
-    // darunter, der Schnitt ist reine Absicherung.
-    caption: opts.caption.slice(0, 1024),
-    parse_mode: 'HTML',
-  };
-  if (opts.keyboard) payload.reply_markup = opts.keyboard;
-  if (opts.silent) payload.disable_notification = true;
-  return callTelegram<TelegramMessage>(token, 'sendPhoto', payload, { timeoutMs: 20_000 });
 }
 
 export interface SendUploadOptions {
@@ -331,7 +279,6 @@ export interface SendUploadOptions {
   /** Bildunterschrift, HTML wie bei sendMessage. Limit 1024. */
   caption: string;
   keyboard?: InlineKeyboard | null;
-  silent?: boolean;
   /** Wie bei `sendMessage`: Nachrichten-Effekt, nur in privaten Chats. */
   messageEffectId?: string;
 }
@@ -347,14 +294,13 @@ function uploadPayload(opts: SendUploadOptions): Record<string, unknown> {
     parse_mode: 'HTML',
   };
   if (opts.keyboard) payload.reply_markup = opts.keyboard;
-  if (opts.silent) payload.disable_notification = true;
   if (opts.messageEffectId) payload.message_effect_id = opts.messageEffectId;
   return payload;
 }
 
 /**
- * Verschickt ein Foto aus dem Speicher — das Tageswetter als gerenderte
- * E-Ink-Anzeige. Längerer Timeout, weil die Bytes mit hochgehen.
+ * Verschickt ein Foto aus dem Speicher — Tabellen-, Kader- und andere
+ * gerenderte Bilder. Längerer Timeout, weil die Bytes mit hochgehen.
  */
 export async function sendPhotoBytes(token: string, opts: SendUploadOptions): Promise<TelegramMessage> {
   if (opts.data.length > TELEGRAM_PHOTO_MAX_BYTES) {
@@ -409,7 +355,7 @@ export interface MediaGroupPhoto {
  * das `media`-Feld verweist per `attach://` darauf. Ein Album kann keine
  * Knöpfe tragen — wer welche braucht, schickt sie als Folgenachricht.
  */
-export async function sendMediaGroupPhotos(token: string, chatId: string | number, photos: MediaGroupPhoto[], opts: { silent?: boolean } = {}): Promise<TelegramMessage[]> {
+export async function sendMediaGroupPhotos(token: string, chatId: string | number, photos: MediaGroupPhoto[]): Promise<TelegramMessage[]> {
   if (photos.length < 2 || photos.length > 10) {
     throw new TelegramApiError('sendMediaGroup', 400, `Ein Album braucht 2 bis 10 Fotos, nicht ${photos.length}`);
   }
@@ -421,17 +367,13 @@ export async function sendMediaGroupPhotos(token: string, chatId: string | numbe
     ...(p.caption ? { caption: p.caption.slice(0, 1024), parse_mode: 'HTML' } : {}),
   }));
   const payload: Record<string, unknown> = { chat_id: chatId, media };
-  if (opts.silent) payload.disable_notification = true;
   return callTelegram<TelegramMessage[]>(token, 'sendMediaGroup', payload, {
     timeoutMs: UPLOAD_TIMEOUT_MS,
     upload: photos.map((p, i) => ({ field: `file${i}` as const, filename: p.filename, contentType: p.contentType, data: p.data })),
   });
 }
 
-/**
- * Verschickt ein Dokument aus dem Speicher — die Rundblick-Ausgabe als PDF
- * direkt in den Chat statt nur als Link auf die Aufgabe.
- */
+/** Verschickt ein Dokument aus dem Speicher — die Kalenderdatei direkt in den Chat. */
 export async function sendDocument(token: string, opts: SendUploadOptions): Promise<TelegramMessage> {
   if (opts.data.length > TELEGRAM_DOCUMENT_MAX_BYTES) {
     throw new TelegramApiError('sendDocument', 413, `Dokument zu groß (${opts.data.length} Bytes)`);
@@ -478,17 +420,14 @@ export async function answerCallbackQuery(
  * `X-Telegram-Bot-Api-Secret-Token` und ist die eigentliche Authentifizierung
  * des Endpoints — der Zufallspfad ist nur die zweite Schicht.
  *
- * `allowed_updates` haelt bewusst nur `message` und `callback_query`: alles
- * andere (edited_message, channel_post, …) wertet der Bot nicht aus und
- * muesste sonst pro Update verworfen werden. Der Handball-Bot übergibt eine
- * eigene Liste (Gruppen-Austritt, Inline-Modus); der Todoteck-Bot bleibt beim
- * Standard.
+ * `allowed_updates` nennt nur, was der Bot auswertet; alles andere muesste
+ * sonst pro Update verworfen werden.
  */
 export async function setWebhook(
   token: string,
   url: string,
   secretToken: string,
-  allowedUpdates: string[] = ['message', 'callback_query'],
+  allowedUpdates: string[],
 ): Promise<void> {
   await callTelegram(token, 'setWebhook', {
     url,
