@@ -25,6 +25,7 @@
  */
 
 import { and, eq, inArray, like, or } from 'drizzle-orm';
+import { eigenesJson } from './eigenesJson';
 import { db, sqlite } from '../db';
 import { handball_team_match, handball_standings, handball_roster, handball_match_player, handball_match_change, handball_team_logo, handball_opponent_form, handball_bot_sent } from '../db/schema';
 import { teamIds as configTeamIds, syncLiveIntervalMs, syncIntervalMs } from '../config';
@@ -574,13 +575,8 @@ export function setzeTorfolge(teamId: string, matchId: string, events: HandballM
 }
 
 export function torfolgeAusZeile(payload: string | null): HandballMatchEventItem[] | null {
-  if (!payload) return null;
-  try {
-    const roh = JSON.parse(payload) as unknown;
-    return Array.isArray(roh) ? (roh as HandballMatchEventItem[]) : null;
-  } catch {
-    return null;
-  }
+  const roh = eigenesJson<unknown>(payload, 'handball_team_match.events_payload');
+  return Array.isArray(roh) ? (roh as HandballMatchEventItem[]) : null;
 }
 
 /**
@@ -644,7 +640,7 @@ async function liveStandHolen(teamId: string): Promise<number> {
   const gleich = zeilen.filter(r => r.status === 'scheduled' && Date.parse(r.starts_at) > jetzt && Date.parse(r.starts_at) - jetzt <= LIVE_VORLAUF_MS);
   let fetched = 0;
   const vorherAus = (r: typeof handball_team_match.$inferSelect): { aufstellung?: HandballLiveSpieler[] | null; aufstellung_at?: string | null; minute?: string | null; uhr_seit?: string | null } => {
-    try { return r.live_payload ? JSON.parse(r.live_payload) : {}; } catch { return {}; }
+    return eigenesJson(r.live_payload, `handball_team_match.live_payload ${r.id}`) ?? {};
   };
   const aufstellungHolen = async (r: typeof handball_team_match.$inferSelect, vorher: ReturnType<typeof vorherAus>) => {
     let aufstellung = vorher.aufstellung ?? null;
@@ -741,12 +737,8 @@ async function gegnerSpielplanHolen(teamId: string, seasonId: number, schon: Set
 export function opponentFormFor(opponentId: string): { matches: HandballMatch[] } | null {
   const row = db.select().from(handball_opponent_form).where(eq(handball_opponent_form.team_id, opponentId)).get();
   if (!row) return null;
-  try {
-    const roh = JSON.parse(row.payload) as unknown;
-    return Array.isArray(roh) ? { matches: roh as HandballMatch[] } : null;
-  } catch {
-    return null;
-  }
+  const roh = eigenesJson<unknown>(row.payload, `handball_opponent_form.payload ${opponentId}`);
+  return Array.isArray(roh) ? { matches: roh as HandballMatch[] } : null;
 }
 
 /**
@@ -816,8 +808,8 @@ function tabelleHinkt(phaseId: number, jetzt: number): boolean {
   const tabelle = db.select().from(handball_standings).where(eq(handball_standings.phase_id, phaseId)).get();
   if (!tabelle) return false;
   const eigene = configTeamIds();
-  let zeilen: HandballStandingRow[];
-  try { zeilen = JSON.parse(tabelle.payload) as HandballStandingRow[]; } catch { return false; }
+  const zeilen = eigenesJson<HandballStandingRow[]>(tabelle.payload, `handball_standings.payload ${phaseId}`);
+  if (!zeilen) return false;
   const beendet = db.select().from(handball_team_match)
     .where(and(eq(handball_team_match.phase_id, phaseId), eq(handball_team_match.status, 'finished'))).all();
   return zeilen.some(z => {

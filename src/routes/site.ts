@@ -28,13 +28,13 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import fs from 'node:fs';
 import { z } from 'zod';
 import { siteConfig, siteRootUrl, istLiveFenster, LIVE_ABFRAGE_S } from '../lib/handballSiteBasis';
+import { gleich } from '../lib/vergleich';
 import { siteTeam, renderSiteHtml, fotoFreigegeben, type SiteTeamLink } from '../lib/handballSite';
 import { renderStartManifest, renderFeedXml, renderManifest } from '../lib/handballSiteFeeds';
 import { siteImagePng, siteImageWebp, siteImageFehlt, bildBreite, wochenendePng, wochenendeVorschauPng, siteLogoPng, siteFontPath, istBildArt, siteCssText } from '../lib/handballSiteDateien';
 import { SITE_SW_JS, SITE_APP_JS, SITE_THEME_JS, inhaltsHash } from '../lib/handballSiteAssets';
 import { renderSpielHtml, renderStartHtml, renderTafelHtml } from '../lib/handballSitePages';
 import { fotoJpeg } from '../lib/clubdesk';
-import { timingSafeEqual } from 'node:crypto';
 import {
   sitePushConfig, saveSiteSubscription, deleteSiteSubscription, siteSubscriptionExists, countSiteSubscribers, sendSiteWelcome, istLead, bereinigeThemen, CLUB, type SiteSubscriber,
 } from '../lib/handballSitePush';
@@ -61,9 +61,7 @@ function vorschauAus(query: unknown): string | null {
   const soll = sitePreviewToken();
   const ist = (query as { vorab?: unknown } | undefined)?.vorab;
   if (!soll || typeof ist !== 'string') return null;
-  // Verglichen werden Bytes: Mit Umlauten ist ein Schlüssel gleicher Zeichenzahl länger, und `timingSafeEqual` würfe.
-  const a = Buffer.from(ist), b = Buffer.from(soll);
-  return a.length === b.length && timingSafeEqual(a, b) ? ist : null;
+  return gleich(ist, soll) ? ist : null;
 }
 
 /**

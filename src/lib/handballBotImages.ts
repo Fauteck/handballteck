@@ -11,7 +11,7 @@ import {
 } from './handballTableImage';
 import { siteUrl, publicUrl, palette } from '../config';
 import { punkteText } from './handballSiteBasis';
-import { rosterFor, playerStats, playerMatchLog, playerGames, positionHistory, tendenzReferenz, type HandballPlayerStats } from './handballStatistik';
+import { rosterFor, playerStats, playerMatchLog, playerGames, positionHistory, tendenzReferenz, matchPlayers, type HandballPlayerStats } from './handballStatistik';
 import { logoDataUri } from './handballLogos';
 import { saisonVorbei } from './handballTeam';
 import { type HandballMatchView, type HandballTeamView, type HandballStandingsView, aktuellesSpiel } from './handballSicht';
@@ -263,4 +263,35 @@ export async function endstandAnimation(team: HandballTeamView, m: HandballMatch
     }));
   }
   return renderGif(frames, { delayMs: ENDSTAND_FRAME_MS, holdLastMs: ENDSTAND_HOLD_MS });
+}
+
+export type BildArt = 'spiel' | 'endstand' | 'tabelle' | 'verlauf' | 'torjaeger' | 'kader' | 'saison';
+
+/** Welches Bild zu welcher Art gehört — für die Seite und den Inline-Modus. Null: nichts zu zeichnen. */
+export async function bildSvg(team: HandballTeamView, art: BildArt, matchId: string | null): Promise<string | null> {
+  switch (art) {
+    case 'tabelle': {
+      const s = team.standings[0];
+      return s && s.rows.length > 0 ? bildTabelle(team, s) : null;
+    }
+    case 'kader': return bildKader(team);
+    case 'spiel': {
+      // Mit `match` auch während des Spiels: Der geteilte Link der Spielseite behält sein Vorschaubild.
+      const m = matchId ? team.matches.find(x => x.match_id === matchId) : team.next_match?.is_live ? null : team.next_match;
+      return m && (m.status === 'scheduled' || m.is_live) && !m.rated ? bildSpiel(m) : null;
+    }
+    case 'endstand': {
+      const m = matchId
+        ? team.matches.find(x => x.match_id === matchId && (x.status === 'finished' || x.rated)) ?? null
+        : team.last_match;
+      if (!m || m.score_home === null || m.score_away === null) return null;
+      const bester = matchPlayers(team.team_id, m.match_id).sort((a, b) => b.goals - a.goals)[0];
+      return endstandBild(team, m, {
+        playerOfMatch: bester && bester.goals > 0 ? `${bester.name} · ${bester.goals} Tor${bester.goals === 1 ? '' : 'e'}` : null,
+      });
+    }
+    case 'verlauf': return bildVerlauf(team);
+    case 'torjaeger': return bildTorjaeger(team);
+    case 'saison': return bildSaison(team);
+  }
 }

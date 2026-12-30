@@ -20,6 +20,7 @@ import qrcode from 'qrcode-generator';
 import { adminUser, adminPassword, adminPort, publicUrl, siteUrl, sitePreviewToken, botToken, teamIds, adminChatIds } from '../config';
 import { EINSTELLUNGEN, GRUPPEN, STATUS_GEHEIMNISSE, findeEinstellung } from '../lib/settingsRegistry';
 import { speichere, protokoll, protokollAnzahl, alsEnvBlock, quelleVon, wirksamerText, syncJetzt, type Aenderung } from '../lib/settingsStore';
+import { gleich } from '../lib/vergleich';
 import { settingsHtml, SETTINGS_JS, SETTINGS_SW, SETTINGS_CSS } from '../lib/settingsPage';
 import { fetchActiveSeason, fetchTeamMatches, HandballKeinSpielplanError } from '../lib/handballNetClient';
 import { getHandballHealth, handballBackoffStand } from '../lib/handballTeam';
@@ -109,13 +110,6 @@ function aufraeumen(now = Date.now()): void {
   if (now - zuletztAufgeraeumt < 60_000) return;
   zuletztAufgeraeumt = now;
   for (const [id, s] of sitzungen) if (s.bis < now || s.leerlaufBis < now) sitzungen.delete(id);
-}
-
-function gleich(a: string, b: string): boolean {
-  // Über einen Hash vergleichen, damit weder Länge noch Inhalt durch die Laufzeit verraten werden.
-  const ha = crypto.createHash('sha256').update(a).digest();
-  const hb = crypto.createHash('sha256').update(b).digest();
-  return crypto.timingSafeEqual(ha, hb);
 }
 
 function cookieWert(request: FastifyRequest): string | null {
