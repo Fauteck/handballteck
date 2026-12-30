@@ -7,10 +7,11 @@
  */
 import crypto from 'node:crypto';
 import { getMe, escapeHtml, type TelegramInlineQuery, type InlineQueryResultPhoto, type AnswerInlineQueryOptions } from './telegramClient';
-import { playerStats, matchPlayers } from './handballStatistik';
+import { playerStats } from './handballStatistik';
+import { gleich } from './vergleich';
 import { type HandballTeamView, handballOverview } from './handballSicht';
 import { DATUM, ZEIT, botIdentity, gegnerVon } from './handballBotTexts';
-import { bildKader, bildSpiel, bildTabelle, bildTorjaeger, endstandBild, wettbewerbVon } from './handballBotImages';
+import { bildKader, bildSvg, wettbewerbVon } from './handballBotImages';
 import { inlineAn, istAbonnent, meineTeams, ensureHandballBotSecrets, setzeInlineAn } from './handballBotBasis';
 import { botToken, publicUrl } from '../config';
 import { HandballBotDeps } from './handballBotSenden';
@@ -64,9 +65,7 @@ export function pruefeInlineSignatur(art: string, teamId: string, expRoh: string
   if (!(INLINE_ARTEN as readonly string[]).includes(art) || !/^\d{9,11}$/.test(expRoh) || typeof t !== 'string') return false;
   const exp = Number(expRoh);
   if (exp * 1000 <= now || exp * 1000 > now + INLINE_GUELTIG_MS + STUNDE_MS) return false;
-  const soll = Buffer.from(inlineSignatur(art, teamId, exp), 'utf8');
-  const ist = Buffer.from(t, 'utf8');
-  return soll.length === ist.length && crypto.timingSafeEqual(soll, ist);
+  return gleich(t, inlineSignatur(art, teamId, exp));
 }
 
 /** Gibt es für diese Art gerade etwas zu zeichnen? Billig — ohne SVG, wo es geht. */
@@ -86,17 +85,7 @@ function inlineVerfuegbar(team: HandballTeamView, art: InlineArt): boolean {
  */
 export async function inlineBildSvg(team: HandballTeamView, art: InlineArt): Promise<string | null> {
   if (!inlineVerfuegbar(team, art)) return null;
-  switch (art) {
-    case 'tabelle': return bildTabelle(team, team.standings[0]);
-    case 'spiel': return bildSpiel(team.next_match!);
-    case 'endstand': {
-      const m = team.last_match!;
-      const bester = matchPlayers(team.team_id, m.match_id).sort((a, b) => b.goals - a.goals)[0];
-      return endstandBild(team, m, { playerOfMatch: bester && bester.goals > 0 ? `${bester.name} · ${bester.goals} Tor${bester.goals === 1 ? '' : 'e'}` : null });
-    }
-    case 'kader': return bildKader(team);
-    case 'torjaeger': return bildTorjaeger(team);
-  }
+  return bildSvg(team, art, null);
 }
 
 function inlineUnterschrift(team: HandballTeamView, art: InlineArt): { beschreibung: string; caption: string } {

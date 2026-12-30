@@ -15,6 +15,7 @@ import { laufendeSaison, ohneTestspiele } from './handballSaison';
 import { ausTeamSicht, laeuftGerade, torfolgeAusZeile, NACHFASSEN_BIS_MS, gewerteteSpiele } from './handballTeam';
 import { anzeigeName } from './handballNamen';
 import { getSetting, setSetting } from './settings';
+import { eigenesJson } from './eigenesJson';
 
 // ---------------------------------------------------------------------------
 // Sicht für den Tab
@@ -27,13 +28,8 @@ export interface HandballLiveView extends HandballLiveState {
 }
 
 function liveAusZeile(payload: string | null): HandballLiveView | null {
-  if (!payload) return null;
-  try {
-    const roh = JSON.parse(payload) as HandballLiveView;
-    return roh && typeof roh === 'object' && typeof roh.fetched_at === 'string' && Array.isArray(roh.items) ? roh : null;
-  } catch {
-    return null;
-  }
+  const roh = eigenesJson<HandballLiveView>(payload, 'handball_team_match.live_payload');
+  return roh && typeof roh === 'object' && typeof roh.fetched_at === 'string' && Array.isArray(roh.items) ? roh : null;
 }
 
 /** So lange steht das Fazit in jedem Fall — auch am Tag des nächsten Spiels. */
@@ -485,16 +481,10 @@ function baueUebersicht(): HandballOverview {
     const standings = tabellen
       .filter(t => phasen.includes(t.phase_id))
       .map(t => {
-        let rows: HandballStandingRow[] = [];
-        try { rows = JSON.parse(t.payload) as HandballStandingRow[]; } catch { rows = []; }
-        let previous: HandballStandingRow[] | null = null;
-        if (t.previous_payload) {
-          try { previous = JSON.parse(t.previous_payload) as HandballStandingRow[]; } catch { previous = null; }
-        }
-        let history: HandballStandingRow[] = [];
-        if (t.history_payload) {
-          try { history = JSON.parse(t.history_payload) as HandballStandingRow[]; } catch { history = []; }
-        }
+        const lies = (text: string | null, spalte: string) => eigenesJson<HandballStandingRow[]>(text, `handball_standings.${spalte} ${t.phase_id}`);
+        const rows = lies(t.payload, 'payload') ?? [];
+        const previous = lies(t.previous_payload, 'previous_payload');
+        const history = lies(t.history_payload, 'history_payload') ?? [];
         const benannt = (zeilen: HandballStandingRow[]) => zeilen.map(z => ({ ...z, teamName: anzeigeName(z.teamId, z.teamName) }));
         return { phase_id: t.phase_id, competition_name: t.competition_name, fetched_at: t.fetched_at, rows: benannt(spieltagAusVerlauf(rows, history)), previous_rows: previous ? benannt(previous) : null, history_rows: benannt(history) };
       });

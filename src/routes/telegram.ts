@@ -9,22 +9,15 @@
  * deshalb trägt jede URL eine eigene Signatur mit Ablauf (`inlineBildUrl`).
  */
 
-import crypto from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { handballOverview } from '../lib/handballSicht';
+import { gleich } from '../lib/vergleich';
 import { handleHandballUpdate } from '../lib/handballBot';
 import { pruefeInlineSignatur, inlineBildSvg, type InlineArt } from '../lib/handballBotInline';
 import { ensureHandballBotSecrets, isHandballBotEnabled } from '../lib/handballBotBasis';
 import { bildMitKurzweg, standVon } from '../lib/bildCache';
 import { serviceLog } from '../lib/serviceLogger';
 import type { TelegramUpdate } from '../lib/telegramClient';
-
-function safeEqual(a: string, b: string): boolean {
-  const bufA = Buffer.from(a, 'utf8');
-  const bufB = Buffer.from(b, 'utf8');
-  if (bufA.length !== bufB.length) return false;
-  return crypto.timingSafeEqual(bufA, bufB);
-}
 
 export async function telegramRoutes(fastify: FastifyInstance) {
   /**
@@ -64,8 +57,8 @@ export async function telegramRoutes(fastify: FastifyInstance) {
     const headerSecret = request.headers['x-telegram-bot-api-secret-token'];
     if (
       typeof headerSecret !== 'string'
-      || !safeEqual(headerSecret, secrets.webhookHeaderSecret)
-      || !safeEqual(secretPath, secrets.webhookPathSecret)
+      || !gleich(headerSecret, secrets.webhookHeaderSecret)
+      || !gleich(secretPath, secrets.webhookPathSecret)
     ) {
       serviceLog.warn({ ip: request.ip }, '[bot] Webhook-Request abgewiesen');
       return reply.code(403).send({ error: 'Forbidden' });

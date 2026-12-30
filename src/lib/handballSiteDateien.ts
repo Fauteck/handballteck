@@ -10,17 +10,16 @@ import path from 'node:path';
 import sharp from 'sharp';
 import { clubName, palette as configPalette } from '../config';
 import { logoDataUri, logoVersion } from './handballLogos';
-import { matchPlayers } from './handballStatistik';
 import { type HandballTeamView } from './handballSicht';
 import { vervollstaendigePalette, renderWeekendSvg, type FullPalette } from './handballTableImage';
 import { bildMitKurzweg, bildStand, zwischengespeichert, standVon, type Format } from './bildCache';
-import { bildMarke, bildTabelle, bildKader, bildSpiel, bildVerlauf, bildTorjaeger, bildSaison, endstandBild } from './handballBotImages';
+import { bildMarke, bildSvg, type BildArt } from './handballBotImages';
 import { siteCss, inhaltsHash } from './handballSiteAssets';
 import { h, naechstesWochenende, spielWochenende, tagMonat, spieleAm, initialenVon, BILD_BREITEN, type BildBreite } from './handballSiteBasis';
 import { ZEIT, gegnerVon } from './handballBotTexts';
 
 /** Die Bilder der Seite — mit und ohne Spielernamen. */
-export const SITE_IMAGES = ['spiel', 'endstand', 'tabelle', 'verlauf', 'torjaeger', 'kader', 'saison'] as const;
+export const SITE_IMAGES = ['spiel', 'endstand', 'tabelle', 'verlauf', 'torjaeger', 'kader', 'saison'] as const satisfies readonly BildArt[];
 
 export type SiteImageArt = typeof SITE_IMAGES[number];
 
@@ -30,34 +29,6 @@ export function istBildArt(art: string): art is SiteImageArt {
 
 // Die Bilder liegen im gemeinsamen Zwischenspeicher (`bildCache.ts`), gedeckelt nach Bytes.
 const LOGO_FRIST_MS = 6 * 60 * 60 * 1000;
-
-async function bildSvg(team: HandballTeamView, art: SiteImageArt, matchId: string | null): Promise<string | null> {
-  switch (art) {
-    case 'tabelle': {
-      const s = team.standings[0];
-      return s && s.rows.length > 0 ? bildTabelle(team, s) : null;
-    }
-    case 'kader': return bildKader(team);
-    case 'spiel': {
-      // Mit `match` auch während des Spiels: Der geteilte Link der Spielseite behält sein Vorschaubild.
-      const m = matchId ? team.matches.find(x => x.match_id === matchId) : team.next_match?.is_live ? null : team.next_match;
-      return m && (m.status === 'scheduled' || m.is_live) && !m.rated ? bildSpiel(m) : null;
-    }
-    case 'endstand': {
-      const m = matchId
-        ? team.matches.find(x => x.match_id === matchId && (x.status === 'finished' || x.rated)) ?? null
-        : team.last_match;
-      if (!m || m.score_home === null || m.score_away === null) return null;
-      const bester = matchPlayers(team.team_id, m.match_id).sort((a, b) => b.goals - a.goals)[0];
-      return endstandBild(team, m, {
-        playerOfMatch: bester && bester.goals > 0 ? `${bester.name} · ${bester.goals} Tor${bester.goals === 1 ? '' : 'e'}` : null,
-      });
-    }
-    case 'verlauf': return bildVerlauf(team);
-    case 'torjaeger': return bildTorjaeger(team);
-    case 'saison': return bildSaison(team);
-  }
-}
 
 /**
  * Ein Bild der Seite als PNG — aus dem Zwischenspeicher, solange der Stand
