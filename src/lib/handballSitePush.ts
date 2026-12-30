@@ -191,9 +191,8 @@ function merke(id: string): void {
  */
 async function zustellen(abo: SiteSubscriber, payload: SitePushPayload, deps: SitePushDeps): Promise<boolean> {
   const result = await deps.send({ endpoint: abo.endpoint, p256dh: abo.p256dh, auth: abo.auth }, payload);
-  const now = new Date().toISOString();
   if (result.status === 'sent') {
-    db.update(handball_site_subscription).set({ failures: 0, last_sent_at: now }).where(eq(handball_site_subscription.id, abo.id)).run();
+    db.update(handball_site_subscription).set({ failures: 0 }).where(eq(handball_site_subscription.id, abo.id)).run();
     return true;
   }
   if (result.status === 'gone') {

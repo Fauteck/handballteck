@@ -120,7 +120,7 @@ async function fetchClientToken(force = false): Promise<string> {
   const html = await mitTimeout(`${BASE_URL}/`, {
     headers: { 'User-Agent': USER_AGENT, Accept: 'text/html' },
   }, async res => {
-    if (res.status >= 500) throw new HandballTransientError(`handball.net: HTTP ${res.status} beim Laden der Seite`);
+    if (res.status === 429 || res.status >= 500) throw new HandballTransientError(`handball.net: HTTP ${res.status} beim Laden der Seite`);
     if (!res.ok) throw new HandballBlockedError(`handball.net: Seite nicht ladbar (HTTP ${res.status})`);
     return res.text();
   });

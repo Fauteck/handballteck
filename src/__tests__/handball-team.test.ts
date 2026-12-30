@@ -7,15 +7,9 @@
  * eine leere Antwort als Ausfall an den Betreiber gemeldet wird.
  */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 
 process.env.PUBLIC_URL = 'https://todo.test.local';
-delete process.env.TELEGRAM_BOT_TOKEN;
-delete process.env.TELEGRAM_INVITE_CODE;
-delete process.env.TELEGRAM_ADMIN_CHAT_IDS;
-delete process.env.TEAM_IDS;
-delete process.env.PRIMARY_COLOR; delete process.env.SECONDARY_COLOR; delete process.env.ACCENT_COLOR;
-delete process.env.SITE_URL; delete process.env.SITE_ENABLED;
 
 // Logos kommen über safeFetchImage (eigene DNS-Prüfung, nicht fetch) — im Test scheitert es immer, gezählt wird.
 const logoAbrufe = vi.hoisted(() => [] as string[]);
@@ -31,7 +25,6 @@ let schemaRef: typeof import('../db/schema');
 let mod: typeof import('../lib/handballTeam') & typeof import('../lib/handballStatistik') & typeof import('../lib/handballLogos') & typeof import('../lib/handballZeitzone') & typeof import('../lib/handballNamen') & typeof import('../lib/handballSicht');
 let alerts: typeof import('../lib/alerts');
 let resetToken: () => void;
-const ORIGINAL_FETCH = global.fetch;
 
 const SEITE = '<html><head><meta name="client-token" content="tok.abc"></head></html>';
 
@@ -112,7 +105,7 @@ function legeSpiel(over: Partial<Record<string, unknown>> = {}) {
     competition_name: 'Kreisoberliga mB', championship_name: 'B-Jugend',
     home_id: TEAM, home_name: 'HSG Wölfe Voreifel', away_id: '96300', away_name: 'HV Erftstadt',
     score_home: null, score_away: null, venue_name: 'Sporthalle Heimerzheim', venue_address: 'Schulstrasse 1',
-    notified_upcoming: false, notified_result: false, updated_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
     ...over,
   } as never).run();
 }
@@ -128,10 +121,6 @@ beforeAll(async () => {
   dbRef = db;
   schemaRef = schema;
   resetToken = __resetHandballTokenForTests;
-});
-
-afterAll(() => {
-  global.fetch = ORIGINAL_FETCH;
 });
 
 beforeEach(() => {
@@ -1130,40 +1119,6 @@ describe('Tendenz-Referenz', () => {
     expect(mod.spieltagAusVerlauf(rows, nach11).map(r => r.round)).toEqual([11, 11]);
     // Ein Verlauf, dem ganze Spieltage fehlen, gehört nicht zu dieser Tabelle.
     expect(mod.spieltagAusVerlauf(rows.map(r => ({ ...r, played: 10 })), nach11)).toMatchObject([{ round: 8 }, { round: 8 }]);
-  });
-});
-
-describe('Tabelle im Altbestand', () => {
-  it('setzt den Spieltag auf die gespielten Spiele — ein alter Schnappschuss mit round 18 sagt 3', () => {
-    const rows = mod.normalisiereTabelle([
-      { round: 18, position: 1, teamId: 'a', teamName: 'A', played: 3, won: 3, drawn: 0, lost: 0, goalsFor: 1, goalsAgainst: 0, goalsDiff: 1, points: 6 },
-      { round: 18, position: 2, teamId: 'b', teamName: 'B', played: 2, won: 0, drawn: 0, lost: 2, goalsFor: 0, goalsAgainst: 1, goalsDiff: -1, points: 0 },
-    ]);
-    expect(rows.map(r => r.round)).toEqual([3, 3]);
-  });
-
-  it('bringt einen 180-Zeilen-Schnappschuss ohne `round` auf den jüngsten Spieltag', () => {
-    const zeile = (position: number, teamId: string, played: number) => ({
-      position, teamId, teamName: `Team ${teamId}`, played, won: played, drawn: 0, lost: 0,
-      goalsFor: 0, goalsAgainst: 0, goalsDiff: 0, points: played * 2,
-    });
-    // Drei Spieltage à zwei Mannschaften, wie die Quelle sie liefert — ohne `round`.
-    const alt = [
-      zeile(1, 'a', 1), zeile(2, 'b', 1),
-      zeile(1, 'b', 2), zeile(2, 'a', 2),
-      zeile(1, 'a', 3), zeile(2, 'b', 3),
-      zeile(1, 'a', 3), zeile(2, 'b', 3),
-    ] as never[];
-    const rows = mod.normalisiereTabelle(alt);
-    expect(rows.map(r => `${r.position}:${r.teamId}:${r.played}`)).toEqual(['1:a:3', '2:b:3']);
-  });
-
-  it('nimmt bei neuen Schnappschüssen den höchsten `round`', () => {
-    const zeile = (round: number, position: number, teamId: string) => ({
-      round, position, teamId, teamName: teamId, played: round, won: 0, drawn: 0, lost: 0, goalsFor: 0, goalsAgainst: 0, goalsDiff: 0, points: 0,
-    });
-    const rows = mod.normalisiereTabelle([zeile(2, 1, 'a'), zeile(2, 2, 'b'), zeile(1, 1, 'b'), zeile(1, 2, 'a')]);
-    expect(rows.map(r => `${r.round}:${r.position}:${r.teamId}`)).toEqual(['2:1:a', '2:2:b']);
   });
 });
 

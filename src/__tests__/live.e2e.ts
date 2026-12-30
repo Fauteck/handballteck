@@ -14,8 +14,6 @@ import { chromium, type Browser, type BrowserContext, type Page } from 'playwrig
 process.env.PUBLIC_URL = 'http://127.0.0.1';
 process.env.TEAM_IDS = '96254=B-Jugend';
 process.env.SITE_ENABLED = 'true';
-delete process.env.TELEGRAM_BOT_TOKEN;
-delete process.env.SITE_URL;
 
 const TEAM = '96254';
 const MINUTE = 60_000;
@@ -106,7 +104,7 @@ beforeEach(async () => {
     id: `${TEAM}:${id}`, team_id: TEAM, match_id: id, season_id: 2627, starts_at: new Date(startsAt).toISOString(), status, status_name: status, round: 3, phase_id: 12800,
     competition_name: 'Kreisoberliga mB', championship_name: 'B-Jugend', home_id: TEAM, home_name: 'HSG Wölfe Voreifel', away_id: '96300', away_name: 'HV Erftstadt',
     score_home: home, score_away: away, venue_name: 'Sporthalle Heimerzheim', venue_address: 'Schulstraße 1, 53913 Swisttal',
-    notified_upcoming: true, notified_result: true, updated_at: now,
+    updated_at: now,
   });
   db.insert(schema.handball_team_match).values([
     spiel('m1', Date.now() - 7 * TAG, 'finished', 30, 22),

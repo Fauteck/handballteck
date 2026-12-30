@@ -15,6 +15,7 @@ import { clubdeskHolen, clubdeskFaelligMachen } from './lib/clubdesk';
 import { registerHandballBotAtBoot, refreshHandballWebhookInfo, refreshHandballAdminMenu, holeBotNamenNach } from './lib/handballBotBasis';
 import { pflegeHandballBotBeschreibung } from './lib/handballBotBeschreibung';
 import { meldungenVersenden } from './lib/versand';
+import { taktgeber } from './lib/takt';
 import { serviceLog } from './lib/serviceLogger';
 import { meldeBetreiber } from './lib/alerts';
 
@@ -28,10 +29,6 @@ const STARTUP_DELAY_MS = 20_000;
  */
 const HERUNTERFAHREN_WARTET_MS = 25_000;
 
-let laeuft = false;
-/** Der gerade laufende Takt — darauf wartet das Herunterfahren. */
-let laufenderTakt: Promise<void> | null = null;
-
 /** Eine geänderte Spieldauer hebt die SEQUENCE der Kalendertermine; scheitert das, läuft der Dienst weiter. */
 function kalenderdauerPruefen(): void {
   try { spieldauerAbgleichen(); } catch (err) {
@@ -40,14 +37,6 @@ function kalenderdauerPruefen(): void {
 }
 
 /** `vonHand`: der Knopf der Einstellungsseite — er fragt auch im Backoff nach (PRF-2-006). */
-export function einTakt(vonHand = false): Promise<void> {
-  if (laeuft) return Promise.resolve();
-  laeuft = true;
-  const lauf = taktLauf(vonHand).finally(() => { laeuft = false; laufenderTakt = null; });
-  laufenderTakt = lauf;
-  return lauf;
-}
-
 async function taktLauf(vonHand: boolean): Promise<void> {
   try {
     const result = await syncHandballTeams(vonHand);
@@ -101,6 +90,9 @@ function fangeUnerwartetes(): void {
   });
 }
 
+let shuttingDown = false;
+const takt = taktgeber(taktLauf, () => shuttingDown);
+
 async function main(): Promise<void> {
   fangeUnerwartetes();
   const neu = runMigrations();
@@ -109,7 +101,7 @@ async function main(): Promise<void> {
   if (neu.length > 0) fastify.log.info(`Migrationen angewendet: ${neu.join(', ')}`);
 
   // Einstellungsseite: ein Lauf auf Knopfdruck, und nach Änderungen an Mannschaften oder Quellen sofort.
-  setzeSyncAktion(() => einTakt(true));
+  setzeSyncAktion(() => takt.anstossen(true));
   beiAenderung(keys => {
     // Label und Bereich bestimmen, wie lange ein Spiel im Kalender dauert.
     kalenderdauerPruefen();
@@ -122,7 +114,7 @@ async function main(): Promise<void> {
     if (keys.includes('TELEGRAM_ADMIN_CHAT_IDS')) {
       void refreshHandballAdminMenu().catch((err: unknown) => fastify.log.warn({ err: err instanceof Error ? err.message : String(err) }, 'Admin-Menü nicht aktualisiert'));
     }
-    if (fotos || keys.some(k => ['TEAM_IDS', 'CLUB_TEAM_IDS', 'CLUB_NAME'].includes(k))) void einTakt();
+    if (fotos || keys.some(k => ['TEAM_IDS', 'CLUB_TEAM_IDS', 'CLUB_NAME'].includes(k))) void takt.anstossen();
   });
   if (!adminPassword()) {
     if (process.env.ADMIN_PASSWORD) fastify.log.warn(`ADMIN_PASSWORD hat weniger als ${ADMIN_PASSWORD_MIN} Zeichen — die Einstellungsseite bleibt aus.`);
@@ -146,12 +138,11 @@ async function main(): Promise<void> {
     })
     .catch(err => fastify.log.error({ err: err instanceof Error ? err.message : String(err) }, 'Telegram-Bot konnte nicht registriert werden'));
 
-  let shuttingDown = false;
   let taktTimer: NodeJS.Timeout | null = null;
   const planen = () => {
-    taktTimer = setTimeout(() => { void einTakt().finally(() => { if (!shuttingDown) planen(); }); }, naechsterAbstandMs());
+    taktTimer = setTimeout(() => { void takt.einTakt().finally(() => { if (!shuttingDown) planen(); }); }, naechsterAbstandMs());
   };
-  const start = setTimeout(() => { void einTakt().finally(() => { if (!shuttingDown) planen(); }); }, STARTUP_DELAY_MS);
+  const start = setTimeout(() => { void takt.einTakt().finally(() => { if (!shuttingDown) planen(); }); }, STARTUP_DELAY_MS);
 
   const stop = async (signal: string) => {
     if (shuttingDown) return;
@@ -159,6 +150,7 @@ async function main(): Promise<void> {
     fastify.log.info(`${signal} — fahre herunter`);
     if (taktTimer) clearTimeout(taktTimer);
     clearTimeout(start);
+    const laufenderTakt = takt.laufend();
     if (laufenderTakt) {
       fastify.log.info('Ein Takt läuft noch — warte auf sein Ende');
       let frist: NodeJS.Timeout | undefined;

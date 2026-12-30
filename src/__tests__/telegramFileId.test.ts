@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 
 /**
  * PRF-2-004: Ein Bild geht beim Rundruf einmal hoch; jeder weitere Chat
@@ -9,7 +9,6 @@ import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vites
 process.env.PUBLIC_URL = 'https://todo.test.local';
 process.env.TELEGRAM_BOT_TOKEN = '123:test';
 
-const ORIGINAL_FETCH = global.fetch;
 let senders: typeof import('../lib/handballBotSenden')['DEFAULT_DEPS'];
 
 type Aufruf = { method: string; multipart: boolean; body: Record<string, unknown> | null };
@@ -20,11 +19,6 @@ beforeAll(async () => {
   const { runMigrations } = await import('../db/migrate');
   runMigrations();
   ({ DEFAULT_DEPS: senders } = await import('../lib/handballBotSenden'));
-});
-
-afterAll(() => {
-  global.fetch = ORIGINAL_FETCH;
-  delete process.env.TELEGRAM_BOT_TOKEN;
 });
 
 beforeEach(() => {

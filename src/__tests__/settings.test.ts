@@ -10,8 +10,6 @@ process.env.PUBLIC_URL = 'https://handball.test.local';
 process.env.TEAM_IDS = '96254';
 process.env.ADMIN_USER = 'chef';
 process.env.ADMIN_PASSWORD = 'ein-langes-passwort-123';
-delete process.env.ADMIN_PORT;
-delete process.env.TELEGRAM_BOT_TOKEN;
 
 const PW = 'ein-langes-passwort-123';
 

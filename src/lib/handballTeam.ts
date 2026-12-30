@@ -21,9 +21,7 @@
  *   nicht die Tabelle von gestern zeigt.
  *
  * Die Meldungen an Menschen gehen von hier aus über den Telegram-Bot
- * (lib/handballBot.ts) und die Microsite (lib/handballSitePush.ts). Die Spalten `notified_upcoming`/`notified_result` sind geblieben,
- * weil die Zeilen 2026 eins zu eins aus Todoteck kamen — gesetzt werden sie hier
- * nicht mehr.
+ * (lib/handballBot.ts) und die Microsite (lib/handballSitePush.ts).
  */
 
 import { and, eq, inArray, like, or } from 'drizzle-orm';
@@ -258,7 +256,7 @@ function upsertMatch(teamId: string, m: HandballMatch): void {
   };
   if (!existing) {
     db.insert(handball_team_match).values({
-      id, ...felder, notified_upcoming: false, notified_result: false,
+      id, ...felder,
       // Ein Spiel, das beim ersten Sehen schon beendet ist, hat keinen
       // beobachteten Statuswechsel — der Zeitzonen-Selbsttest lässt es aus.
       unfinished_seen_at: m.status === 'finished' ? null : now,
@@ -774,7 +772,7 @@ function upsertStandings(phaseId: number, seasonId: number, competitionName: str
       season_id: seasonId, competition_name: competitionName, payload, fetched_at: now,
       // Ein leerer Verlauf überschreibt keinen vorhandenen — die Quelle nennt ihn bei jedem Abruf ganz.
       ...(historyPayload ? { history_payload: historyPayload } : {}),
-      ...(geaendert ? { previous_payload: existing.payload, previous_fetched_at: existing.fetched_at } : {}),
+      ...(geaendert ? { previous_payload: existing.payload } : {}),
     })
     .where(eq(handball_standings.phase_id, phaseId))
     .run();

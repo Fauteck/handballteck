@@ -536,16 +536,23 @@
         for (var k = 0; k < felder.length; k++) if (!felder[k].value) { felder[k].focus(); break; }
       } })));
     }
-    function nebenfeld(feld, start, text) {
+    // Die vier Felder sind Zuordnungen je Team-ID: Die Reihenfolge der Paare ändert nichts (UXA-2-301).
+    function gleich(a, b) { return a.split(',').sort().join(',') === b.split(',').sort().join(','); }
+    function nebenfeld(feld, start, text, umgebung) {
       if (!feld) return;
-      if (text !== start) geaendert[feld.key] = { f: feld, wert: text }; else delete geaendert[feld.key];
+      var g = geaendert[feld.key];
+      // Vorgemerktes Zurücksetzen bleibt `null`, bis die Zeilen von der Umgebung abweichen (UXA-2-300).
+      if (g && g.wert === null && gleich(text, umgebung)) return;
+      if (!gleich(text, start)) geaendert[feld.key] = { f: feld, wert: text }; else delete geaendert[feld.key];
     }
     function abgleichen() {
       ziel.value = mannschaftenText(entwurf);
-      nebenfeld(clubdeskFeld, startClubdesk, clubdeskText(entwurf));
-      nebenfeld(fotosFeld, startFotos, fotosText(entwurf));
-      nebenfeld(bereichFeld, startBereiche, bereicheText(entwurf));
-      nebenfeld(logoFeld, startLogos, logoText(entwurf));
+      function env(f) { return f ? f.umgebungWert || '' : ''; }
+      var umgebung = mannschaftenAusWerten(ziel.value, env(clubdeskFeld), env(bereichFeld), env(fotosFeld), env(logoFeld));
+      nebenfeld(clubdeskFeld, startClubdesk, clubdeskText(entwurf), clubdeskText(umgebung));
+      nebenfeld(fotosFeld, startFotos, fotosText(entwurf), fotosText(umgebung));
+      nebenfeld(bereichFeld, startBereiche, bereicheText(entwurf), bereicheText(umgebung));
+      nebenfeld(logoFeld, startLogos, logoText(entwurf), logoText(umgebung));
     }
     function aenderung() {
       abgleichen();

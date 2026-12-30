@@ -55,7 +55,7 @@ docker compose up --build   # http://localhost:3010/ — local development only
 
 Production runs the published image `ghcr.io/fauteck/handballteck` (see *Versioning*) on the
 club's own VPS under `https://app.woelfe-voreifel.de`, behind Caddy, with Docker Compose.
-Files, setup, move from NAS1, updates, backup and rollback: [`deploy/vps/`](deploy/vps/README.md).
+Files, setup, updates, backup and rollback: [`deploy/vps/`](deploy/vps/README.md).
 
 Local development without Docker:
 
@@ -215,7 +215,7 @@ Tables keep their Todoteck names (`handball_team_match`, `handball_standings`,
 import is one-to-one, plus `clubdesk_photo` (photos from the club website), `settings` (VAPID keys, `cfg.*` values of the settings page), `settings_audit` (its change log) and `handball_bot_subscriber.team_ids`
 (the per-chat team selection). Migrations are the SQL files in `drizzle/`, applied once
 each and recorded in `migrations`. Some columns are kept but no longer written:
-`handball_site_subscription.user_agent` (emptied by migration 0007), `report_text` and `notified_*`.
+`handball_site_subscription.user_agent` (emptied by migration 0007), `report_text`, `notified_*`, `previous_fetched_at` and `last_sent_at`.
 
 ## Security aspects
 

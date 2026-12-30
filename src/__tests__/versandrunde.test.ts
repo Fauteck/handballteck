@@ -3,15 +3,13 @@
  * den Push der Seite auf, und niemand verliert dadurch seine Meldung. Der Halbzeitstand kommt aus
  * dem Live-Takt und braucht keinen Bot.
  */
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 
 process.env.PUBLIC_URL = 'https://todo.test.local';
 const TEAM = '96254';
 process.env.TEAM_IDS = TEAM;
 process.env.SITE_ENABLED = 'true';
-delete process.env.TELEGRAM_BOT_TOKEN;
 
-const ORIGINAL_FETCH = global.fetch;
 const MINUTE = 60_000;
 let db: typeof import('../db')['db'];
 let schema: typeof import('../db/schema');
@@ -33,7 +31,7 @@ function legeSpiel(over: Record<string, unknown> = {}) {
   db.insert(schema.handball_team_match).values({
     id: `${TEAM}:${id}`, team_id: TEAM, match_id: id, season_id: 2627, starts_at: new Date(Date.now() - 90 * MINUTE).toISOString(), status: 'finished', status_name: 'x', round: 4, phase_id: 12800,
     competition_name: 'Kreisoberliga mB', championship_name: 'B-Jugend', home_id: TEAM, home_name: 'HSG Wölfe Voreifel', away_id: '96300', away_name: 'HV Erftstadt',
-    score_home: 30, score_away: 22, venue_name: 'Halle', venue_address: 'Weg 1', notified_upcoming: false, notified_result: false, updated_at: new Date().toISOString(), ...over,
+    score_home: 30, score_away: 22, venue_name: 'Halle', venue_address: 'Weg 1', updated_at: new Date().toISOString(), ...over,
   } as never).run();
 }
 
@@ -46,10 +44,6 @@ beforeAll(async () => {
   sitePush = await import('../lib/handballSitePush');
   versand = await import('../lib/versand');
   telegram = await import('../lib/telegramClient');
-});
-
-afterAll(() => {
-  global.fetch = ORIGINAL_FETCH;
 });
 
 beforeEach(() => {

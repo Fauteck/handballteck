@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeAll, vi } from 'vitest';
 import { createECDH, randomBytes } from 'crypto';
 
 /**
@@ -30,11 +30,6 @@ beforeAll(async () => {
   const { runMigrations } = await import('../db/migrate');
   runMigrations();
   ({ sendPush } = await import('../lib/webPush'));
-});
-
-afterAll(() => {
-  delete process.env.VAPID_PUBLIC_KEY;
-  delete process.env.VAPID_PRIVATE_KEY;
 });
 
 describe('Web-Push: Fehler ohne HTTP-Status', () => {

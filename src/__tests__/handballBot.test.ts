@@ -8,17 +8,11 @@
  * nachgeliefert werden und dass ein blockierender Chat aus der Liste fliegt.
  */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 import { eq } from 'drizzle-orm';
 import { themeFor } from '../lib/handballTableImage';
 
 process.env.PUBLIC_URL = 'https://todo.test.local';
-delete process.env.TELEGRAM_BOT_TOKEN;
-delete process.env.TELEGRAM_INVITE_CODE;
-delete process.env.TELEGRAM_ADMIN_CHAT_IDS;
-delete process.env.TEAM_IDS;
-delete process.env.PRIMARY_COLOR; delete process.env.SECONDARY_COLOR; delete process.env.ACCENT_COLOR;
-delete process.env.SITE_URL; delete process.env.SITE_ENABLED;
 
 const TEAM = '96254';
 
@@ -27,7 +21,6 @@ let schemaRef: typeof import('../db/schema');
 /** Der Bot samt den aus ihm gelösten Modulen (ARC-3-001) — die Tests sprechen ihn als ein Ganzes an. */
 let bot: typeof import('../lib/handballBot') & typeof import('../lib/handballBotInline') & typeof import('../lib/handballBotZustellung') & typeof import('../lib/handballBotSenden') & typeof import('../lib/handballBotTexts') & typeof import('../lib/handballBotImages') & typeof import('../lib/handballBotPush') & typeof import('../lib/handballBotBeschreibung') & typeof import('../lib/handballBotBasis');
 let TelegramApiError: typeof import('../lib/telegramClient')['TelegramApiError'];
-const ORIGINAL_FETCH = global.fetch;
 
 function antwort(body: unknown, status = 200): Response {
   return new Response(typeof body === 'string' ? body : JSON.stringify(body), {
@@ -109,7 +102,7 @@ function legeSpiel(over: Partial<Record<string, unknown>> = {}) {
     competition_name: 'Kreisoberliga mB', championship_name: 'B-Jugend',
     home_id: TEAM, home_name: 'HSG Wölfe Voreifel', away_id: '96300', away_name: 'HV Erftstadt',
     score_home: null, score_away: null, venue_name: 'Sporthalle Heimerzheim', venue_address: 'Schulstrasse 1, 53913 Swisttal',
-    notified_upcoming: false, notified_result: false, updated_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
     ...over,
   } as never).run();
 }
@@ -150,10 +143,6 @@ beforeAll(async () => {
   runMigrations();
   dbRef = db;
   schemaRef = schema;
-});
-
-afterAll(() => {
-  global.fetch = ORIGINAL_FETCH;
 });
 
 beforeEach(async () => {
@@ -840,7 +829,6 @@ describe('Dritte Runde: Erinnerung, Modus, Knöpfe, Saison, Kalender, Live, Betr
         { round: 3, position: 1, teamId: '96300', teamName: 'HV Erftstadt', played: 3, won: 2, drawn: 0, lost: 1, goalsFor: 80, goalsAgainst: 70, goalsDiff: 10, points: 4 },
         { round: 3, position: 2, teamId: TEAM, teamName: 'HSG Wölfe Voreifel', played: 3, won: 2, drawn: 0, lost: 1, goalsFor: 90, goalsAgainst: 78, goalsDiff: 12, points: 4 },
       ]),
-      previous_fetched_at: now,
     }).run();
     const { playerStats } = await import('../lib/handballStatistik');
     const { handballOverview } = await import('../lib/handballSicht');
@@ -1250,7 +1238,6 @@ describe('Tabellenbewegung am Spieltag', () => {
       payload: JSON.stringify([z(3, 1, 'gtv', 6), z(3, 2, TEAM, 6)]),
       // Der Abruf davor sah die Wölfe kurz auf 1 — der Erste hatte noch nicht gespielt.
       previous_payload: JSON.stringify([z(3, 1, TEAM, 6), z(3, 2, 'gtv', 4)]),
-      previous_fetched_at: now,
       history_payload: JSON.stringify([z(1, 1, 'gtv', 2), z(1, 2, TEAM, 2), z(2, 1, 'gtv', 4), z(2, 2, TEAM, 4), z(3, 1, 'gtv', 6), z(3, 2, TEAM, 6)]),
     }).run();
     const { handballOverview } = await import('../lib/handballSicht');
