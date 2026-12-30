@@ -8,7 +8,7 @@
  * frisch geholt wird, und dass eine leere Antwort ein Fehlschlag ist.
  */
 
-import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import {
   parseClientToken,
   sourceTimeToUtc,
@@ -57,10 +57,6 @@ beforeEach(() => {
   // Kein echtes Netz im Test: Ein Abruf, den kein Test vorsieht, scheitert sofort statt
   // je nach Umgebung bei handball.net zu landen (in CI langsam bis zum Timeout).
   global.fetch = vi.fn().mockRejectedValue(new Error('Kein Netz im Test')) as unknown as typeof fetch;
-});
-
-afterAll(() => {
-  global.fetch = ORIGINAL_FETCH;
 });
 
 describe('Zeit', () => {

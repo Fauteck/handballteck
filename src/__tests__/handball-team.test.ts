@@ -7,15 +7,9 @@
  * eine leere Antwort als Ausfall an den Betreiber gemeldet wird.
  */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 
 process.env.PUBLIC_URL = 'https://todo.test.local';
-delete process.env.TELEGRAM_BOT_TOKEN;
-delete process.env.TELEGRAM_INVITE_CODE;
-delete process.env.TELEGRAM_ADMIN_CHAT_IDS;
-delete process.env.TEAM_IDS;
-delete process.env.PRIMARY_COLOR; delete process.env.SECONDARY_COLOR; delete process.env.ACCENT_COLOR;
-delete process.env.SITE_URL; delete process.env.SITE_ENABLED;
 
 // Logos kommen über safeFetchImage (eigene DNS-Prüfung, nicht fetch) — im Test scheitert es immer, gezählt wird.
 const logoAbrufe = vi.hoisted(() => [] as string[]);
@@ -31,7 +25,6 @@ let schemaRef: typeof import('../db/schema');
 let mod: typeof import('../lib/handballTeam') & typeof import('../lib/handballStatistik') & typeof import('../lib/handballLogos') & typeof import('../lib/handballZeitzone') & typeof import('../lib/handballNamen') & typeof import('../lib/handballSicht');
 let alerts: typeof import('../lib/alerts');
 let resetToken: () => void;
-const ORIGINAL_FETCH = global.fetch;
 
 const SEITE = '<html><head><meta name="client-token" content="tok.abc"></head></html>';
 
@@ -112,7 +105,7 @@ function legeSpiel(over: Partial<Record<string, unknown>> = {}) {
     competition_name: 'Kreisoberliga mB', championship_name: 'B-Jugend',
     home_id: TEAM, home_name: 'HSG Wölfe Voreifel', away_id: '96300', away_name: 'HV Erftstadt',
     score_home: null, score_away: null, venue_name: 'Sporthalle Heimerzheim', venue_address: 'Schulstrasse 1',
-    notified_upcoming: false, notified_result: false, updated_at: new Date().toISOString(),
+    updated_at: new Date().toISOString(),
     ...over,
   } as never).run();
 }
@@ -128,10 +121,6 @@ beforeAll(async () => {
   dbRef = db;
   schemaRef = schema;
   resetToken = __resetHandballTokenForTests;
-});
-
-afterAll(() => {
-  global.fetch = ORIGINAL_FETCH;
 });
 
 beforeEach(() => {

@@ -6,7 +6,7 @@ Caddy holt das Zertifikat, Docker Compose betreibt beide Container.
 
 | Datei | Zweck |
 |---|---|
-| `docker-compose.yml` | Dienst und Caddy, gehärtet wie bisher auf NAS1 |
+| `docker-compose.yml` | Dienst und Caddy, gehärtet |
 | `Caddyfile` | TLS (Let's Encrypt) und Weiterleitung an den Dienst |
 | `.env.example` | Vorlage für `/opt/handballteck/.env` |
 | `backup.sh` | Tägliche Sicherung der SQLite-Datei, 14 Tage |
@@ -14,14 +14,14 @@ Caddy holt das Zertifikat, Docker Compose betreibt beide Container.
 Auf dem Server liegt alles unter `/opt/handballteck` (`docker-compose.yml`, `Caddyfile`,
 `backup.sh`, `.env`, `data/`, `backup/`).
 
-**Grundregel für den Umzug:** Es läuft immer nur **eine** Instanz mit Daten und
+**Grundregel:** Es läuft immer nur **eine** Instanz mit Daten und
 Bot-Token. Zwei Instanzen mit demselben Token holen sich gegenseitig den Webhook weg und
 schicken Meldungen doppelt. Eine kopierte Datenbank in einem Probelauf verschickt echte
 Push-Nachrichten.
 
 ---
 
-## Phase A: Server einrichten (ca. 1–2 h, der alte Dienst läuft weiter)
+## Phase A: Server einrichten (ca. 1–2 h)
 
 1. **IONOS-Firewall** (Cloud Panel → Netzwerk → Firewall-Richtlinien): eingehend nur
    TCP 22 (am besten nur von der eigenen IP), TCP 80, TCP 443 und UDP 443. Docker umgeht
@@ -63,51 +63,13 @@ Push-Nachrichten.
    ```bash
    docker compose down && rm -rf data/* && ls -la data
    ```
+   Danach `TELEGRAM_BOT_TOKEN` in `.env` eintragen und mit `docker compose up -d` starten.
 
-## Phase B: Umzug (ca. 30 min, Ausfall ca. 10–15 min)
+## Alte Domain
 
-Vorbereiten, solange der alte Dienst noch läuft:
-
-- Alle Variablen des Komodo-Stacks `handballteck` (NAS1) notieren, Geheimnisse in KeePassXC.
-- Auf der alten Einstellungsseite (`http://192.168.0.180:3411/`) „Als .env exportieren“.
-  Notieren, ob dort `SITE_URL` gespeichert ist.
-- `.env` auf dem VPS fertig machen: die Werte aus dem alten Stack übernehmen, aber
-  `PUBLIC_URL=https://app.woelfe-voreifel.de`, kein `TRUST_PROXY`.
-
-Dann umziehen:
-
-1. **Automatische Deploys auf NAS1 abschalten:** in Home Assistant die Zuordnung
-   `Fauteck/handballteck` → Komodo-Stack (`script.komodo_deploy`) deaktivieren. Sonst
-   startet der nächste Image-Dispatch den alten Stack wieder, und es laufen zwei Bots.
-2. **Alten Dienst stoppen:** Komodo (NAS1) → Stack `handballteck` → *Stop*. Nicht löschen,
-   er ist der Rückweg.
-3. **Daten kopieren:** auf NAS1 den ganzen Ordner (`handballteck.db` samt `-wal`/`-shm`,
-   falls vorhanden) packen und zum VPS schicken:
-   ```bash
-   cd /volume1/Docker/NAS/handballteck && tar czf /tmp/handballteck-data.tgz data
-   scp /tmp/handballteck-data.tgz root@217.160.74.3:/opt/handballteck/
-   ```
-   Auf dem VPS:
-   ```bash
-   cd /opt/handballteck && tar xzf handballteck-data.tgz
-   sqlite3 data/handballteck.db "PRAGMA integrity_check;"   # muss „ok“ sagen
-   chown -R 100:101 data && chmod -R u+rwX data   # erst danach: sqlite3 als root legt -shm/-wal als root an
-   ```
-4. **Starten:** `docker compose up -d && docker compose logs -f handballteck`. Im Log
-   steht „Handballteck läuft … erreichbar unter https://app.woelfe-voreifel.de“. Den
-   Telegram-Webhook stellt der Dienst beim Start selbst auf die neue Adresse um.
-5. **Einstellungsseite prüfen** (`https://app.woelfe-voreifel.de/settings`): Steht
-   dort ein gespeichertes `SITE_URL` mit der alten Domain, auf „Auf die Umgebung
-   zurücksetzen“. Sonst zeigen Kalender, Feed und Vorschaubilder weiter auf die alte Adresse.
-6. **Nachkontrolle:** `/healthz`, eine Mannschaftsseite, `/status` im Bot aus einem
-   Admin-Chat (Webhook-Adresse muss die neue sein), eine Push-Anmeldung im Browser.
-7. **Alte Domain umleiten:** im NPM auf MINT den Proxy Host `handball.fauteck.eu` durch
-   einen *Redirection Host* ersetzen: Ziel `app.woelfe-voreifel.de`, HTTP-Code 301, Pfad
-   erhalten, Let's Encrypt an. Damit laufen Kalender-Abos, RSS-Feeds und alte Links weiter.
-8. **Vereinsseite:** den Einbettungs-Block aus der Haupt-README (Abschnitt „Embedding in
-   the club website“) neu einfügen. Er zeigt auf die neue Adresse.
-
-**Was der Domainwechsel mit bestehenden Anmeldungen macht:**
+Bis Ende 2026 lief der Dienst unter `handball.fauteck.eu`. Der NPM auf MINT leitet die alte
+Domain mit 301 und erhaltenem Pfad auf `app.woelfe-voreifel.de` um. Für bestehende Anmeldungen
+heißt das:
 
 - *Telegram:* nichts. Abonnenten liegen in der Datenbank, der Webhook zieht beim Start um.
 - *Browser-Push:* Bestehende Anmeldungen bekommen weiter Nachrichten, weil das VAPID-Paar
@@ -139,17 +101,3 @@ Dann umziehen:
 - **Einstellungsseite:** öffentlich unter `https://app.woelfe-voreifel.de/settings`, Login
   mit `ADMIN_USER`/`ADMIN_PASSWORD` aus `.env`. Das Passwort lang und zufällig halten
   (`openssl rand -base64 24`); die Anmeldung ist pro Absender gedrosselt.
-
-## Rückweg
-
-In den ersten zwei Wochen bleibt der NAS1-Stack gestoppt stehen:
-
-1. VPS: `docker compose down`.
-2. Daten zurück (nur wenn die Änderungen seit dem Umzug bleiben sollen): `data/` vom VPS nach
-   `/volume1/Docker/NAS/handballteck/` kopieren.
-3. NPM: `handball.fauteck.eu` wieder als Proxy Host auf `192.168.0.180:3410`.
-4. Komodo: `PUBLIC_URL` zurück auf die alte Domain, Stack starten, HA-Zuordnung wieder an.
-
-Nach den zwei Wochen ohne Rückweg: Ordner `handballteck_nas` in `docker-configs` entfernen
-(Port-Freigaben in `scripts/host-ports.nas1.allow`, Diagramme und Host-Pfade gleich mit)
-und die Zuordnung in Home Assistant löschen.

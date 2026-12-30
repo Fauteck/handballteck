@@ -20,8 +20,6 @@ process.env.PUBLIC_URL = 'http://127.0.0.1';
 process.env.TEAM_IDS = '96254=B-Jugend';
 process.env.SITE_ENABLED = 'true';
 process.env.CLUB_NAME = 'HSG Wölfe Voreifel';
-delete process.env.TELEGRAM_BOT_TOKEN;
-delete process.env.SITE_URL;
 
 const TEAM = '96254';
 const SHOTS = process.env.SHOTS;
@@ -70,7 +68,7 @@ describe('Microsite im Browser', () => {
       competition_name: 'Kreisoberliga mB', championship_name: 'B-Jugend',
       home_id: heim ? TEAM : '96300', home_name: heim ? 'HSG Wölfe Voreifel' : 'HV Erftstadt', away_id: heim ? '96300' : TEAM, away_name: heim ? 'HV Erftstadt' : 'HSG Wölfe Voreifel',
       score_home: home, score_away: away, venue_name: 'Sporthalle Heimerzheim', venue_address: 'Schulstraße 1, 53913 Swisttal',
-      notified_upcoming: true, notified_result: true, updated_at: now,
+      updated_at: now,
     });
     db.insert(schema.handball_team_match).values([
       spiel('m1', new Date(Date.now() - 7 * tag).toISOString(), 'finished', 30, 22),

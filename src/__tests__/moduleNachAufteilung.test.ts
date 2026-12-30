@@ -6,15 +6,11 @@
  * Netzwerk und Bot-API sind durch ein gemocktes `fetch` ersetzt; es geht nichts nach draußen.
  */
 
-import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest';
 
 process.env.PUBLIC_URL = 'https://todo.test.local';
 process.env.TELEGRAM_BOT_TOKEN = '123:test';
-delete process.env.TEAM_IDS; delete process.env.CLUB_TEAM_IDS; delete process.env.CLUB_NAME;
-delete process.env.PRIMARY_COLOR; delete process.env.SECONDARY_COLOR; delete process.env.ACCENT_COLOR;
-delete process.env.SITE_URL;
 
-const ORIGINAL_FETCH = global.fetch;
 const aufrufe: Array<{ method: string; body: Record<string, unknown> }> = [];
 
 type Sicht = typeof import('../lib/handballSicht');
@@ -61,11 +57,6 @@ beforeAll(async () => {
   senden = await import('../lib/handballBotSenden');
   inline = await import('../lib/handballBotInline');
   basis = await import('../lib/handballBotBasis');
-});
-
-afterAll(() => {
-  global.fetch = ORIGINAL_FETCH;
-  delete process.env.TELEGRAM_BOT_TOKEN;
 });
 
 beforeEach(() => {

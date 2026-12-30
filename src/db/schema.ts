@@ -104,8 +104,6 @@ export const handball_team_match = sqliteTable('handball_team_match', {
   live_payload: text('live_payload'),
   /** Seit wann ein ungespieltes Spiel im Spielplan der Quelle fehlt (Migration 0008); NULL = es steht drin. */
   missing_since: text('missing_since'),
-  notified_upcoming: integer('notified_upcoming', { mode: 'boolean' }).notNull().default(false),
-  notified_result: integer('notified_result', { mode: 'boolean' }).notNull().default(false),
   updated_at: text('updated_at').notNull(),
 });
 
@@ -174,7 +172,6 @@ export const handball_standings = sqliteTable('handball_standings', {
   fetched_at: text('fetched_at').notNull(),
   /** Der Stand davor (Migration 0096) — für „von 3 auf 2 geklettert" und die Tendenzpfeile. */
   previous_payload: text('previous_payload'),
-  previous_fetched_at: text('previous_fetched_at'),
   /**
    * Der Stand nach jedem gespielten Spieltag (Migration 0097) — JSON-Array von
    * HandballStandingRow mit dem `round` der Quelle; daraus der
@@ -312,7 +309,6 @@ export const handball_site_subscription = sqliteTable('handball_site_subscriptio
   failures: integer('failures').notNull().default(0),
   created_at: text('created_at').notNull(),
   last_seen_at: text('last_seen_at').notNull(),
-  last_sent_at: text('last_sent_at'),
 });
 
 /**

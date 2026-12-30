@@ -14,12 +14,6 @@ import type { PushPayload, PushResult, PushTarget } from '../lib/webPush';
  */
 
 process.env.PUBLIC_URL = 'https://todo.test.local';
-delete process.env.TELEGRAM_BOT_TOKEN;
-delete process.env.TELEGRAM_INVITE_CODE;
-delete process.env.TELEGRAM_ADMIN_CHAT_IDS;
-delete process.env.TEAM_IDS;
-delete process.env.PRIMARY_COLOR; delete process.env.SECONDARY_COLOR; delete process.env.ACCENT_COLOR;
-delete process.env.SITE_URL; delete process.env.SITE_ENABLED;
 
 const sendPush = vi.fn();
 vi.mock('../lib/webPush', () => ({
@@ -64,7 +58,7 @@ describe('Handball-Microsite', () => {
       competition_name: 'Kreisoberliga mB', championship_name: 'B-Jugend',
       home_id: heim ? TEAM : '96300', home_name: heim ? 'HSG Wölfe Voreifel' : 'HV Erftstadt', away_id: heim ? '96300' : TEAM, away_name: heim ? 'HV Erftstadt' : 'HSG Wölfe Voreifel',
       score_home: home, score_away: away, venue_name: 'Sporthalle Heimerzheim', venue_address: 'Schulstraße 1, 53913 Swisttal',
-      notified_upcoming: false, notified_result: false, updated_at: now,
+      updated_at: now,
     });
     db.insert(schema.handball_team_match).values([
       spiel('m1', new Date(Date.now() - 7 * 24 * 3600 * 1000).toISOString(), 'finished', 30, 22),
@@ -243,7 +237,7 @@ describe('Handball-Microsite', () => {
       id: '96300:c1', team_id: '96300', match_id: 'c1', season_id: 2627, starts_at: new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString(),
       status: 'scheduled', status_name: 'scheduled', round: 1, phase_id: 12900, competition_name: 'Kreisliga mC', championship_name: 'C-Jugend',
       home_id: '96300', home_name: 'HSG Wölfe Voreifel', away_id: '96400', away_name: 'TV Palmersheim',
-      score_home: null, score_away: null, venue_name: null, venue_address: null, notified_upcoming: false, notified_result: false, updated_at: new Date().toISOString(),
+      score_home: null, score_away: null, venue_name: null, venue_address: null, updated_at: new Date().toISOString(),
     } as never).run();
     try {
       const html = (await get(`/${TEAM}/`)).body;
@@ -308,7 +302,7 @@ describe('Handball-Microsite', () => {
       id: `${teamId}:g1`, team_id: teamId, match_id: 'g1', season_id: 2627, starts_at: new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString(),
       status: 'scheduled', status_name: 'scheduled', round: 1, phase_id: 12900, competition_name: wettbewerb, championship_name: klasse,
       home_id: teamId, home_name: 'HSG Wölfe Voreifel', away_id: '96400', away_name: 'TV Palmersheim',
-      score_home: null, score_away: null, venue_name: null, venue_address: null, notified_upcoming: false, notified_result: false, updated_at: new Date().toISOString(),
+      score_home: null, score_away: null, venue_name: null, venue_address: null, updated_at: new Date().toISOString(),
     });
     db.insert(schema.handball_team_match).values([zeile('96300', 'Landesliga Frauen', 'Frauen'), zeile('96301', 'Kreisliga mC', 'C-Jugend')] as never).run();
     try {
@@ -751,7 +745,7 @@ describe('Handball-Microsite', () => {
         id: `${SENIOR}:s1`, team_id: SENIOR, match_id: 's1', season_id: 2627, starts_at: new Date(Date.now() + 3 * 24 * 3600 * 1000).toISOString(),
         status: 'scheduled', status_name: 'scheduled', round: 1, phase_id: 13000, competition_name: 'Oberliga Männer', championship_name: 'Männer',
         home_id: SENIOR, home_name: 'HSG Wölfe Voreifel', away_id: '96400', away_name: 'TV Palmersheim',
-        score_home: null, score_away: null, venue_name: null, venue_address: null, notified_upcoming: false, notified_result: false, updated_at: jetzt,
+        score_home: null, score_away: null, venue_name: null, venue_address: null, updated_at: jetzt,
       } as never).run();
     });
 
@@ -1494,7 +1488,7 @@ describe('Handball-Microsite', () => {
         id: `${TEAM}:${id}`, team_id: TEAM, match_id: id, season_id: 2627, starts_at: start,
         status, status_name: status, round: 5, phase_id: 12800, competition_name: 'Kreisoberliga mB', championship_name: 'B-Jugend',
         home_id: TEAM, home_name: 'HSG Wölfe Voreifel', away_id: '96300', away_name: 'HV Erftstadt',
-        score_home: a, score_away: b, venue_name: 'Sporthalle Heimerzheim', venue_address: 'Schulstraße 1', notified_upcoming: false, notified_result: false, updated_at: new Date().toISOString(),
+        score_home: a, score_away: b, venue_name: 'Sporthalle Heimerzheim', venue_address: 'Schulstraße 1', updated_at: new Date().toISOString(),
       });
       // Heute 12:00 und 14:00 Ortszeit (kommend) – damit der Test zu jeder Tageszeit denselben Tag trifft.
       const heute = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin' }).format(new Date());
@@ -1990,7 +1984,7 @@ describe('Handball-Microsite', () => {
         id: `${TEAM}:${id}`, team_id: TEAM, match_id: id, season_id: 2627, starts_at: start,
         status: 'scheduled', status_name: 'scheduled', round: 4, phase_id: 12800, competition_name: 'Kreisoberliga mB', championship_name: 'B-Jugend',
         home_id: heimspiel ? TEAM : '96300', home_name: heimspiel ? 'HSG Wölfe Voreifel' : 'HV Erftstadt', away_id: heimspiel ? '96300' : TEAM, away_name: heimspiel ? 'HV Erftstadt' : 'HSG Wölfe Voreifel',
-        score_home: null, score_away: null, venue_name: 'Sporthalle Heimerzheim', venue_address: 'Schulstraße 1', notified_upcoming: false, notified_result: false, updated_at: new Date().toISOString(),
+        score_home: null, score_away: null, venue_name: 'Sporthalle Heimerzheim', venue_address: 'Schulstraße 1', updated_at: new Date().toISOString(),
       });
       db.insert(schema.handball_team_match).values([
         heim('w1', '2026-10-17T09:00:00Z'), heim('w2', '2026-10-17T11:00:00Z'), heim('w3', '2026-10-18T10:00:00Z'), heim('w4', '2026-10-17T13:00:00Z', false),

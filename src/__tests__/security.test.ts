@@ -8,7 +8,6 @@ import type { FastifyInstance, RouteOptions } from 'fastify';
  */
 
 process.env.PUBLIC_URL = 'https://todo.test.local';
-delete process.env.TELEGRAM_BOT_TOKEN;
 process.env.TEAM_IDS = '96254';
 
 /** Routen ohne eigenes `rateLimit`: es gilt das globale (300/min), und das ist hier der Grund. */

@@ -1,7 +1,7 @@
 # Handballteck auf dem eigenen VPS der HSG Wölfe Voreifel (IONOS, Ubuntu 24.04),
 # eigenständig betrieben: kein Komodo, kein Homelab. Auf dem Server liegt diese
 # Datei unter /opt/handballteck neben Caddyfile, backup.sh, .env und data/.
-# Einrichtung, Umzug, Update und Rückweg: README.md daneben.
+# Einrichtung, Update und Rückweg: README.md daneben.
 #
 # Aufbau: Internet → Caddy (80/443, Let's Encrypt) → handballteck:3000.
 # Die Einstellungsseite liegt öffentlich unter /settings (ohne ADMIN_PORT):

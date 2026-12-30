@@ -6,8 +6,6 @@ import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import type { FastifyInstance } from 'fastify';
 
 process.env.PUBLIC_URL = 'https://handball.test.local';
-delete process.env.TEAM_IDS;
-delete process.env.ADMIN_PASSWORD;
 
 let fastify: FastifyInstance;
 

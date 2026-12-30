@@ -13,8 +13,6 @@ process.env.TEAM_IDS = '96254=B-Jugend';
 process.env.ADMIN_USER = 'chef';
 process.env.ADMIN_PASSWORD = 'ein-langes-passwort-123';
 process.env.CLUB_NAME = 'Aus der Umgebung';
-delete process.env.ADMIN_PORT;
-delete process.env.TELEGRAM_BOT_TOKEN;
 
 describe('Einstellungsseite im Browser', () => {
   let fastify: FastifyInstance;
