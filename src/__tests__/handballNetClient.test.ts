@@ -178,6 +178,11 @@ describe('Token und Abruf', () => {
     expect(f).toHaveBeenCalledTimes(4);
   });
 
+  it('wertet eine Drosselung beim Laden der Seite als vorübergehend (ARC-2-305)', async () => {
+    global.fetch = vi.fn().mockResolvedValue(antwort('', 429)) as unknown as typeof fetch;
+    await expect(fetchActiveSeason()).rejects.toMatchObject({ name: 'HandballTransientError' });
+  });
+
   it('meldet eine Seite ohne Token als Fehlschlag', async () => {
     global.fetch = vi.fn().mockResolvedValue(antwort('<html>neu gebaut</html>')) as unknown as typeof fetch;
     await expect(fetchActiveSeason()).rejects.toMatchObject({ name: 'HandballEmptyError' });

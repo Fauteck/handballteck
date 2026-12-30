@@ -209,6 +209,33 @@ describe('Einstellungsseite im Browser', () => {
     await page.unroute('**/settings/api/state');
   });
 
+  it('setzt ein verstecktes Mannschaftsfeld aus dem Protokoll auf die Umgebung zurück (UXA-2-300)', async () => {
+    process.env.CLUBDESK_TEAMS = '96254=umg_1';
+    store.speichere([{ key: 'CLUBDESK_TEAMS', wert: null }], 'test');
+    store.speichere([{ key: 'CLUBDESK_TEAMS', wert: '96254=seite_9' }], 'test');
+    await page.reload();
+    await page.click('#tab_status');
+    await page.locator('tr:has-text("96254=seite_9") >> text=Alten Wert').first().click();
+    const gesendet = page.waitForRequest(r => r.method() === 'PUT');
+    await page.click('.leiste button.primary');
+    await page.click('dialog button.primary');
+    expect((await gesendet).postData()).toContain('{"key":"CLUBDESK_TEAMS","wert":null}');
+    await page.waitForSelector('.meldung.ok:not([hidden])');
+    expect(konfig.clubdeskTeams().get('96254')).toBe('umg_1');
+    delete process.env.CLUBDESK_TEAMS;
+  });
+
+  it('meldet nach dem Laden nichts Ungespeichertes, wenn die Reihenfolge nicht nach Bereichen sortiert ist (UXA-2-301)', async () => {
+    store.speichere([
+      { key: 'TEAM_IDS', wert: '96254=A,96300=B' },
+      { key: 'TEAM_GROUPS', wert: '96254=jungen,96300=frauen' },
+      { key: 'CLUBDESK_TEAMS', wert: '96254=woelfe_a,96300=woelfe_b' },
+    ], 'test');
+    await page.reload();
+    await page.waitForSelector('[role=tablist]');
+    expect(await page.isVisible('.leiste')).toBe(false);
+  });
+
   it('läuft ohne Skriptfehler und ohne Verstoß gegen die CSP', () => {
     expect(skriptFehler).toEqual([]);
     expect(cspVerstoesse).toEqual([]);
