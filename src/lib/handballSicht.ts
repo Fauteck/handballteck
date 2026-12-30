@@ -172,36 +172,6 @@ export interface HandballOverview {
 }
 
 /**
- * Eine gespeicherte Tabelle auf den jüngsten Spieltag bringen.
- *
- * Seit dem 26.09.2026 filtert `fetchStandingsWithHistory` selbst (`round`), aber die bis
- * dahin gespeicherten Schnappschüsse tragen alle 180 Zeilen und kein `round`
- * — und der Tageslauf holt erst morgen neu. Für die alte Form bleibt je
- * Mannschaft die Zeile mit den meisten Spielen: Die noch ungespielten
- * Spieltage wiederholen den aktuellen Stand, also ist das der jüngste.
- */
-export function normalisiereTabelle(rows: HandballStandingRow[]): HandballStandingRow[] {
-  if (rows.length === 0) return rows;
-  const mitRunde = rows.filter(r => typeof r.round === 'number' && Number.isFinite(r.round));
-  let ergebnis: HandballStandingRow[];
-  if (mitRunde.length === rows.length) {
-    const juengster = Math.max(...rows.map(r => r.round));
-    ergebnis = rows.filter(r => r.round === juengster);
-  } else {
-    const beste = new Map<string, HandballStandingRow>();
-    for (const r of rows) {
-      const bisher = beste.get(r.teamId);
-      if (!bisher || r.played > bisher.played) beste.set(r.teamId, r);
-    }
-    ergebnis = [...beste.values()];
-  }
-  // Der Spieltag ist die Zahl der gespielten Spiele — Schnappschüsse vor dem
-  // 27.09.2026 trugen hier den letzten Spieltag der Saison (18).
-  const spieltag = Math.max(0, ...ergebnis.map(r => r.played));
-  return ergebnis.map(r => ({ ...r, round: spieltag })).sort((a, b) => a.position - b.position);
-}
-
-/**
  * Der Spieltag der Tabelle aus ihrem Verlauf (ARC-3-104). Wo jeder einmal spielfrei hat, liegt die
  * Zahl der gespielten Spiele unter der Nummer des Spieltags. Gilt nur, wenn der Verlauf zu dieser
  * Tabelle passt: Höchstens ein paar vorgezogene Spiele dürfen ihm fehlen.
@@ -516,10 +486,10 @@ function baueUebersicht(): HandballOverview {
       .filter(t => phasen.includes(t.phase_id))
       .map(t => {
         let rows: HandballStandingRow[] = [];
-        try { rows = normalisiereTabelle(JSON.parse(t.payload) as HandballStandingRow[]); } catch { rows = []; }
+        try { rows = JSON.parse(t.payload) as HandballStandingRow[]; } catch { rows = []; }
         let previous: HandballStandingRow[] | null = null;
         if (t.previous_payload) {
-          try { previous = normalisiereTabelle(JSON.parse(t.previous_payload) as HandballStandingRow[]); } catch { previous = null; }
+          try { previous = JSON.parse(t.previous_payload) as HandballStandingRow[]; } catch { previous = null; }
         }
         let history: HandballStandingRow[] = [];
         if (t.history_payload) {

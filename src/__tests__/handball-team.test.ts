@@ -1133,40 +1133,6 @@ describe('Tendenz-Referenz', () => {
   });
 });
 
-describe('Tabelle im Altbestand', () => {
-  it('setzt den Spieltag auf die gespielten Spiele — ein alter Schnappschuss mit round 18 sagt 3', () => {
-    const rows = mod.normalisiereTabelle([
-      { round: 18, position: 1, teamId: 'a', teamName: 'A', played: 3, won: 3, drawn: 0, lost: 0, goalsFor: 1, goalsAgainst: 0, goalsDiff: 1, points: 6 },
-      { round: 18, position: 2, teamId: 'b', teamName: 'B', played: 2, won: 0, drawn: 0, lost: 2, goalsFor: 0, goalsAgainst: 1, goalsDiff: -1, points: 0 },
-    ]);
-    expect(rows.map(r => r.round)).toEqual([3, 3]);
-  });
-
-  it('bringt einen 180-Zeilen-Schnappschuss ohne `round` auf den jüngsten Spieltag', () => {
-    const zeile = (position: number, teamId: string, played: number) => ({
-      position, teamId, teamName: `Team ${teamId}`, played, won: played, drawn: 0, lost: 0,
-      goalsFor: 0, goalsAgainst: 0, goalsDiff: 0, points: played * 2,
-    });
-    // Drei Spieltage à zwei Mannschaften, wie die Quelle sie liefert — ohne `round`.
-    const alt = [
-      zeile(1, 'a', 1), zeile(2, 'b', 1),
-      zeile(1, 'b', 2), zeile(2, 'a', 2),
-      zeile(1, 'a', 3), zeile(2, 'b', 3),
-      zeile(1, 'a', 3), zeile(2, 'b', 3),
-    ] as never[];
-    const rows = mod.normalisiereTabelle(alt);
-    expect(rows.map(r => `${r.position}:${r.teamId}:${r.played}`)).toEqual(['1:a:3', '2:b:3']);
-  });
-
-  it('nimmt bei neuen Schnappschüssen den höchsten `round`', () => {
-    const zeile = (round: number, position: number, teamId: string) => ({
-      round, position, teamId, teamName: teamId, played: round, won: 0, drawn: 0, lost: 0, goalsFor: 0, goalsAgainst: 0, goalsDiff: 0, points: 0,
-    });
-    const rows = mod.normalisiereTabelle([zeile(2, 1, 'a'), zeile(2, 2, 'b'), zeile(1, 1, 'b'), zeile(1, 2, 'a')]);
-    expect(rows.map(r => `${r.round}:${r.position}:${r.teamId}`)).toEqual(['2:1:a', '2:2:b']);
-  });
-});
-
 describe('Zeitzonen-Selbsttest', () => {
   it('schätzt den Anwurf aus der Spieluhr und behält die früheste Schätzung', () => {
     legeSpiel({ starts_at: new Date(Date.now() - 30 * 60_000).toISOString(), status: 'live' });
